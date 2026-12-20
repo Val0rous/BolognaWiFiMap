@@ -73,7 +73,9 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
                 </li>
               </ul>
             </div>
+          </div>
 
+          <div class="od-footer">
             <a
               class="portal-cta"
               href="https://opendata.comune.bologna.it"
@@ -186,11 +188,13 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
 }
 
 .od-body {
-  padding: 6px 18px 0;
+  padding: 6px 18px 8px;
   display: flex;
   flex-direction: column;
   gap: 12px;
   overflow-y: auto;
+  min-height: 0;
+  flex: 1 1 auto;
 
   h2 {
     margin: 0;
@@ -262,14 +266,20 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
   }
 }
 
+.od-footer {
+  flex-shrink: 0;
+  padding: 10px 18px 0;
+}
+
 .portal-cta {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
   width: 100%;
+  min-height: 44px;
   height: 44px;
-  margin-top: 2px;
+  flex-shrink: 0;
   border-radius: var(--md-shape-pill);
   background: var(--md-primary);
   color: var(--md-on-primary);

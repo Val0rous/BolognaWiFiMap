@@ -1,13 +1,57 @@
-import { ref } from "vue";
+import { computed, ref } from "vue";
 import en, { type MessageSchema } from "./en";
+import it from "./it";
 
-export type Locale = "en";
+export type Locale = "en" | "it";
+
+const STORAGE_KEY = "bologna-wifi-locale";
 
 const messages: Record<Locale, MessageSchema> = {
   en,
+  it,
 };
 
-export const currentLocale = ref<Locale>("en");
+function detectSystemLocale(): Locale {
+  if (typeof navigator === "undefined") return "en";
+  const candidates = navigator.languages?.length ? navigator.languages : [navigator.language];
+  for (const lang of candidates) {
+    if (!lang) continue;
+    const lower = lang.toLowerCase();
+    if (lower.startsWith("it")) return "it";
+    if (lower.startsWith("en")) return "en";
+  }
+  return "en";
+}
+
+function loadInitialLocale(): Locale {
+  if (typeof localStorage !== "undefined") {
+    const saved = localStorage.getItem(STORAGE_KEY);
+    if (saved === "en" || saved === "it") {
+      return saved;
+    }
+  }
+  return detectSystemLocale();
+}
+
+export const currentLocale = ref<Locale>(loadInitialLocale());
+
+export const intlLocale = computed(() => (currentLocale.value === "it" ? "it-IT" : "en-US"));
+
+function applyDocumentLang(locale: Locale): void {
+  if (typeof document !== "undefined") {
+    document.documentElement.lang = locale;
+  }
+}
+
+applyDocumentLang(currentLocale.value);
+
+export function setLocale(locale: Locale): void {
+  currentLocale.value = locale;
+  applyDocumentLang(locale);
+  if (typeof localStorage !== "undefined") {
+    localStorage.setItem(STORAGE_KEY, locale);
+  }
+}
 
 type NestedKeyOf<T> = {
   [K in keyof T & string]: T[K] extends Record<string, unknown>
@@ -18,7 +62,7 @@ type NestedKeyOf<T> = {
 export type TranslationKey = NestedKeyOf<MessageSchema>;
 
 /**
- * Lightweight i18n helper (English now; add `it.ts` and register in `messages` later).
+ * Lightweight reactive i18n helper supporting English ("en") & Italian ("it").
  */
 export function t(key: TranslationKey): string {
   const parts = key.split(".");

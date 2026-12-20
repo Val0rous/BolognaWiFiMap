@@ -918,9 +918,11 @@ function mountDataLayers(m: maplibregl.Map) {
 function getFitPadding(kind: "area" | "movement"): maplibregl.PaddingOptions {
   const isDesktop = window.innerWidth >= 960;
   if (!isDesktop) {
+    // Mobile: bottom sheet rises from bottom: 0 up to ~55% height; center selection cleanly above it
+    const mobileBottom = Math.round(Math.min(window.innerHeight * 0.56, 430));
     return kind === "movement"
-      ? { top: 110, right: 64, bottom: 290, left: 64 }
-      : { top: 96, right: 32, bottom: 260, left: 32 };
+      ? { top: 88, right: 60, bottom: mobileBottom, left: 32 }
+      : { top: 84, right: 60, bottom: mobileBottom, left: 28 };
   }
 
   // Desktop horizontal safe region:
@@ -1252,6 +1254,13 @@ watch(
     syncEndpointMarkers();
   },
   { deep: false }
+);
+
+watch(
+  () => props.selectedAreaId,
+  (zoneId) => {
+    if (zoneId) fitAreaBounds(zoneId);
+  }
 );
 
 watch(

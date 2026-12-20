@@ -10,6 +10,7 @@ import type {
 import type { SelectedMovement } from "@/scripts/polygons";
 import IconClose from "@/components/icons/IconClose.vue";
 import MetricChart, { type ChartSeries } from "./MetricChart.vue";
+import View, { type ViewType } from "@/utils/views";
 import { isDark } from "@/utils/theme";
 import { settings } from "@/utils/settings";
 import {
@@ -22,6 +23,7 @@ import {
 import { t } from "@/i18n";
 
 const props = defineProps<{
+  view: ViewType;
   areas: Area[];
   date: string;
   hour: number;
@@ -37,10 +39,33 @@ const props = defineProps<{
 const emit = defineEmits<{
   close: [];
   "update:hour": [hour: number];
+  "update:view": [view: ViewType];
   "select-movement": [movement: SelectedMovement];
+  "select-area": [zoneId: string];
 }>();
 
 const isOpen = computed(() => props.selectedAreaId !== null || props.selectedMovement !== null);
+const isMovementView = computed(
+  () => props.view === View.Movements || props.view === View.Medians
+);
+
+const modeButtons = computed(() => [
+  { id: View.Crowding, label: t("views.crowding"), cls: "crowding" },
+  { id: View.Attendance, label: t("views.attendance"), cls: "attendance" },
+  { id: View.Movements, label: t("views.movements"), cls: "movements" },
+  { id: View.Medians, label: t("views.medians"), cls: "medians" },
+]);
+
+const handleModeSelect = (targetView: ViewType) => {
+  emit("update:view", targetView);
+  // If inspecting a movement arc and user switches to Crowding/Attendance, jump smoothly to its origin zone
+  if (
+    props.selectedMovement &&
+    (targetView === View.Crowding || targetView === View.Attendance)
+  ) {
+    emit("select-area", props.selectedMovement.fromId);
+  }
+};
 
 const areaById = computed(() => new Map(props.areas.map((a) => [a.zone_id, a])));
 
@@ -56,6 +81,34 @@ const areaCrowding = computed<number[]>(() => {
 const areaAttendance = computed<number[]>(() => {
   if (!props.selectedAreaId) return [];
   return props.attendance[props.date]?.[props.selectedAreaId] ?? new Array(24).fill(0);
+});
+
+// 24-hour inflow & outflow series for the selected area
+const areaHourlyFlow = computed<{ inflow: number[]; outflow: number[] }>(() => {
+  const inflow = new Array<number>(24).fill(0);
+  const outflow = new Array<number>(24).fill(0);
+  if (!props.selectedAreaId) return { inflow, outflow };
+
+  const daily = props.movements[props.date];
+  if (!daily) return { inflow, outflow };
+
+  for (const fromId of Object.keys(daily)) {
+    const dests = daily[fromId];
+    if (!dests) continue;
+    if (fromId === props.selectedAreaId) {
+      for (const toId of Object.keys(dests)) {
+        if (toId === fromId) continue;
+        const arr = dests[toId];
+        if (!arr) continue;
+        for (let h = 0; h < 24; h++) outflow[h] = (outflow[h] ?? 0) + (arr[h] ?? 0);
+      }
+    } else if (dests[props.selectedAreaId]) {
+      const arr = dests[props.selectedAreaId];
+      if (!arr) continue;
+      for (let h = 0; h < 24; h++) inflow[h] = (inflow[h] ?? 0) + (arr[h] ?? 0);
+    }
+  }
+  return { inflow, outflow };
 });
 
 function computeStats(arr: number[]) {
@@ -77,6 +130,8 @@ function computeStats(arr: number[]) {
 
 const crowdingStats = computed(() => computeStats(areaCrowding.value));
 const attendanceStats = computed(() => computeStats(areaAttendance.value));
+const inflowStats = computed(() => computeStats(areaHourlyFlow.value.inflow));
+const outflowStats = computed(() => computeStats(areaHourlyFlow.value.outflow));
 
 const areaChartSeries = computed<ChartSeries[]>(() => [
   {
@@ -93,26 +148,40 @@ const areaChartSeries = computed<ChartSeries[]>(() => [
   },
 ]);
 
-// Compute hourly inflow/outflow/net flow for the selected area
-const areaFlow = computed(() => {
-  if (!props.selectedAreaId) return { inflow: 0, outflow: 0, net: 0 };
-  const daily = props.movements[props.date];
-  if (!daily) return { inflow: 0, outflow: 0, net: 0 };
+const areaFlowChartSeries = computed<ChartSeries[]>(() => [
+  {
+    label: t("sheet.inflow"),
+    values: areaHourlyFlow.value.inflow,
+    color: isDark.value ? "#B39DDB" : "#673AB7",
+    type: "bar",
+  },
+  {
+    label: t("sheet.outflow"),
+    values: areaHourlyFlow.value.outflow,
+    color: isDark.value ? "#CE93D8" : "#9C27B0",
+    type: "line",
+  },
+]);
 
-  let inflow = 0;
-  let outflow = 0;
-  for (const fromId of Object.keys(daily)) {
-    const dests = daily[fromId];
-    if (!dests) continue;
-    if (fromId === props.selectedAreaId) {
-      for (const toId of Object.keys(dests)) {
-        if (toId !== fromId) outflow += dests[toId]?.[props.hour] ?? 0;
-      }
-    } else if (dests[props.selectedAreaId]) {
-      inflow += dests[props.selectedAreaId]?.[props.hour] ?? 0;
-    }
-  }
-  return { inflow, outflow, net: inflow - outflow };
+const isInterpolated = computed(() => settings.dataMode === "interpolated");
+
+// Current hourly (or interpolated) inflow/outflow/net flow for the selected area
+const areaFlow = computed(() => {
+  const inf = sampleHourlyValue(
+    areaHourlyFlow.value.inflow,
+    props.hour,
+    props.minute,
+    isInterpolated.value
+  );
+  const outf = sampleHourlyValue(
+    areaHourlyFlow.value.outflow,
+    props.hour,
+    props.minute,
+    isInterpolated.value
+  );
+  const inflow = Number.isFinite(inf) ? Math.round(inf) : 0;
+  const outflow = Number.isFinite(outf) ? Math.round(outf) : 0;
+  return { inflow, outflow, net: inflow - outflow, hasFlow: inflow > 0 || outflow > 0 };
 });
 
 // Top outgoing movement connections for the selected area at the current hour
@@ -174,8 +243,6 @@ const movementDistanceMeters = computed<number>(() => {
     toArea.value.longitude
   );
 });
-
-const isInterpolated = computed(() => settings.dataMode === "interpolated");
 
 const currentAreaCrowding = computed(() => {
   const v = sampleHourlyValue(areaCrowding.value, props.hour, props.minute, isInterpolated.value);
@@ -256,90 +323,207 @@ const hourLabel = computed(
           </button>
         </div>
 
+        <!-- Quick mode switcher: alternate between Crowding/Attendance and Passengers/Medians -->
+        <div class="sheet-mode-bar" role="tablist">
+          <button
+            v-for="btn in modeButtons"
+            :key="btn.id"
+            role="tab"
+            :aria-selected="view === btn.id"
+            class="mode-pill"
+            :class="[btn.cls, { active: view === btn.id }]"
+            @click="handleModeSelect(btn.id)"
+          >
+            {{ btn.label }}
+          </button>
+        </div>
+
         <div class="sheet-body">
-          <div class="stat-grid">
-            <div class="stat-card crowding">
-              <span class="stat-label">{{ t("sheet.crowding") }}</span>
-              <span class="stat-value">{{ currentAreaCrowding }}</span>
-              <span class="stat-meta">
-                {{ t("sheet.peak") }} {{ crowdingStats.peak }} · {{ t("sheet.average") }}
-                {{ crowdingStats.avg }}
-              </span>
-            </div>
-
-            <div class="stat-card attendance">
-              <span class="stat-label">{{ t("sheet.attendance") }}</span>
-              <span class="stat-value">{{ currentAreaAttendance }}</span>
-              <span class="stat-meta">
-                {{ t("sheet.peak") }} {{ attendanceStats.peak }} · {{ t("sheet.average") }}
-                {{ attendanceStats.avg }}
-              </span>
-            </div>
-          </div>
-
-          <div v-if="areaFlow.inflow > 0 || areaFlow.outflow > 0" class="flow-strip">
-            <span class="flow-title">{{ t("sheet.netFlow") }}</span>
-            <span class="flow-pills">
-              <span class="flow-detail">{{ t("sheet.inflow") }} {{ areaFlow.inflow }}</span>
-              <span class="flow-detail">{{ t("sheet.outflow") }} {{ areaFlow.outflow }}</span>
-              <span
-                class="flow-badge"
-                :class="{
-                  filling: areaFlow.net > 0,
-                  emptying: areaFlow.net < 0,
-                }"
-              >
-                {{ areaFlow.net > 0 ? `+${areaFlow.net}` : areaFlow.net }} ·
-                {{
-                  areaFlow.net > 0
-                    ? t("sheet.filling")
-                    : areaFlow.net < 0
-                      ? t("sheet.emptying")
-                      : t("sheet.balanced")
-                }}
-              </span>
-            </span>
-          </div>
-
-          <div class="chart-card">
-            <div class="chart-header">
-              <span class="section-label">{{ t("sheet.hourlyProfile") }}</span>
-              <span class="section-hint">{{ t("sheet.tapHourHint") }}</span>
-            </div>
-            <MetricChart
-              :series="areaChartSeries"
-              :selected-hour="hour"
-              :selected-minute="minute"
-              @update:hour="emit('update:hour', $event)"
-            />
-          </div>
-
-          <div v-if="areaConnections.length > 0" class="connections-card">
-            <span class="section-label">
-              {{ t("sheet.topConnections") }} {{ hourLabel }}
-            </span>
-            <div class="connection-list">
-              <button
-                v-for="conn in areaConnections"
-                :key="conn.toId"
-                class="connection-row"
-                @click="
-                  emit('select-movement', {
-                    fromId: selectedArea.zone_id,
-                    toId: conn.toId,
-                  })
-                "
-              >
-                <span class="conn-name">→ {{ conn.toName }}</span>
-                <span class="conn-metrics">
-                  <span class="pill passengers">{{ conn.passengers }}</span>
-                  <span v-if="conn.medianSec > 0" class="pill median">
-                    {{ formatDurationSeconds(conn.medianSec) }}
-                  </span>
+          <!-- Presence metrics (Crowding / Attendance / Areas) -->
+          <template v-if="!isMovementView">
+            <div class="stat-grid">
+              <div class="stat-card crowding" :class="{ focused: view === View.Crowding }">
+                <span class="stat-label">{{ t("sheet.crowding") }}</span>
+                <span class="stat-value">{{ currentAreaCrowding }}</span>
+                <span class="stat-meta">
+                  {{ t("sheet.peak") }} {{ crowdingStats.peak }} · {{ t("sheet.average") }}
+                  {{ crowdingStats.avg }}
                 </span>
-              </button>
+              </div>
+
+              <div class="stat-card attendance" :class="{ focused: view === View.Attendance }">
+                <span class="stat-label">{{ t("sheet.attendance") }}</span>
+                <span class="stat-value">{{ currentAreaAttendance }}</span>
+                <span class="stat-meta">
+                  {{ t("sheet.peak") }} {{ attendanceStats.peak }} · {{ t("sheet.average") }}
+                  {{ attendanceStats.avg }}
+                </span>
+              </div>
             </div>
-          </div>
+
+            <!-- Always shown (even when empty) to keep sheet layout rock-solid -->
+            <div class="flow-strip">
+              <span class="flow-title">{{ t("sheet.netFlow") }}</span>
+              <span class="flow-pills">
+                <span class="flow-detail">{{ t("sheet.inflow") }} {{ areaFlow.inflow }}</span>
+                <span class="flow-detail">{{ t("sheet.outflow") }} {{ areaFlow.outflow }}</span>
+                <span
+                  class="flow-badge"
+                  :class="{
+                    filling: areaFlow.hasFlow && areaFlow.net > 0,
+                    emptying: areaFlow.hasFlow && areaFlow.net < 0,
+                  }"
+                >
+                  <template v-if="areaFlow.hasFlow">
+                    {{ areaFlow.net > 0 ? `+${areaFlow.net}` : areaFlow.net }} ·
+                    {{
+                      areaFlow.net > 0
+                        ? t("sheet.filling")
+                        : areaFlow.net < 0
+                          ? t("sheet.emptying")
+                          : t("sheet.balanced")
+                    }}
+                  </template>
+                  <template v-else>
+                    0 · {{ t("sheet.noData") }}
+                  </template>
+                </span>
+              </span>
+            </div>
+
+            <div class="chart-card">
+              <div class="chart-header">
+                <span class="section-label">{{ t("sheet.hourlyProfile") }}</span>
+                <span class="section-hint">{{ t("sheet.tapHourHint") }}</span>
+              </div>
+              <MetricChart
+                :series="areaChartSeries"
+                :selected-hour="hour"
+                :selected-minute="minute"
+                @update:hour="emit('update:hour', $event)"
+              />
+            </div>
+
+            <div v-if="areaConnections.length > 0" class="connections-card">
+              <span class="section-label">
+                {{ t("sheet.topConnections") }} {{ hourLabel }}
+              </span>
+              <div class="connection-list">
+                <button
+                  v-for="conn in areaConnections"
+                  :key="conn.toId"
+                  class="connection-row"
+                  @click="
+                    emit('select-movement', {
+                      fromId: selectedArea.zone_id,
+                      toId: conn.toId,
+                    })
+                  "
+                >
+                  <span class="conn-name">→ {{ conn.toName }}</span>
+                  <span class="conn-metrics">
+                    <span class="pill passengers">{{ conn.passengers }}</span>
+                    <span v-if="conn.medianSec > 0" class="pill median">
+                      {{ formatDurationSeconds(conn.medianSec) }}
+                    </span>
+                  </span>
+                </button>
+              </div>
+            </div>
+          </template>
+
+          <!-- Zone movement metrics (Passengers / Medians mode on an area) -->
+          <template v-else>
+            <div class="stat-grid">
+              <div class="stat-card movements" :class="{ focused: view === View.Movements }">
+                <span class="stat-label">{{ t("sheet.inflow") }}</span>
+                <span class="stat-value">{{ areaFlow.inflow }}</span>
+                <span class="stat-meta">
+                  {{ t("sheet.dailyTotal") }} {{ inflowStats.total.toLocaleString() }} ·
+                  {{ t("sheet.peak") }} {{ inflowStats.peak }}
+                </span>
+              </div>
+
+              <div class="stat-card medians" :class="{ focused: view === View.Medians }">
+                <span class="stat-label">{{ t("sheet.outflow") }}</span>
+                <span class="stat-value">{{ areaFlow.outflow }}</span>
+                <span class="stat-meta">
+                  {{ t("sheet.dailyTotal") }} {{ outflowStats.total.toLocaleString() }} ·
+                  {{ t("sheet.peak") }} {{ outflowStats.peak }}
+                </span>
+              </div>
+            </div>
+
+            <div class="flow-strip">
+              <span class="flow-title">{{ t("sheet.netFlow") }}</span>
+              <span class="flow-pills">
+                <span class="flow-detail">{{ t("sheet.inflow") }} {{ areaFlow.inflow }}</span>
+                <span class="flow-detail">{{ t("sheet.outflow") }} {{ areaFlow.outflow }}</span>
+                <span
+                  class="flow-badge"
+                  :class="{
+                    filling: areaFlow.hasFlow && areaFlow.net > 0,
+                    emptying: areaFlow.hasFlow && areaFlow.net < 0,
+                  }"
+                >
+                  <template v-if="areaFlow.hasFlow">
+                    {{ areaFlow.net > 0 ? `+${areaFlow.net}` : areaFlow.net }} ·
+                    {{
+                      areaFlow.net > 0
+                        ? t("sheet.filling")
+                        : areaFlow.net < 0
+                          ? t("sheet.emptying")
+                          : t("sheet.balanced")
+                    }}
+                  </template>
+                  <template v-else>
+                    0 · {{ t("sheet.noData") }}
+                  </template>
+                </span>
+              </span>
+            </div>
+
+            <div class="chart-card">
+              <div class="chart-header">
+                <span class="section-label">{{ t("sheet.hourlyFlow") }}</span>
+                <span class="section-hint">{{ t("sheet.tapHourHint") }}</span>
+              </div>
+              <MetricChart
+                :series="areaFlowChartSeries"
+                :selected-hour="hour"
+                :selected-minute="minute"
+                @update:hour="emit('update:hour', $event)"
+              />
+            </div>
+
+            <div class="connections-card">
+              <span class="section-label">
+                {{ t("sheet.topConnections") }} {{ hourLabel }}
+              </span>
+              <div v-if="areaConnections.length > 0" class="connection-list">
+                <button
+                  v-for="conn in areaConnections"
+                  :key="conn.toId"
+                  class="connection-row"
+                  @click="
+                    emit('select-movement', {
+                      fromId: selectedArea.zone_id,
+                      toId: conn.toId,
+                    })
+                  "
+                >
+                  <span class="conn-name">→ {{ conn.toName }}</span>
+                  <span class="conn-metrics">
+                    <span class="pill passengers">{{ conn.passengers }}</span>
+                    <span v-if="conn.medianSec > 0" class="pill median">
+                      {{ formatDurationSeconds(conn.medianSec) }}
+                    </span>
+                  </span>
+                </button>
+              </div>
+              <p v-else class="empty-connections">{{ t("sheet.noConnections") }}</p>
+            </div>
+          </template>
         </div>
       </template>
 
@@ -360,7 +544,7 @@ const hourLabel = computed(
             <button
               v-if="hasReverseMovement"
               class="swap-btn"
-              title="Swap direction"
+              :title="t('sheet.swapDirection')"
               @click="
                 emit('select-movement', {
                   fromId: selectedMovement.toId,
@@ -376,9 +560,23 @@ const hourLabel = computed(
           </div>
         </div>
 
+        <div class="sheet-mode-bar" role="tablist">
+          <button
+            v-for="btn in modeButtons"
+            :key="btn.id"
+            role="tab"
+            :aria-selected="view === btn.id"
+            class="mode-pill"
+            :class="[btn.cls, { active: view === btn.id }]"
+            @click="handleModeSelect(btn.id)"
+          >
+            {{ btn.label }}
+          </button>
+        </div>
+
         <div class="sheet-body">
           <div class="stat-grid">
-            <div class="stat-card movements">
+            <div class="stat-card movements" :class="{ focused: view === View.Movements }">
               <span class="stat-label">{{ t("sheet.passengers") }}</span>
               <span class="stat-value">{{ currentMovementPassengers }}</span>
               <span class="stat-meta">
@@ -387,7 +585,7 @@ const hourLabel = computed(
               </span>
             </div>
 
-            <div class="stat-card medians">
+            <div class="stat-card medians" :class="{ focused: view === View.Medians }">
               <span class="stat-label">{{ t("sheet.medianTime") }}</span>
               <span class="stat-value">
                 {{
@@ -436,37 +634,44 @@ const hourLabel = computed(
 <style lang="scss" scoped>
 .m3e-sheet {
   position: fixed;
-  z-index: 18;
-  left: 12px;
-  right: 12px;
-  bottom: calc(176px + env(safe-area-inset-bottom));
-  max-height: min(48dvh, 420px);
+  z-index: 40; // Mobile: above BottomDock (20) and floating map buttons (15), below modals (60)
+  left: 0;
+  right: 0;
+  bottom: 0;
+  max-height: min(62dvh, 520px);
   display: flex;
   flex-direction: column;
-  border-radius: var(--md-shape-sheet);
+  border-radius: 28px 28px 0 0;
   background: var(--md-surface-container-low);
   backdrop-filter: blur(22px) saturate(1.45);
   -webkit-backdrop-filter: blur(22px) saturate(1.45);
   border: 1px solid var(--md-outline-variant);
+  border-bottom: none;
   box-shadow: var(--md-shadow-dock);
   color: var(--md-on-surface);
   overflow: hidden;
+  padding-bottom: env(safe-area-inset-bottom);
 
-  // Desktop: sleek floating side panel vertically centered on the left
+  // Desktop: sleek floating side panel vertically centered on the left,
+  // mathematically guaranteed never to collide with TopBar/Attribution or BottomDock
   @media (min-width: 960px) {
+    z-index: 25;
     left: 16px;
     right: auto;
-    top: calc(50% - 28px);
+    top: calc(50% - 42px);
     bottom: auto;
     transform: translateY(-50%);
     width: 392px;
-    max-height: min(640px, calc(100dvh - var(--topbar-height) - 208px));
+    max-height: min(600px, calc(100dvh - 284px));
+    border-radius: var(--md-shape-sheet);
+    border-bottom: 1px solid var(--md-outline-variant);
+    padding-bottom: 0;
   }
 
-  // Wide desktop: left panel sits completely clear of the centered bottom dock
+  // Wide desktop: left panel (16..408px) is completely clear of the centered 620px BottomDock
   @media (min-width: 1480px) {
-    top: 50%;
-    max-height: min(680px, calc(100dvh - var(--topbar-height) - 112px));
+    top: calc(50% + 16px);
+    max-height: min(680px, calc(100dvh - 128px));
   }
 }
 
@@ -474,6 +679,7 @@ const hourLabel = computed(
   display: flex;
   justify-content: center;
   padding: 8px 0 2px;
+  flex-shrink: 0;
 
   @media (min-width: 960px) {
     display: none;
@@ -492,10 +698,72 @@ const hourLabel = computed(
   align-items: flex-start;
   justify-content: space-between;
   gap: 10px;
-  padding: 10px 16px 10px;
+  padding: 10px 16px 8px;
+  flex-shrink: 0;
 
   @media (min-width: 960px) {
     padding-top: 16px;
+  }
+}
+
+.sheet-mode-bar {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+  margin: 0 14px 10px;
+  padding: 4px;
+  border-radius: var(--md-shape-pill);
+  background: var(--md-surface-container);
+  border: 1px solid var(--md-outline-variant);
+  flex-shrink: 0;
+
+  .mode-pill {
+    height: 30px;
+    padding: 0 6px;
+    border: none;
+    border-radius: var(--md-shape-pill);
+    background: transparent;
+    color: var(--md-on-surface-variant);
+    font-size: 11.5px;
+    font-weight: 700;
+    cursor: pointer;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    transition: background-color 150ms var(--md-emphasized),
+      color 150ms var(--md-emphasized),
+      transform 140ms var(--md-spring);
+
+    &:hover:not(.active) {
+      background: var(--md-surface-container-high);
+      color: var(--md-on-surface);
+    }
+
+    &:active {
+      transform: scale(0.95);
+    }
+
+    &.active {
+      &.crowding {
+        background: var(--view-crowding-container);
+        color: var(--view-crowding-on-container);
+      }
+
+      &.attendance {
+        background: var(--view-attendance-container);
+        color: var(--view-attendance-on-container);
+      }
+
+      &.movements {
+        background: var(--view-movements-container);
+        color: var(--view-movements-on-container);
+      }
+
+      &.medians {
+        background: var(--view-medians-container);
+        color: var(--view-medians-on-container);
+      }
+    }
   }
 }
 
@@ -586,6 +854,8 @@ const hourLabel = computed(
 .sheet-body {
   padding: 0 14px 14px;
   overflow-y: auto;
+  min-height: 0;
+  flex: 1 1 auto;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -605,6 +875,7 @@ const hourLabel = computed(
   border-radius: 18px;
   background: var(--md-surface-container);
   border: 1px solid var(--md-outline-variant);
+  transition: border-color 160ms ease, box-shadow 160ms ease;
 
   .stat-label {
     font-size: 11.5px;
@@ -628,20 +899,40 @@ const hourLabel = computed(
     font-variant-numeric: tabular-nums;
   }
 
-  &.crowding .stat-label {
-    color: var(--view-crowding);
+  &.crowding {
+    .stat-label {
+      color: var(--view-crowding);
+    }
+    &.focused {
+      border-color: color-mix(in srgb, var(--view-crowding) 55%, transparent);
+    }
   }
 
-  &.attendance .stat-label {
-    color: var(--view-attendance);
+  &.attendance {
+    .stat-label {
+      color: var(--view-attendance);
+    }
+    &.focused {
+      border-color: color-mix(in srgb, var(--view-attendance) 55%, transparent);
+    }
   }
 
-  &.movements .stat-label {
-    color: var(--view-movements);
+  &.movements {
+    .stat-label {
+      color: var(--view-movements);
+    }
+    &.focused {
+      border-color: color-mix(in srgb, var(--view-movements) 55%, transparent);
+    }
   }
 
-  &.medians .stat-label {
-    color: var(--view-medians);
+  &.medians {
+    .stat-label {
+      color: var(--view-medians);
+    }
+    &.focused {
+      border-color: color-mix(in srgb, var(--view-medians) 55%, transparent);
+    }
   }
 }
 
@@ -651,6 +942,12 @@ const hourLabel = computed(
   border-radius: 18px;
   background: var(--md-surface-container);
   border: 1px solid var(--md-outline-variant);
+}
+
+.empty-connections {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--md-on-surface-variant);
 }
 
 .flow-strip {
@@ -667,6 +964,7 @@ const hourLabel = computed(
   .flow-title {
     font-weight: 700;
     color: var(--md-on-surface);
+    white-space: nowrap;
   }
 
   .flow-pills {
@@ -687,7 +985,8 @@ const hourLabel = computed(
     font-size: 11px;
     font-weight: 700;
     background: var(--md-surface-container-highest);
-    color: var(--md-on-surface);
+    color: var(--md-on-surface-variant);
+    white-space: nowrap;
 
     &.filling {
       background: var(--view-movements-container);
@@ -696,7 +995,7 @@ const hourLabel = computed(
 
     &.emptying {
       background: var(--md-surface-container-high);
-      color: var(--md-on-surface-variant);
+      color: var(--md-on-surface);
     }
   }
 }
@@ -793,7 +1092,7 @@ const hourLabel = computed(
 .sheet-slide-enter-from,
 .sheet-slide-leave-to {
   opacity: 0;
-  transform: translateY(20px) scale(0.97);
+  transform: translateY(100%);
 
   @media (min-width: 960px) {
     transform: translate(-18px, -50%) scale(0.98);

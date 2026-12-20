@@ -16,9 +16,10 @@ export function addObjectToKey<T extends object>(
 }
 
 /**
- * Compute the latest calendar date expected to have published Bologna WiFi data:
- * - 2 days ago normally (Europe/Rome local time)
- * - 3 days ago between 00:00 and 06:00 Europe/Rome time (before Bologna's daily publish window)
+ * Compute the latest calendar date expected to have complete published Bologna WiFi data
+ * (including Movements, which publishes ~09:01 UTC and syncs via Worker cron at 09:30 UTC):
+ * - 3 days ago normally (Europe/Rome calendar day)
+ * - 4 days ago before 10:00 UTC (when today's Bologna OpenData updates haven't published yet)
  */
 export function getLatestExpectedDate(now = new Date()): string {
   const formatter = new Intl.DateTimeFormat("en-CA", {
@@ -26,8 +27,6 @@ export function getLatestExpectedDate(now = new Date()): string {
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
-    hour: "2-digit",
-    hourCycle: "h23",
   });
 
   const parts = formatter.formatToParts(now);
@@ -35,10 +34,31 @@ export function getLatestExpectedDate(now = new Date()): string {
     parts.find((p) => p.type === type)?.value ?? "00";
 
   const bolognaToday = `${get("year")}-${get("month")}-${get("day")}`;
-  const bolognaHour = Number.parseInt(get("hour"), 10);
-  const lagDays = bolognaHour < 6 ? -3 : -2;
+  const lagDays = now.getUTCHours() < 10 ? -4 : -3;
 
   return calculateDate(bolognaToday, lagDays);
+}
+
+/**
+ * Current local time used as default time and Reset target:
+ * - Interpolated mode: exact current hour & minute (e.g. 17:16)
+ * - Raw hourly mode: current hour at :00 (e.g. 17:00 until 17:59)
+ */
+export function getCurrentTime(
+  interpolated: boolean,
+  now = new Date()
+): { hour: number; minute: number } {
+  return {
+    hour: now.getHours(),
+    minute: interpolated ? now.getMinutes() : 0,
+  };
+}
+
+/**
+ * Current local hour (0..23).
+ */
+export function getCurrentHour(now = new Date()): number {
+  return now.getHours();
 }
 
 /**

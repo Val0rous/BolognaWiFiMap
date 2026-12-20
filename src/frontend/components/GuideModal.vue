@@ -117,7 +117,9 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
                 </li>
               </ul>
             </div>
+          </div>
 
+          <div class="guide-footer">
             <button class="done-btn" @click="emit('close')">
               {{ t("guide.gotIt") }}
             </button>
@@ -237,11 +239,18 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
 }
 
 .guide-body {
-  padding: 4px 18px 0;
+  padding: 4px 18px 8px;
   display: flex;
   flex-direction: column;
   gap: 12px;
   overflow-y: auto;
+  min-height: 0;
+  flex: 1 1 auto;
+}
+
+.guide-footer {
+  flex-shrink: 0;
+  padding: 10px 18px 0;
 }
 
 .guide-subtitle {
@@ -361,8 +370,13 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
 }
 
 .done-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   width: 100%;
-  height: 42px;
+  min-height: 44px;
+  height: 44px;
+  flex-shrink: 0;
   border-radius: var(--md-shape-pill);
   border: none;
   background: var(--md-primary-container);

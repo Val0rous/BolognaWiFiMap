@@ -3,7 +3,7 @@ import { onBeforeUnmount, onMounted } from "vue";
 import IconClose from "@/components/icons/IconClose.vue";
 import { settings, type TimelapseSpeed } from "@/utils/settings";
 import { setThemeMode, themeMode, type ThemeMode } from "@/utils/theme";
-import { t } from "@/i18n";
+import { currentLocale, setLocale, t, type Locale } from "@/i18n";
 
 const props = defineProps<{
   open: boolean;
@@ -14,6 +14,10 @@ const emit = defineEmits<{
 }>();
 
 const speeds: TimelapseSpeed[] = [0.5, 1, 2];
+const localeOptions: { value: Locale; label: string }[] = [
+  { value: "en", label: "English" },
+  { value: "it", label: "Italiano" },
+];
 const themeOptions: { value: ThemeMode; labelKey: "theme.system" | "theme.light" | "theme.dark" }[] = [
   { value: "system", labelKey: "theme.system" },
   { value: "light", labelKey: "theme.light" },
@@ -54,6 +58,27 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
           </div>
 
           <div class="settings-body">
+            <!-- Language: English / Italiano -->
+            <div class="setting-block">
+              <div class="setting-copy">
+                <span class="setting-title">{{ t("settings.language") }}</span>
+                <span class="setting-desc">{{ t("settings.languageDesc") }}</span>
+              </div>
+              <div class="segmented-group" role="radiogroup">
+                <button
+                  v-for="opt in localeOptions"
+                  :key="opt.value"
+                  role="radio"
+                  :aria-checked="currentLocale === opt.value"
+                  class="seg-btn"
+                  :class="{ active: currentLocale === opt.value }"
+                  @click="setLocale(opt.value)"
+                >
+                  {{ opt.label }}
+                </button>
+              </div>
+            </div>
+
             <!-- Appearance: Auto / Light / Dark -->
             <div class="setting-block">
               <div class="setting-copy">

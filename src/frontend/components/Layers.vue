@@ -1,9 +1,17 @@
 <script setup lang="ts">
-import { ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import LayersIcon from "./icons/IconLayers.vue";
 import IconClose from "@/components/icons/IconClose.vue";
 import Maps, { type MapsType } from "@/utils/maps";
+import { isDark } from "@/utils/theme";
 import { t } from "@/i18n";
+
+import streetsLight from "./icons/streets_light.svg";
+import streetsDark from "./icons/streets_dark.svg";
+import satelliteLight from "./icons/satellite_96.png";
+import satelliteDark from "./icons/satellite_dark_96.png";
+import terrainLight from "./icons/terrain_96.png";
+import terrainDark from "./icons/terrain_dark_96.png";
 
 const props = defineProps<{
   currentMap?: MapsType;
@@ -15,6 +23,10 @@ const emit = defineEmits<{
 
 const isPickerVisible = ref(false);
 const selectedMap = ref<MapsType>(props.currentMap ?? Maps.Default);
+
+const streetsImg = computed(() => (isDark.value ? streetsDark : streetsLight));
+const satelliteImg = computed(() => (isDark.value ? satelliteDark : satelliteLight));
+const terrainImg = computed(() => (isDark.value ? terrainDark : terrainLight));
 
 watch(
   () => props.currentMap,
@@ -63,7 +75,7 @@ const changeMap = (newMap: MapsType) => {
           @click="changeMap(Maps.Default)"
         >
           <span class="icon">
-            <img :alt="t('layers.default')" src="./icons/streets_96.png" />
+            <img :alt="t('layers.default')" :src="streetsImg" />
           </span>
           {{ t("layers.default") }}
         </button>
@@ -72,7 +84,7 @@ const changeMap = (newMap: MapsType) => {
           @click="changeMap(Maps.Satellite)"
         >
           <span class="icon">
-            <img :alt="t('layers.satellite')" src="./icons/satellite_96.png" />
+            <img :alt="t('layers.satellite')" :src="satelliteImg" />
           </span>
           {{ t("layers.satellite") }}
         </button>
@@ -81,7 +93,7 @@ const changeMap = (newMap: MapsType) => {
           @click="changeMap(Maps.Terrain)"
         >
           <span class="icon">
-            <img :alt="t('layers.terrain')" src="./icons/terrain_96.png" />
+            <img :alt="t('layers.terrain')" :src="terrainImg" />
           </span>
           {{ t("layers.terrain") }}
         </button>

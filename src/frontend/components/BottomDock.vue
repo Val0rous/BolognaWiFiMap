@@ -1,9 +1,17 @@
 <script setup lang="ts">
-import type { ViewType } from "@/utils/views";
+import { computed } from "vue";
+import View, { type ViewType } from "@/utils/views";
+import { t } from "@/i18n";
 import TimeMachine from "./TimeMachine.vue";
 import Navbar from "./Navbar.vue";
 
-defineProps<{
+export interface DockSnackbar {
+  message: string;
+  isPending: boolean;
+  jumpDate: string | null;
+}
+
+const props = defineProps<{
   date: string;
   hour: number;
   minute: number;
@@ -11,8 +19,10 @@ defineProps<{
   maxDate: string;
   latestDate: string;
   latestHour: number;
+  latestMinute: number;
   view: ViewType;
   hourlyActivity: number[];
+  snackbar: DockSnackbar | null;
 }>();
 
 const emit = defineEmits<{
@@ -21,12 +31,48 @@ const emit = defineEmits<{
   "update:minute": [newMinute: number];
   "update:view": [newView: ViewType];
   reset: [];
+  "jump-date": [targetDate: string];
 }>();
+
+const snackbarAccent = computed(() => {
+  switch (props.view) {
+    case View.Crowding:
+      return "var(--view-crowding)";
+    case View.Attendance:
+      return "var(--view-attendance)";
+    case View.Movements:
+      return "var(--view-movements)";
+    case View.Medians:
+      return "var(--view-medians)";
+    default:
+      return "var(--view-areas)";
+  }
+});
 </script>
 
 <template>
   <div class="bottom-dock-scrim">
     <div class="bottom-dock-wrap">
+      <Transition name="snackbar-pop">
+        <div
+          v-if="snackbar"
+          class="dock-snackbar"
+          role="status"
+          aria-live="polite"
+        >
+          <span class="snackbar-dot" :style="{ backgroundColor: snackbarAccent }" />
+          <span class="snackbar-text">{{ snackbar.message }}</span>
+          <button
+            v-if="snackbar.jumpDate"
+            class="snackbar-action"
+            :style="{ color: snackbarAccent }"
+            @click="emit('jump-date', snackbar.jumpDate)"
+          >
+            {{ t("snackbar.jumpToLatest") }}
+          </button>
+        </div>
+      </Transition>
+
       <div class="bottom-dock-surface">
         <TimeMachine
           :date="date"
@@ -36,6 +82,7 @@ const emit = defineEmits<{
           :max-date="maxDate"
           :latest-date="latestDate"
           :latest-hour="latestHour"
+          :latest-minute="latestMinute"
           :view="view"
           :hourly-activity="hourlyActivity"
           @update:date="emit('update:date', $event)"
@@ -78,10 +125,76 @@ const emit = defineEmits<{
   width: 100%;
   max-width: 620px;
   margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.dock-snackbar {
   pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  max-width: 100%;
+  padding: 8px 12px 8px 14px;
+  border-radius: var(--md-shape-pill);
+  background: var(--md-surface-container-low);
+  backdrop-filter: blur(20px) saturate(1.45);
+  -webkit-backdrop-filter: blur(20px) saturate(1.45);
+  border: 1px solid var(--md-outline-variant);
+  box-shadow: var(--md-shadow-dock);
+  color: var(--md-on-surface);
+  font-size: 12.5px;
+  line-height: 1.3;
+
+  .snackbar-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+
+  .snackbar-text {
+    font-weight: 500;
+    color: var(--md-on-surface);
+  }
+
+  .snackbar-action {
+    flex-shrink: 0;
+    padding: 4px 10px;
+    border-radius: var(--md-shape-pill);
+    border: none;
+    background: var(--md-surface-container-high);
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background-color 140ms ease, transform 140ms var(--md-spring);
+
+    &:hover {
+      background: var(--md-surface-container-highest);
+    }
+
+    &:active {
+      transform: scale(0.95);
+    }
+  }
+}
+
+.snackbar-pop-enter-active,
+.snackbar-pop-leave-active {
+  transition: opacity 180ms var(--md-emphasized), transform 240ms var(--md-spring);
+}
+
+.snackbar-pop-enter-from,
+.snackbar-pop-leave-to {
+  opacity: 0;
+  transform: translateY(10px) scale(0.96);
 }
 
 .bottom-dock-surface {
+  pointer-events: auto;
   width: 100%;
   border-radius: var(--md-shape-dock);
   background: var(--md-surface-container-low);

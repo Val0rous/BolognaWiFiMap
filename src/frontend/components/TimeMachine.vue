@@ -4,7 +4,8 @@ import View, { type ViewType } from "@/utils/views";
 import { isDark } from "@/utils/theme";
 import { settings } from "@/utils/settings";
 import { dateHourToEpochMs, epochMsToDateHour } from "@/utils/utils";
-import { t } from "@/i18n";
+import { intlLocale, t } from "@/i18n";
+import DateTimePickerModal, { type PickerTab } from "./DateTimePickerModal.vue";
 
 type TimeMachineMode = "Day" | "Year";
 
@@ -16,6 +17,7 @@ const props = defineProps<{
   maxDate: string;
   latestDate: string;
   latestHour: number;
+  latestMinute: number;
   view: ViewType;
   /** Normalized 24-hour city-wide activity curve (0..1) for the current date & view */
   hourlyActivity: number[];
@@ -29,10 +31,10 @@ const emit = defineEmits<{
 }>();
 
 const mode = ref<TimeMachineMode>("Day");
-const showHourPicker = ref(false);
+const isPickerOpen = ref(false);
+const pickerInitialTab = ref<PickerTab>("date");
 const isPlaying = ref(false);
 const canvasRef = ref<HTMLCanvasElement | null>(null);
-const dateInputRef = ref<HTMLInputElement | null>(null);
 
 // Continuous visual epoch (ms UTC) for ultra-smooth sub-hour dragging, fling, and timelapse
 const visualEpochMs = ref<number>(dateHourToEpochMs(props.date, props.hour, props.minute));
@@ -57,7 +59,7 @@ const isAtLatest = computed(
   () =>
     props.date === props.latestDate &&
     props.hour === props.latestHour &&
-    props.minute === 0
+    props.minute === props.latestMinute
 );
 
 const accentHex = computed(() => {
@@ -79,11 +81,12 @@ const accentHex = computed(() => {
 const formattedDate = computed(() => {
   const d = new Date(`${props.date}T12:00:00Z`);
   if (Number.isNaN(d.getTime())) return props.date;
-  const weekday = new Intl.DateTimeFormat("en-US", {
+  const loc = intlLocale.value;
+  const weekday = new Intl.DateTimeFormat(loc, {
     weekday: "short",
     timeZone: "UTC",
   }).format(d);
-  const rest = new Intl.DateTimeFormat("en-US", {
+  const rest = new Intl.DateTimeFormat(loc, {
     month: "short",
     day: "numeric",
     year: "numeric",
@@ -120,7 +123,7 @@ const togglePlayback = () => {
     return;
   }
   cancelFling();
-  showHourPicker.value = false;
+  isPickerOpen.value = false;
   isPlaying.value = true;
   lastPlayStepMs = performance.now();
 
@@ -219,14 +222,14 @@ watch(
   }
 );
 
-watch([mode, isDark, () => props.view, () => props.hourlyActivity], () => {
+watch([mode, isDark, intlLocale, () => props.view, () => props.hourlyActivity], () => {
   drawCanvas();
 });
 
 const toggleMode = () => {
   cancelFling();
   stopPlayback();
-  showHourPicker.value = false;
+  isPickerOpen.value = false;
   mode.value = mode.value === "Day" ? "Year" : "Day";
   visualEpochMs.value = dateHourToEpochMs(props.date, props.hour, props.minute);
   drawCanvas();
@@ -235,47 +238,44 @@ const toggleMode = () => {
 const handleReset = () => {
   cancelFling();
   stopPlayback();
-  showHourPicker.value = false;
+  isPickerOpen.value = false;
   emit("reset");
 };
 
-const openDatePicker = () => {
+const openPicker = (tab: PickerTab) => {
   cancelFling();
   stopPlayback();
-  showHourPicker.value = false;
-  const input = dateInputRef.value;
-  if (!input) return;
-  if (typeof input.showPicker === "function") {
-    try {
-      input.showPicker();
-      return;
-    } catch {
-      // Fallback for Safari/older browsers
-    }
-  }
-  input.focus();
-  input.click();
+  pickerInitialTab.value = tab;
+  isPickerOpen.value = true;
 };
 
-const onNativeDateChange = (event: Event) => {
-  const value = (event.target as HTMLInputElement).value;
-  if (!value) return;
+const handlePickerDateChange = (newDate: string) => {
   cancelFling();
   stopPlayback();
-  const clamped = clampEpoch(dateHourToEpochMs(value, props.hour, props.minute));
+  const clamped = clampEpoch(dateHourToEpochMs(newDate, props.hour, props.minute));
   const next = epochMsToDateHour(clamped);
   visualEpochMs.value = clamped;
   emit("update:date", next.date);
   drawCanvas();
 };
 
-const selectHourFromPopover = (h: number) => {
+const handlePickerHourChange = (h: number) => {
   cancelFling();
   stopPlayback();
-  showHourPicker.value = false;
-  visualEpochMs.value = dateHourToEpochMs(props.date, h, 0);
+  const min = settings.dataMode === "interpolated" ? props.minute : 0;
+  visualEpochMs.value = dateHourToEpochMs(props.date, h, min);
   emit("update:hour", h);
-  emit("update:minute", 0);
+  if (settings.dataMode !== "interpolated" && props.minute !== 0) {
+    emit("update:minute", 0);
+  }
+  drawCanvas();
+};
+
+const handlePickerMinuteChange = (m: number) => {
+  cancelFling();
+  stopPlayback();
+  visualEpochMs.value = dateHourToEpochMs(props.date, props.hour, m);
+  emit("update:minute", m);
   drawCanvas();
 };
 
@@ -291,7 +291,7 @@ const onPointerDown = (e: PointerEvent) => {
   if (!canvas) return;
   cancelFling();
   stopPlayback();
-  showHourPicker.value = false;
+  isPickerOpen.value = false;
   isDragging = true;
   pointerId = e.pointerId;
   dragStartX = e.clientX;
@@ -606,7 +606,7 @@ function drawCanvas() {
 
       if (hr % 2 === 0) {
         if (isMidnight) {
-          const dayLabel = new Intl.DateTimeFormat("en-US", {
+          const dayLabel = new Intl.DateTimeFormat(intlLocale.value, {
             month: "short",
             day: "numeric",
             timeZone: "UTC",
@@ -682,7 +682,7 @@ function drawCanvas() {
         ctx.lineTo(x, h - strokePx - (isJan ? 4 : majorLen));
         ctx.stroke();
 
-        const monthLabel = new Intl.DateTimeFormat("en-US", {
+        const monthLabel = new Intl.DateTimeFormat(intlLocale.value, {
           month: "short",
           timeZone: "UTC",
         })
@@ -748,48 +748,22 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="timemachine" :style="{ '--tm-accent': accentHex }">
-    <!-- Quick 24-hour popover when clicking the centered hour readout -->
-    <Transition name="popover">
-      <div v-if="showHourPicker" class="hour-popover" @click.stop>
-        <button
-          v-for="h in 24"
-          :key="h - 1"
-          class="hour-chip"
-          :class="{ active: hour === h - 1 }"
-          @click="selectHourFromPopover(h - 1)"
-        >
-          {{ String(h - 1).padStart(2, "0") }}
-        </button>
-      </div>
-    </Transition>
-
-    <!-- Header row: Date | Centered Hour | Morphing Live/Reset + Day/Year toggle -->
+    <!-- Header row: Date | Centered Hour | Morphing Live/Reset + Play + Day/Year toggle -->
     <div class="tm-header">
       <div class="tm-left">
         <button
           class="tm-text-btn tm-date-btn"
           :title="t('timeMachine.selectDate')"
-          @click="openDatePicker"
+          @click="openPicker('date')"
         >
           {{ formattedDate }}
         </button>
-        <input
-          ref="dateInputRef"
-          class="sr-date-input"
-          type="date"
-          :value="date"
-          :min="minDate"
-          :max="maxDate"
-          tabindex="-1"
-          aria-hidden="true"
-          @change="onNativeDateChange"
-        />
       </div>
 
       <button
         class="tm-text-btn tm-time-btn"
         :title="t('timeMachine.selectHour')"
-        @click="showHourPicker = !showHourPicker"
+        @click="openPicker('time')"
       >
         {{ formattedHour }}
       </button>
@@ -850,6 +824,24 @@ onBeforeUnmount(() => {
         @wheel="onWheel"
       />
     </div>
+
+    <!-- Multiplatform M3E Date & Time Picker Modal -->
+    <DateTimePickerModal
+      :open="isPickerOpen"
+      :initial-tab="pickerInitialTab"
+      :date="date"
+      :hour="hour"
+      :minute="minute"
+      :min-date="minDate"
+      :max-date="maxDate"
+      :latest-date="latestDate"
+      :accent-hex="accentHex"
+      :hourly-activity="hourlyActivity"
+      @close="isPickerOpen = false"
+      @update:date="handlePickerDateChange"
+      @update:hour="handlePickerHourChange"
+      @update:minute="handlePickerMinuteChange"
+    />
   </div>
 </template>
 
@@ -885,14 +877,6 @@ onBeforeUnmount(() => {
 .tm-right {
   justify-content: flex-end;
   gap: 8px;
-}
-
-.sr-date-input {
-  position: absolute;
-  opacity: 0;
-  pointer-events: none;
-  width: 1px;
-  height: 1px;
 }
 
 .tm-text-btn {
@@ -1080,61 +1064,5 @@ onBeforeUnmount(() => {
   &:active {
     cursor: grabbing;
   }
-}
-
-.hour-popover {
-  position: absolute;
-  bottom: calc(100% + 10px);
-  left: 50%;
-  transform: translateX(-50%);
-  width: min(304px, calc(100% - 16px));
-  display: grid;
-  grid-template-columns: repeat(6, 1fr);
-  gap: 5px;
-  padding: 10px;
-  border-radius: var(--md-shape-card);
-  background: var(--md-surface-container-low);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
-  border: 1px solid var(--md-outline-variant);
-  box-shadow: var(--md-shadow-dock);
-  z-index: 30;
-}
-
-.hour-chip {
-  height: 32px;
-  border-radius: 12px;
-  border: 1px solid transparent;
-  background: var(--md-surface-container);
-  color: var(--md-on-surface);
-  font-size: 12.5px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  cursor: pointer;
-  transition: transform 140ms var(--md-spring), background-color 140ms ease;
-
-  &:hover {
-    background: var(--md-surface-container-high);
-  }
-
-  &.active {
-    background: var(--tm-accent, var(--md-primary));
-    color: #ffffff;
-  }
-
-  &:active {
-    transform: scale(0.92);
-  }
-}
-
-.popover-enter-active,
-.popover-leave-active {
-  transition: opacity 180ms var(--md-emphasized), transform 220ms var(--md-spring);
-}
-
-.popover-enter-from,
-.popover-leave-to {
-  opacity: 0;
-  transform: translate(-50%, 8px) scale(0.96);
 }
 </style>

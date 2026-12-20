@@ -71,6 +71,8 @@ const en = {
   settings: {
     title: "Map settings",
     open: "Settings",
+    language: "Language",
+    languageDesc: "Defaults to your device language",
     dataMode: "Data transitions",
     dataModeDesc: "Interpolate smoothly minute-by-minute between hours or show raw hourly values",
     raw: "Raw hourly",
@@ -80,6 +82,21 @@ const en = {
     ambientAnimations: "Ambient animations",
     ambientAnimationsDesc: "Crowding glow, attendance ripples, and directional movement packets",
     timelapseSpeed: "Timelapse speed",
+  },
+  picker: {
+    dateTab: "Date",
+    timeTab: "Time",
+    chooseYearMonth: "Choose year & month",
+    prevMonth: "Previous month",
+    nextMonth: "Next month",
+    latest: "Latest",
+    now: "Now",
+    done: "Done",
+    night: "Night",
+    morning: "Morning",
+    afternoon: "Afternoon",
+    evening: "Evening",
+    minutes: "Minutes",
   },
   sheet: {
     close: "Close details",
@@ -108,6 +125,14 @@ const en = {
     toBadge: "TO",
     from: "From",
     to: "To",
+    totalTrips: "Total flow",
+    hourlyFlow: "24-hour zone flow",
+    swapDirection: "Swap direction",
+  },
+  snackbar: {
+    noData: "No {metric} data recorded for {date}",
+    notPublishedYet: "{metric} data for {date} hasn't been published yet",
+    jumpToLatest: "Jump to latest",
   },
   popup: {
     value: "Value",
@@ -120,4 +145,9 @@ const en = {
 } as const;
 
 export default en;
-export type MessageSchema = typeof en;
+
+type DeepStringRecord<T> = {
+  readonly [K in keyof T]: T[K] extends string ? string : DeepStringRecord<T[K]>;
+};
+
+export type MessageSchema = DeepStringRecord<typeof en>;
