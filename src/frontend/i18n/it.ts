@@ -108,7 +108,13 @@ const it: MessageSchema = {
   sheet: {
     close: "Chiudi dettagli",
     hourlyProfile: "Profilo 24 ore",
+    yearlyProfile: "Picco giornaliero annuo",
+    yearlyFlow: "Flusso giornaliero annuo",
+    chartDay: "24h",
+    chartYear: "Anno",
+    yearlyMax: "Max giorno",
     tapHourHint: "Tocca il grafico per cambiare ora",
+    tapDateHint: "Tocca il grafico per cambiare giorno",
     crowding: "Affollamento",
     attendance: "Affluenza",
     passengers: "Passaggi",

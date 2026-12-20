@@ -101,7 +101,13 @@ const en = {
   sheet: {
     close: "Close details",
     hourlyProfile: "24-hour profile",
+    yearlyProfile: "Yearly daily peak",
+    yearlyFlow: "Yearly daily flow",
+    chartDay: "24h",
+    chartYear: "Year",
+    yearlyMax: "Daily max",
     tapHourHint: "Tap chart to scrub hour",
+    tapDateHint: "Tap chart to jump to date",
     crowding: "Crowding",
     attendance: "Attendance",
     passengers: "Passengers",

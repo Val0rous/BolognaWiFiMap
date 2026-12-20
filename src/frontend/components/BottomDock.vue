@@ -22,6 +22,7 @@ const props = defineProps<{
   latestMinute: number;
   view: ViewType;
   hourlyActivity: number[];
+  yearlyActivity: { epochMs: number; value: number }[];
   snackbar: DockSnackbar | null;
 }>();
 
@@ -85,6 +86,7 @@ const snackbarAccent = computed(() => {
           :latest-minute="latestMinute"
           :view="view"
           :hourly-activity="hourlyActivity"
+          :yearly-activity="yearlyActivity"
           @update:date="emit('update:date', $event)"
           @update:hour="emit('update:hour', $event)"
           @update:minute="emit('update:minute', $event)"

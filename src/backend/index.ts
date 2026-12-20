@@ -3,14 +3,37 @@ import { cors } from "hono/cors";
 import { areasRoute } from "@backend/api/areas";
 import { crowdingAttendanceRoute } from "@backend/api/crowding_attendance";
 import { movementsRoute } from "@backend/api/movements";
+import { yearlyRoute } from "@backend/api/yearly";
 import { runIncrementalSync } from "@backend/controllers/sync";
+import { putAllYearlyStatsToR2 } from "@backend/models/YearlyStats";
 import { DatabaseHelper } from "@backend/utils/DatabaseHelper";
 import type { ApiResponse, DateRangeMetadata } from "@shared/types";
 
 export interface WorkerEnv {
   DB: D1Database;
+  /** Private R2 bucket `bologna-stats` storing precompiled `yearly/YYYY.json` rollups */
+  STATS?: R2Bucket;
   /** Optional secret token for manual POST /api/sync triggers (set via `wrangler secret put SYNC_API_TOKEN`) */
   SYNC_API_TOKEN?: string;
+}
+
+async function refreshCurrentYearStats(db: DatabaseHelper, statsBucket?: R2Bucket): Promise<number[]> {
+  if (!statsBucket) return [];
+  const now = new Date();
+  const currentYear = now.getUTCFullYear();
+  const yearsToRefresh = [currentYear];
+  // During the first 7 days of January, also refresh the previous year for Dec 29-31 late arrivals
+  if (now.getUTCMonth() === 0 && now.getUTCDate() <= 7) {
+    yearsToRefresh.push(currentYear - 1);
+  }
+
+  for (const year of yearsToRefresh) {
+    const allSlots = await db.getAllYearlyStatsForYear(year);
+    if (allSlots.max.dates.length > 0) {
+      await putAllYearlyStatsToR2(statsBucket, allSlots);
+    }
+  }
+  return yearsToRefresh;
 }
 
 const app = new Hono<{ Bindings: WorkerEnv }>();
@@ -24,10 +47,11 @@ app.use(
   })
 );
 
-// Core translated API routes (mirroring legacy PHP endpoints)
+// Core translated API routes (mirroring legacy PHP endpoints) + precomputed yearly stats
 app.route("/api/areas", areasRoute);
 app.route("/api/crowding_attendance", crowdingAttendanceRoute);
 app.route("/api/movements", movementsRoute);
+app.route("/api/yearly", yearlyRoute);
 
 // Health check & DB row count overview
 app.get("/api/health", async (c) => {
@@ -74,7 +98,8 @@ app.post("/api/sync", async (c) => {
   try {
     const db = DatabaseHelper.fromD1(c.env.DB);
     const summary = await runIncrementalSync(db);
-    return c.json({ success: true, results: summary });
+    const refreshedYears = await refreshCurrentYearStats(db, c.env.STATS);
+    return c.json({ success: true, results: { ...summary, refreshedYearlyStats: refreshedYears } });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unknown error";
     return c.json({ success: false, message }, 500);
@@ -85,7 +110,7 @@ export default {
   fetch: app.fetch,
 
   /**
-   * Cloudflare Cron Trigger handler (configured in wrangler.jsonc: daily at 06:00 UTC).
+   * Cloudflare Cron Trigger handler (configured in wrangler.jsonc: 06:00 & 09:30 UTC).
    */
   async scheduled(
     _controller: ScheduledController,
@@ -94,8 +119,12 @@ export default {
   ): Promise<void> {
     const db = DatabaseHelper.fromD1(env.DB);
     ctx.waitUntil(
-      runIncrementalSync(db).then((summary) => {
-        console.log("Daily scheduled sync finished:", JSON.stringify(summary));
+      runIncrementalSync(db).then(async (summary) => {
+        const refreshedYears = await refreshCurrentYearStats(db, env.STATS);
+        console.log(
+          "Daily scheduled sync finished:",
+          JSON.stringify({ ...summary, refreshedYearlyStats: refreshedYears })
+        );
       })
     );
   },

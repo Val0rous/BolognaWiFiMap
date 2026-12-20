@@ -1,0 +1,44 @@
+name: Daily D1 Historical Backfill
+
+on:
+  # Runs once daily at 01:15 UTC (right after Cloudflare D1's 00:00 UTC Free-tier write reset).
+  # Uploads <=28,000 missing rows (~84k D1 writes) per night until 2021..present is 100% complete,
+  # then automatically becomes a fast ~2s no-op so you can safely delete this workflow anytime after.
+  schedule:
+    - cron: "15 1 * * *"
+
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Preview batch without writing to remote D1"
+        required: false
+        type: boolean
+        default: false
+
+concurrency:
+  group: d1-historical-backfill
+  cancel-in-progress: false
+
+jobs:
+  backfill-step:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Run daily <=28k-row D1 backfill step
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          DRY_RUN: ${{ inputs.dry_run || false }}
+        run: npm run d1:backfill-step

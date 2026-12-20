@@ -1,15 +1,17 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import type {
   Area,
   AttendanceByDate,
   CrowdingByDate,
   MediansByDate,
   MovementsByDate,
+  YearlyStatsPayload,
 } from "@shared/types";
 import type { SelectedMovement } from "@/scripts/polygons";
 import IconClose from "@/components/icons/IconClose.vue";
 import MetricChart, { type ChartSeries } from "./MetricChart.vue";
+import YearlyChart, { type YearlySeries } from "./YearlyChart.vue";
 import View, { type ViewType } from "@/utils/views";
 import { isDark } from "@/utils/theme";
 import { settings } from "@/utils/settings";
@@ -34,15 +36,23 @@ const props = defineProps<{
   medians: MediansByDate;
   selectedAreaId: string | null;
   selectedMovement: SelectedMovement | null;
+  yearlyStats: YearlyStatsPayload | null;
+  yearlySlotMode: "max" | "hour";
 }>();
 
 const emit = defineEmits<{
   close: [];
   "update:hour": [hour: number];
+  "update:date": [date: string];
   "update:view": [view: ViewType];
+  "update:yearly-slot-mode": [mode: "max" | "hour"];
   "select-movement": [movement: SelectedMovement];
   "select-area": [zoneId: string];
 }>();
+
+const chartScope = ref<"day" | "year">("day");
+const activeYear = computed(() => Number.parseInt(props.date.slice(0, 4), 10) || 2026);
+const discreteHourLabel = computed(() => `${String(props.hour).padStart(2, "0")}:00`);
 
 const isOpen = computed(() => props.selectedAreaId !== null || props.selectedMovement !== null);
 const isMovementView = computed(
@@ -162,6 +172,49 @@ const areaFlowChartSeries = computed<ChartSeries[]>(() => [
     type: "line",
   },
 ]);
+
+const selectedAreaYearly = computed(() => {
+  if (!props.selectedAreaId || !props.yearlyStats) return null;
+  return props.yearlyStats.zones[props.selectedAreaId] ?? null;
+});
+
+const hasYearlyData = computed(
+  () => Boolean(props.yearlyStats && props.yearlyStats.dates.length > 0 && selectedAreaYearly.value)
+);
+
+const areaYearlyPresenceSeries = computed<YearlySeries[]>(() => {
+  const z = selectedAreaYearly.value;
+  if (!z) return [];
+  return [
+    {
+      label: t("sheet.crowding"),
+      values: z.c,
+      color: isDark.value ? "#FFB74D" : "#FB8C00",
+    },
+    {
+      label: t("sheet.attendance"),
+      values: z.a,
+      color: isDark.value ? "#EF6C6A" : "#E53935",
+    },
+  ];
+});
+
+const areaYearlyFlowSeries = computed<YearlySeries[]>(() => {
+  const z = selectedAreaYearly.value;
+  if (!z) return [];
+  return [
+    {
+      label: t("sheet.inflow"),
+      values: z.in,
+      color: isDark.value ? "#B39DDB" : "#673AB7",
+    },
+    {
+      label: t("sheet.outflow"),
+      values: z.out,
+      color: isDark.value ? "#CE93D8" : "#9C27B0",
+    },
+  ];
+});
 
 const isInterpolated = computed(() => settings.dataMode === "interpolated");
 
@@ -393,10 +446,71 @@ const hourLabel = computed(
 
             <div class="chart-card">
               <div class="chart-header">
-                <span class="section-label">{{ t("sheet.hourlyProfile") }}</span>
-                <span class="section-hint">{{ t("sheet.tapHourHint") }}</span>
+                <div class="chart-heading-col">
+                  <span class="section-label">
+                    {{
+                      chartScope === "year"
+                        ? `${t("sheet.yearlyProfile")} · ${activeYear}`
+                        : t("sheet.hourlyProfile")
+                    }}
+                  </span>
+                  <span class="section-hint">
+                    {{ chartScope === "year" ? t("sheet.tapDateHint") : t("sheet.tapHourHint") }}
+                  </span>
+                </div>
+                <div v-if="hasYearlyData" class="scope-toggle" role="tablist">
+                  <button
+                    role="tab"
+                    :aria-selected="chartScope === 'day'"
+                    class="scope-btn"
+                    :class="{ active: chartScope === 'day' }"
+                    @click="chartScope = 'day'"
+                  >
+                    {{ t("sheet.chartDay") }}
+                  </button>
+                  <button
+                    role="tab"
+                    :aria-selected="chartScope === 'year'"
+                    class="scope-btn"
+                    :class="{ active: chartScope === 'year' }"
+                    @click="chartScope = 'year'"
+                  >
+                    {{ t("sheet.chartYear") }}
+                  </button>
+                </div>
               </div>
+              <div v-if="chartScope === 'year' && hasYearlyData" class="slot-filter-row">
+                <div class="slot-toggle" role="radiogroup">
+                  <button
+                    role="radio"
+                    :aria-checked="yearlySlotMode === 'max'"
+                    class="slot-btn"
+                    :class="{ active: yearlySlotMode === 'max' }"
+                    @click="emit('update:yearly-slot-mode', 'max')"
+                  >
+                    {{ t("sheet.yearlyMax") }}
+                  </button>
+                  <button
+                    role="radio"
+                    :aria-checked="yearlySlotMode === 'hour'"
+                    class="slot-btn"
+                    :class="{ active: yearlySlotMode === 'hour' }"
+                    @click="emit('update:yearly-slot-mode', 'hour')"
+                  >
+                    {{ discreteHourLabel }}
+                  </button>
+                </div>
+              </div>
+              <YearlyChart
+                v-if="chartScope === 'year' && hasYearlyData && yearlyStats"
+                :year="yearlyStats.year"
+                :dates="yearlyStats.dates"
+                :series="areaYearlyPresenceSeries"
+                :selected-date="date"
+                @update:date="emit('update:date', $event)"
+              />
               <MetricChart
+                v-else
                 :series="areaChartSeries"
                 :selected-hour="hour"
                 :selected-minute="minute"
@@ -485,10 +599,71 @@ const hourLabel = computed(
 
             <div class="chart-card">
               <div class="chart-header">
-                <span class="section-label">{{ t("sheet.hourlyFlow") }}</span>
-                <span class="section-hint">{{ t("sheet.tapHourHint") }}</span>
+                <div class="chart-heading-col">
+                  <span class="section-label">
+                    {{
+                      chartScope === "year"
+                        ? `${t("sheet.yearlyFlow")} · ${activeYear}`
+                        : t("sheet.hourlyFlow")
+                    }}
+                  </span>
+                  <span class="section-hint">
+                    {{ chartScope === "year" ? t("sheet.tapDateHint") : t("sheet.tapHourHint") }}
+                  </span>
+                </div>
+                <div v-if="hasYearlyData" class="scope-toggle" role="tablist">
+                  <button
+                    role="tab"
+                    :aria-selected="chartScope === 'day'"
+                    class="scope-btn"
+                    :class="{ active: chartScope === 'day' }"
+                    @click="chartScope = 'day'"
+                  >
+                    {{ t("sheet.chartDay") }}
+                  </button>
+                  <button
+                    role="tab"
+                    :aria-selected="chartScope === 'year'"
+                    class="scope-btn"
+                    :class="{ active: chartScope === 'year' }"
+                    @click="chartScope = 'year'"
+                  >
+                    {{ t("sheet.chartYear") }}
+                  </button>
+                </div>
               </div>
+              <div v-if="chartScope === 'year' && hasYearlyData" class="slot-filter-row">
+                <div class="slot-toggle" role="radiogroup">
+                  <button
+                    role="radio"
+                    :aria-checked="yearlySlotMode === 'max'"
+                    class="slot-btn"
+                    :class="{ active: yearlySlotMode === 'max' }"
+                    @click="emit('update:yearly-slot-mode', 'max')"
+                  >
+                    {{ t("sheet.yearlyMax") }}
+                  </button>
+                  <button
+                    role="radio"
+                    :aria-checked="yearlySlotMode === 'hour'"
+                    class="slot-btn"
+                    :class="{ active: yearlySlotMode === 'hour' }"
+                    @click="emit('update:yearly-slot-mode', 'hour')"
+                  >
+                    {{ discreteHourLabel }}
+                  </button>
+                </div>
+              </div>
+              <YearlyChart
+                v-if="chartScope === 'year' && hasYearlyData && yearlyStats"
+                :year="yearlyStats.year"
+                :dates="yearlyStats.dates"
+                :series="areaYearlyFlowSeries"
+                :selected-date="date"
+                @update:date="emit('update:date', $event)"
+              />
               <MetricChart
+                v-else
                 :series="areaFlowChartSeries"
                 :selected-hour="hour"
                 :selected-minute="minute"
@@ -1004,7 +1179,77 @@ const hourLabel = computed(
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
   margin-bottom: 6px;
+}
+
+.chart-heading-col {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.scope-toggle {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--md-shape-pill);
+  background: var(--md-surface-container-high);
+  border: 1px solid var(--md-outline-variant);
+  flex-shrink: 0;
+
+  .scope-btn {
+    height: 24px;
+    padding: 0 9px;
+    border: none;
+    border-radius: var(--md-shape-pill);
+    background: transparent;
+    color: var(--md-on-surface-variant);
+    font-size: 11px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background-color 140ms ease, color 140ms ease;
+
+    &.active {
+      background: var(--md-primary-container);
+      color: var(--md-on-primary-container);
+    }
+  }
+}
+
+.slot-filter-row {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 6px;
+}
+
+.slot-toggle {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--md-shape-pill);
+  background: var(--md-surface-container-high);
+  border: 1px solid var(--md-outline-variant);
+
+  .slot-btn {
+    height: 22px;
+    padding: 0 9px;
+    border: none;
+    border-radius: var(--md-shape-pill);
+    background: transparent;
+    color: var(--md-on-surface-variant);
+    font-size: 10.5px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+    transition: background-color 140ms ease, color 140ms ease;
+
+    &.active {
+      background: var(--md-secondary-container);
+      color: var(--md-on-secondary-container);
+    }
+  }
 }
 
 .section-label {

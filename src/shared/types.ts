@@ -87,3 +87,43 @@ export interface DateRangeMetadata {
     max_date: string | null;
   };
 }
+
+/** Discrete yearly rollup slot: daily max/total ("max") or exact discrete hour ("00".."23"). */
+export type YearlyStatsSlot =
+  | "max"
+  | "00" | "01" | "02" | "03" | "04" | "05"
+  | "06" | "07" | "08" | "09" | "10" | "11"
+  | "12" | "13" | "14" | "15" | "16" | "17"
+  | "18" | "19" | "20" | "21" | "22" | "23";
+
+/** Per-zone daily rollup arrays for one calendar year & slot (index-aligned with `YearlyStatsPayload.dates`). */
+export interface YearlyZoneSeries {
+  /** Crowding (daily max for "max" slot, or exact discrete hour value for "00".."23") */
+  c: number[];
+  /** Attendance (daily max for "max" slot, or exact discrete hour value for "00".."23") */
+  a: number[];
+  /** Inflow passengers (daily total for "max" slot, or exact discrete hour inflow for "00".."23") */
+  in: number[];
+  /** Outflow passengers (daily total for "max" slot, or exact discrete hour outflow for "00".."23") */
+  out: number[];
+}
+
+/** Precomputed yearly rollup JSON stored in private R2 bucket `bologna-stats` (`yearly/YYYY/{slot}.json`). */
+export interface YearlyStatsPayload {
+  year: number;
+  slot: YearlyStatsSlot;
+  generatedAt: string;
+  /** Sorted ISO dates (YYYY-MM-DD) with data in this calendar year */
+  dates: string[];
+  /** City-wide daily totals of zone peaks/flows (aligned with `dates`) for the Year TimeMachine ribbon */
+  city: {
+    crowding: number[];
+    attendance: number[];
+    movements: number[];
+  };
+  /** Per-zone daily series keyed by zone_id */
+  zones: Record<string, YearlyZoneSeries>;
+}
+
+/** In-memory cache keyed by `${year}:${slot}` (e.g. "2026:max", "2026:17"). */
+export type YearlyStatsCache = Record<string, YearlyStatsPayload>;

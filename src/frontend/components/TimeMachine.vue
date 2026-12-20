@@ -21,6 +21,8 @@ const props = defineProps<{
   view: ViewType;
   /** Normalized 24-hour city-wide activity curve (0..1) for the current date & view */
   hourlyActivity: number[];
+  /** Normalized yearly daily-peak activity points (epochMs, 0..1) for the Year TimeMachine ribbon */
+  yearlyActivity: { epochMs: number; value: number }[];
 }>();
 
 const emit = defineEmits<{
@@ -222,9 +224,12 @@ watch(
   }
 );
 
-watch([mode, isDark, intlLocale, () => props.view, () => props.hourlyActivity], () => {
-  drawCanvas();
-});
+watch(
+  [mode, isDark, intlLocale, () => props.view, () => props.hourlyActivity, () => props.yearlyActivity],
+  () => {
+    drawCanvas();
+  }
+);
 
 const toggleMode = () => {
   cancelFling();
@@ -623,41 +628,96 @@ function drawCanvas() {
       tickMs += 3_600_000;
     }
   } else {
-    // Year mode: subtle seasonal daylight ribbon inspired by Helios YearRibbon
+    // Year mode: real precomputed Bologna yearly activity waveform (falling back to subtle seasonal band while loading)
     ctx.fillStyle = dark ? "#181d29" : "#8b9ab8";
     ctx.fillRect(0, 0, w, h);
 
-    // Draw centered luminous daylight band whose height swells in summer (Jun) & narrows in winter (Dec)
-    const stepDays = 3;
-    const stepMs = stepDays * 86_400_000;
-    const anchorStart = Math.floor(startMs / stepMs) * stepMs;
+    const visibleYearly = props.yearlyActivity.filter(
+      (p) => p.epochMs >= startMs - 7 * 86_400_000 && p.epochMs <= endMs + 7 * 86_400_000
+    );
 
-    ctx.beginPath();
-    const topPts: { x: number; y: number }[] = [];
-    const botPts: { x: number; y: number }[] = [];
-    for (let tMs = anchorStart; tMs <= endMs + stepMs; tMs += stepMs) {
-      const x = center + (tMs - currentMs) / mpp;
-      const d = new Date(tMs);
-      const startOfYear = Date.UTC(d.getUTCFullYear(), 0, 1);
-      const doy = (tMs - startOfYear) / 86_400_000;
-      // Peaks near summer solstice (day ~172)
-      const daylightFrac = 0.42 + 0.28 * Math.cos(((doy - 172) / 365.25) * Math.PI * 2);
-      const bandHalf = (h * daylightFrac) / 2;
-      topPts.push({ x, y: h / 2 - bandHalf });
-      botPts.push({ x, y: h / 2 + bandHalf });
-    }
-    if (topPts.length > 1) {
-      ctx.moveTo(topPts[0]!.x, topPts[0]!.y);
-      for (const p of topPts) ctx.lineTo(p.x, p.y);
-      for (let i = botPts.length - 1; i >= 0; i--) ctx.lineTo(botPts[i]!.x, botPts[i]!.y);
-      ctx.closePath();
+    if (visibleYearly.length > 2) {
+      // Bucket dense daily points into ~3px visual bins using max peak per bin for crisp anti-aliased peaks
+      const binWidth = 3;
+      const binCount = Math.ceil(w / binWidth) + 2;
+      const binMax = new Float32Array(binCount).fill(-1);
 
-      const bandGrad = ctx.createLinearGradient(0, 0, 0, h);
-      bandGrad.addColorStop(0, `${accent}33`);
-      bandGrad.addColorStop(0.5, dark ? `${accent}66` : `${accent}88`);
-      bandGrad.addColorStop(1, `${accent}33`);
-      ctx.fillStyle = bandGrad;
-      ctx.fill();
+      for (const p of visibleYearly) {
+        const x = center + (p.epochMs - currentMs) / mpp;
+        const bin = Math.floor(x / binWidth) + 1;
+        if (bin >= 0 && bin < binCount && p.value > binMax[bin]!) {
+          binMax[bin] = p.value;
+        }
+      }
+
+      const wavePts: { x: number; y: number }[] = [];
+      for (let b = 0; b < binCount; b++) {
+        const v = binMax[b]!;
+        if (v < 0) continue;
+        wavePts.push({
+          x: (b - 0.5) * binWidth,
+          y: h - 10 - v * (h - 24),
+        });
+      }
+
+      if (wavePts.length > 1) {
+        ctx.beginPath();
+        ctx.moveTo(wavePts[0]!.x, h);
+        ctx.lineTo(wavePts[0]!.x, wavePts[0]!.y);
+        for (let i = 1; i < wavePts.length; i++) {
+          ctx.lineTo(wavePts[i]!.x, wavePts[i]!.y);
+        }
+        const last = wavePts[wavePts.length - 1]!;
+        ctx.lineTo(last.x, h);
+        ctx.closePath();
+
+        const areaGrad = ctx.createLinearGradient(0, 10, 0, h);
+        areaGrad.addColorStop(0, `${accent}77`);
+        areaGrad.addColorStop(1, `${accent}14`);
+        ctx.fillStyle = areaGrad;
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.moveTo(wavePts[0]!.x, wavePts[0]!.y);
+        for (let i = 1; i < wavePts.length; i++) {
+          ctx.lineTo(wavePts[i]!.x, wavePts[i]!.y);
+        }
+        ctx.strokeStyle = accent;
+        ctx.lineWidth = 1.75;
+        ctx.stroke();
+      }
+    } else {
+      // Fallback: centered luminous daylight band while yearly stats are loading
+      const stepDays = 3;
+      const stepMs = stepDays * 86_400_000;
+      const anchorStart = Math.floor(startMs / stepMs) * stepMs;
+
+      ctx.beginPath();
+      const topPts: { x: number; y: number }[] = [];
+      const botPts: { x: number; y: number }[] = [];
+      for (let tMs = anchorStart; tMs <= endMs + stepMs; tMs += stepMs) {
+        const x = center + (tMs - currentMs) / mpp;
+        const d = new Date(tMs);
+        const startOfYear = Date.UTC(d.getUTCFullYear(), 0, 1);
+        const doy = (tMs - startOfYear) / 86_400_000;
+        const daylightFrac = 0.42 + 0.28 * Math.cos(((doy - 172) / 365.25) * Math.PI * 2);
+        const bandHalf = (h * daylightFrac) / 2;
+        topPts.push({ x, y: h / 2 - bandHalf });
+        botPts.push({ x, y: h / 2 + bandHalf });
+      }
+      if (topPts.length > 1) {
+        ctx.moveTo(topPts[0]!.x, topPts[0]!.y);
+        for (const p of topPts) ctx.lineTo(p.x, p.y);
+        for (let i = botPts.length - 1; i >= 0; i--) ctx.lineTo(botPts[i]!.x, botPts[i]!.y);
+        ctx.closePath();
+
+        const bandGrad = ctx.createLinearGradient(0, 0, 0, h);
+        bandGrad.addColorStop(0, `${accent}33`);
+        bandGrad.addColorStop(0.5, dark ? `${accent}66` : `${accent}88`);
+        bandGrad.addColorStop(1, `${accent}33`);
+        ctx.fillStyle = bandGrad;
+        ctx.fill();
+      }
     }
 
     // Monthly ticks + bold year labels

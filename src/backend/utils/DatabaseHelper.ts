@@ -5,6 +5,7 @@ import {
   type CrowdingAttendanceInput,
 } from "@backend/models/CrowdingAttendance";
 import { MovementsModel, type MovementInput } from "@backend/models/Movements";
+import { YearlyStatsModel } from "@backend/models/YearlyStats";
 import type {
   Area,
   CrowdingAttendance,
@@ -12,6 +13,8 @@ import type {
   HourlyData,
   LatLngTuple,
   MovementsMedians,
+  YearlyStatsPayload,
+  YearlyStatsSlot,
 } from "@shared/types";
 
 export type SqlValue = string | number | null;
@@ -75,12 +78,14 @@ export class DatabaseHelper {
   private readonly coordinates: CoordinatesModel;
   private readonly crowdingAttendance: CrowdingAttendanceModel;
   private readonly movements: MovementsModel;
+  private readonly yearlyStats: YearlyStatsModel;
 
   constructor(private readonly adapter: SqlAdapter) {
     this.coordinates = new CoordinatesModel(adapter);
     this.areas = new AreasModel(adapter, this.coordinates);
     this.crowdingAttendance = new CrowdingAttendanceModel(adapter);
     this.movements = new MovementsModel(adapter);
+    this.yearlyStats = new YearlyStatsModel(adapter);
   }
 
   static fromD1(db: D1Database): DatabaseHelper {
@@ -206,5 +211,20 @@ export class DatabaseHelper {
       crowding_attendance: Number(ca?.count ?? 0),
       movements: Number(m?.count ?? 0),
     };
+  }
+
+  // --- Yearly Precomputed Rollups ---
+
+  async getYearlyStats(
+    year: number,
+    slot: YearlyStatsSlot = "max"
+  ): Promise<YearlyStatsPayload> {
+    return this.yearlyStats.computeSlot(year, slot);
+  }
+
+  async getAllYearlyStatsForYear(
+    year: number
+  ): Promise<Record<YearlyStatsSlot, YearlyStatsPayload>> {
+    return this.yearlyStats.computeAllSlotsForYear(year);
   }
 }

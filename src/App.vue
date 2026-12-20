@@ -6,6 +6,8 @@ import type {
   CrowdingByDate,
   MediansByDate,
   MovementsByDate,
+  YearlyStatsCache,
+  YearlyStatsSlot,
 } from "@shared/types";
 import TopBar from "@/components/TopBar.vue";
 import MapView from "@/components/Map.vue";
@@ -23,6 +25,7 @@ import {
   fetchCrowdingAttendance,
   fetchMetadata,
   fetchMovements,
+  fetchYearlyStats,
 } from "@/scripts/api";
 import type { SelectedMovement } from "@/scripts/polygons";
 import { t } from "@/i18n";
@@ -55,7 +58,59 @@ const crowding = ref<CrowdingByDate>({});
 const attendance = ref<AttendanceByDate>({});
 const movements = ref<MovementsByDate>({});
 const medians = ref<MediansByDate>({});
+const yearlyStats = ref<YearlyStatsCache>({});
+const yearlySlotMode = ref<"max" | "hour">("max");
 const loadingDates = ref<Set<string>>(new Set());
+
+const activeYear = computed(() => Number.parseInt(date.value.slice(0, 4), 10) || 2026);
+// Always discrete integer hour ("00".."23") or "max" — interpolation is never used for yearly rollups
+const activeYearlySlot = computed<YearlyStatsSlot>(() =>
+  yearlySlotMode.value === "max"
+    ? "max"
+    : (String(hour.value).padStart(2, "0") as YearlyStatsSlot)
+);
+const activeYearStats = computed(
+  () =>
+    yearlyStats.value[`${activeYear.value}:${activeYearlySlot.value}`] ??
+    yearlyStats.value[`${activeYear.value}:max`] ??
+    null
+);
+
+// Merged normalized yearly activity points (epochMs -> 0..1) across all loaded years for the active slot
+const yearlyActivity = computed<{ epochMs: number; value: number }[]>(() => {
+  const slot = activeYearlySlot.value;
+  const suffix = `:${slot}`;
+  const loadedYears = Object.keys(yearlyStats.value)
+    .filter((k) => k.endsWith(suffix))
+    .map((k) => Number.parseInt(k.slice(0, -suffix.length), 10))
+    .filter((y) => Number.isInteger(y))
+    .sort((a, b) => a - b);
+
+  const rawPoints: { epochMs: number; value: number }[] = [];
+  let peak = 0;
+  for (const yr of loadedYears) {
+    const payload = yearlyStats.value[`${yr}:${slot}`];
+    if (!payload) continue;
+    const series =
+      view.value === View.Attendance
+        ? payload.city.attendance
+        : view.value === View.Movements || view.value === View.Medians
+          ? payload.city.movements
+          : payload.city.crowding;
+
+    for (let i = 0; i < payload.dates.length; i++) {
+      const v = series[i] ?? 0;
+      if (v > peak) peak = v;
+      rawPoints.push({
+        epochMs: Date.parse(`${payload.dates[i]}T12:00:00Z`),
+        value: v,
+      });
+    }
+  }
+
+  if (peak <= 0) return [];
+  return rawPoints.map((p) => ({ epochMs: p.epochMs, value: p.value / peak }));
+});
 
 // Selection state for M3E Bottom Sheet
 const selectedAreaId = ref<string | null>(null);
@@ -248,6 +303,26 @@ watch(date, (newDate) => {
   }, 120);
 });
 
+// Load precompiled yearly slice JSON for active year & slot (plus previous year for Year-mode boundary continuity)
+let yearlyFetchTimer: ReturnType<typeof setTimeout> | null = null;
+watch([activeYear, activeYearlySlot], ([yr, slot]) => {
+  if (yearlyFetchTimer) clearTimeout(yearlyFetchTimer);
+  const key = `${yr}:${slot}`;
+  const minYr = Number.parseInt(minDate.value.slice(0, 4), 10) || 2021;
+  const run = () => {
+    void fetchYearlyStats(yr, slot, yearlyStats);
+    if (yr - 1 >= minYr && !yearlyStats.value[`${yr - 1}:${slot}`]) {
+      void fetchYearlyStats(yr - 1, slot, yearlyStats);
+    }
+  };
+  if (yearlyStats.value[key]) {
+    run();
+  } else {
+    // Light debounce when rapidly scrubbing hours in "hour" yearly slot mode
+    yearlyFetchTimer = setTimeout(run, 100);
+  }
+});
+
 // Sync latestMinute (and current minute if sitting at "latest") when toggling Raw vs Interpolated
 watch(
   () => settings.dataMode,
@@ -301,7 +376,14 @@ onMounted(async () => {
     }
   }
 
-  await loadDateData(date.value);
+  await Promise.all([
+    loadDateData(date.value),
+    fetchYearlyStats(activeYear.value, activeYearlySlot.value, yearlyStats),
+  ]);
+  const minYr = Number.parseInt(minDate.value.slice(0, 4), 10) || 2021;
+  if (activeYear.value - 1 >= minYr) {
+    void fetchYearlyStats(activeYear.value - 1, activeYearlySlot.value, yearlyStats);
+  }
 });
 </script>
 
@@ -344,9 +426,13 @@ onMounted(async () => {
       :medians="medians"
       :selected-area-id="selectedAreaId"
       :selected-movement="selectedMovement"
+      :yearly-stats="activeYearStats"
+      :yearly-slot-mode="yearlySlotMode"
       @close="clearSelection"
       @update:hour="handleHourFromChart"
+      @update:date="date = $event"
       @update:view="view = $event"
+      @update:yearly-slot-mode="yearlySlotMode = $event"
       @select-movement="handleSelectMovementFromSheet"
       @select-area="handleSelectAreaFromSheet"
     />
@@ -362,6 +448,7 @@ onMounted(async () => {
       :latest-minute="latestMinute"
       :view="view"
       :hourly-activity="hourlyActivity"
+      :yearly-activity="yearlyActivity"
       :snackbar="dockSnackbar"
       @update:date="date = $event"
       @update:hour="hour = $event"

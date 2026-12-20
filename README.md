@@ -265,7 +265,7 @@ Vector streets + 3D buildings (`streets.pmtiles`, ~21 MB) and 3D terrain DEM (`t
      (http.host eq "bolognawifimap.valorous.dev" and starts_with(http.request.uri.path, "/api/")) and not (
        (http.request.uri.path eq "/api/health" and http.request.method eq "GET") or
        (http.request.uri.path eq "/api/sync" and http.request.method eq "POST") or
-       (http.request.uri.path in {"/api/areas" "/api/metadata" "/api/crowding_attendance" "/api/movements"} and http.request.method eq "GET" and any(http.request.headers["x-bologna-client"][*] eq "web"))
+       (http.request.uri.path in {"/api/areas" "/api/metadata" "/api/crowding_attendance" "/api/movements" "/api/yearly"} and http.request.method eq "GET" and any(http.request.headers["x-bologna-client"][*] eq "web"))
      )
    ) or (
      (http.host eq "tiles.valorous.dev") and not (
@@ -277,6 +277,28 @@ Vector streets + 3D buildings (`streets.pmtiles`, ~21 MB) and 3D terrain DEM (`t
      )
    )
    ```
+
+### 7. Precompiled Yearly Charts on Private R2 (`bologna-stats`)
+Yearly daily-max & discrete per-hour summaries (`yearly/YYYY/{max,00..23}.json`, 25 tiny ~30–50 KB gzipped slices/year) live in a dedicated **private** R2 bucket (`bologna-stats`, Worker binding `STATS`) — no public domain or CORS needed, served cleanly via `GET /api/yearly?year=YYYY&slot=max|00..23` with 0 D1 reads and refreshed automatically for the current year by the daily Worker cron.
+
+1. **Create the private bucket (Western Europe):**
+   ```bash
+   npx wrangler r2 bucket create bologna-stats --location=weur
+   ```
+   *(Binding `STATS` is already configured in `wrangler.jsonc`; answer `n` if Wrangler asks to connect remote in local dev.)*
+2. **Build & upload all 6 yearly JSON files from your local SQLite DB:**
+   ```bash
+   npm run stats:upload
+   ```
+3. **Add `"/api/yearly"` to your existing WAF Custom Rule** (shown in step 6 above) and run `npm run deploy`.
+
+### 8. Hands-Free Historical D1 Backfill (GitHub Actions)
+To upload remaining historical days (2021–2025) automatically at `01:15 UTC` every night without leaving your computer on:
+1. Create a Cloudflare API Token with **Account → D1 → Edit** permission.
+2. Add two GitHub Repository Secrets (**Settings → Secrets and variables → Actions**):
+   - `CLOUDFLARE_API_TOKEN`
+   - `CLOUDFLARE_ACCOUNT_ID`
+3. `.github/workflows/d1-backfill.yml` runs `npm run d1:backfill-step` nightly (<=28,000 missing rows / ~84k D1 writes per night) and automatically becomes a 2-second no-op once 2021–present is complete.
 
 ---
 
@@ -311,7 +333,10 @@ Frontend data is also cached in-memory per browser session keyed by date, so scr
 | `npm run deploy` | Yes (Code/Assets) | Build & deploy Worker + frontend (0 D1 writes) |
 | `npm run db:init:remote` | Yes (Remote D1) | Apply `schema.sql` to remote Cloudflare D1 |
 | `npm run d1:upload` | Yes (Remote D1) | Upload next daily batch (~84k D1 writes) to remote D1 |
+| `npm run d1:backfill-step` | Yes (Remote D1) | Automated nightly missing-date batch uploader (used by GitHub Actions) |
 | `npm run tiles:upload` | Yes (Remote R2) | Upload local `data/tiles/*.pmtiles` to R2 (`bologna-tiles/bologna/`) |
+| `npm run stats:build` | No (Local) | Build precompiled `data/stats/yearly/YYYY.json` rollups from local SQLite |
+| `npm run stats:upload` | Yes (Remote R2) | Build & upload yearly JSON rollups to private R2 bucket `bologna-stats` |
 
 ---
 

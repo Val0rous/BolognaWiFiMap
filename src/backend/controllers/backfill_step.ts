@@ -1,0 +1,247 @@
+import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { fetchAreas } from "@backend/integrations/areas_coordinates";
+import { fetchCrowdingAttendance } from "@backend/integrations/crowding_attendance";
+import { fetchMovements } from "@backend/integrations/movements";
+import { DatabaseHelper } from "@backend/utils/DatabaseHelper";
+import { NodeSqliteAdapter } from "@backend/utils/NodeSqliteAdapter";
+
+/**
+ * Automated single-day remote D1 backfill step (designed for GitHub Actions nightly cron
+ * at 01:15 UTC, right after Cloudflare's 00:00 UTC D1 Free-tier write quota reset).
+ *
+ * How it stays safely under 100,000 D1 row writes/day:
+ *   1. Inspects remote D1 for which dates are already loaded.
+ *   2. Fast-exits in ~2s once historical backfill (2021..present) is complete!
+ *   3. Otherwise stages OpenData into a temporary SQLite DB, selects ONLY dates missing
+ *      in remote D1 (newest-first), caps the batch at 28,000 rows (~84,000 D1 writes),
+ *      and executes it against remote D1 via `wrangler d1 execute --remote`.
+ *
+ * Usage:
+ *   npm run d1:backfill-step              -> Run one <=28,000-row upload step to remote D1
+ *   npm run d1:backfill-step -- --dry-run -> Inspect what would be uploaded without writing
+ */
+
+const DB_NAME = "bologna-wifi-map-db";
+const MAX_ROWS_PER_RUN = 28_000;
+const WRITES_PER_ROW = 3; // table row + UNIQUE index + sqlite_sequence (AUTOINCREMENT)
+
+interface WranglerD1JsonResult<T> {
+  results?: T[];
+  success?: boolean;
+}
+
+function queryRemoteD1<T>(sql: string): T[] {
+  const out = execFileSync(
+    "npx",
+    ["wrangler", "d1", "execute", DB_NAME, "--remote", "--json", "--command", sql],
+    { encoding: "utf-8", maxBuffer: 32 * 1024 * 1024 }
+  );
+  const parsed = JSON.parse(out) as WranglerD1JsonResult<T>[];
+  return parsed[0]?.results ?? [];
+}
+
+function sqlEscape(value: unknown): string {
+  if (value === null || value === undefined) return "NULL";
+  if (typeof value === "number") return Number.isFinite(value) ? String(value) : "0";
+  return `'${String(value).replace(/'/g, "''")}'`;
+}
+
+function buildInsertLines(tableName: string, rows: Record<string, unknown>[]): string[] {
+  if (rows.length === 0) return [];
+  const cols = Object.keys(rows[0]!).filter(
+    (c) => c !== "coordinate_id" && c !== "crowding_attendance_id" && c !== "movement_id"
+  );
+  const colList = cols.map((c) => (c === "order" ? '"order"' : c)).join(", ");
+
+  return rows.map((row) => {
+    const vals = cols.map((c) => sqlEscape(row[c])).join(", ");
+    return `INSERT OR IGNORE INTO ${tableName} (${colList}) VALUES (${vals});`;
+  });
+}
+
+async function main() {
+  const dryRun = process.argv.includes("--dry-run") || process.env.DRY_RUN === "true";
+  const startedAt = Date.now();
+
+  console.log(`Checking remote D1 (${DB_NAME}) backfill progress...`);
+
+  const [caCountRow] = queryRemoteD1<{ count: number; min_date: string | null }>(
+    "SELECT COUNT(*) AS count, MIN(date) AS min_date FROM crowding_attendance"
+  );
+  const [movCountRow] = queryRemoteD1<{ count: number; min_date: string | null }>(
+    "SELECT COUNT(*) AS count, MIN(date) AS min_date FROM movements"
+  );
+  const [areaCountRow] = queryRemoteD1<{ count: number }>(
+    "SELECT COUNT(*) AS count FROM areas"
+  );
+
+  const remoteCaCount = Number(caCountRow?.count ?? 0);
+  const remoteMovCount = Number(movCountRow?.count ?? 0);
+  const remoteAreaCount = Number(areaCountRow?.count ?? 0);
+
+  console.log(
+    `Remote D1 state: areas=${remoteAreaCount}, crowding_attendance=${remoteCaCount} (min=${caCountRow?.min_date ?? "none"}), movements=${remoteMovCount} (min=${movCountRow?.min_date ?? "none"})`
+  );
+
+  // Fast exit once historical backfill back to 2021 is already complete
+  if (
+    remoteAreaCount >= 75 &&
+    remoteCaCount >= 155_000 &&
+    remoteMovCount >= 175_000 &&
+    caCountRow?.min_date &&
+    caCountRow.min_date <= "2021-01-05" &&
+    movCountRow?.min_date &&
+    movCountRow.min_date <= "2021-04-05"
+  ) {
+    console.log("Historical backfill (2021–present) is already complete! Nothing to do.");
+    return;
+  }
+
+  const existingCaDates = new Set(
+    queryRemoteD1<{ date: string }>("SELECT DISTINCT date FROM crowding_attendance").map(
+      (r) => r.date
+    )
+  );
+  const existingMovDates = new Set(
+    queryRemoteD1<{ date: string }>("SELECT DISTINCT date FROM movements").map((r) => r.date)
+  );
+  console.log(
+    `Remote dates loaded: crowding_attendance=${existingCaDates.size} days, movements=${existingMovDates.size} days`
+  );
+
+  // Stage full Bologna OpenData into a temporary local SQLite file
+  const stageDbPath = resolve(tmpdir(), `bologna-backfill-${Date.now()}.sqlite`);
+  const sqlFilePath = resolve(tmpdir(), `bologna-backfill-batch-${Date.now()}.sql`);
+
+  try {
+    const schemaSql = readFileSync(resolve(process.cwd(), "src/backend/config/schema.sql"), "utf-8");
+    const initDb = new DatabaseSync(stageDbPath);
+    initDb.exec(schemaSql);
+    initDb.close();
+
+    const adapter = new NodeSqliteAdapter(stageDbPath);
+    const db = new DatabaseHelper(adapter);
+
+    console.log("Fetching Bologna OpenData into temporary staging SQLite...");
+    await fetchAreas(db, { includeHistorical: true, logger: (m) => console.log(`[areas] ${m}`) });
+    await Promise.all([
+      fetchCrowdingAttendance(db, {
+        mode: "full",
+        concurrency: 6,
+        logger: (m) => console.log(`[ca] ${m}`),
+      }),
+      fetchMovements(db, {
+        mode: "full",
+        concurrency: 6,
+        logger: (m) => console.log(`[mov] ${m}`),
+      }),
+    ]);
+    adapter.close();
+
+    // Select missing rows newest-first, capped strictly at MAX_ROWS_PER_RUN
+    const stageDb = new DatabaseSync(stageDbPath, { readOnly: true });
+    const lines: string[] = [];
+    let totalRows = 0;
+
+    // Ensure areas & coordinates exist if remote DB is empty
+    if (remoteAreaCount < 81) {
+      const areaRows = stageDb
+        .prepare("SELECT * FROM areas ORDER BY zone_id")
+        .all() as Record<string, unknown>[];
+      const coordRows = stageDb
+        .prepare('SELECT * FROM coordinates ORDER BY zone_id, "order"')
+        .all() as Record<string, unknown>[];
+      lines.push(...buildInsertLines("areas", areaRows));
+      lines.push(...buildInsertLines("coordinates", coordRows));
+      totalRows += areaRows.length + coordRows.length;
+    }
+
+    const stageYears = (
+      stageDb
+        .prepare(
+          `SELECT DISTINCT substr(date, 1, 4) AS year FROM crowding_attendance
+           UNION
+           SELECT DISTINCT substr(date, 1, 4) AS year FROM movements
+           ORDER BY year DESC`
+        )
+        .all() as { year: string }[]
+    ).map((r) => r.year);
+
+    let addedCa = 0;
+    let addedMov = 0;
+
+    for (const year of stageYears) {
+      if (totalRows >= MAX_ROWS_PER_RUN) break;
+
+      const caRows = (
+        stageDb
+          .prepare("SELECT * FROM crowding_attendance WHERE date LIKE ? ORDER BY date DESC, zone_id")
+          .all(`${year}-%`) as Record<string, unknown>[]
+      ).filter((r) => !existingCaDates.has(String(r.date)));
+
+      if (caRows.length > 0 && totalRows < MAX_ROWS_PER_RUN) {
+        const take = caRows.slice(0, MAX_ROWS_PER_RUN - totalRows);
+        lines.push(...buildInsertLines("crowding_attendance", take));
+        totalRows += take.length;
+        addedCa += take.length;
+      }
+
+      if (totalRows >= MAX_ROWS_PER_RUN) break;
+
+      const movRows = (
+        stageDb
+          .prepare(
+            "SELECT * FROM movements WHERE date LIKE ? ORDER BY date DESC, zone_id_from, zone_id_to"
+          )
+          .all(`${year}-%`) as Record<string, unknown>[]
+      ).filter((r) => !existingMovDates.has(String(r.date)));
+
+      if (movRows.length > 0 && totalRows < MAX_ROWS_PER_RUN) {
+        const take = movRows.slice(0, MAX_ROWS_PER_RUN - totalRows);
+        lines.push(...buildInsertLines("movements", take));
+        totalRows += take.length;
+        addedMov += take.length;
+      }
+    }
+
+    stageDb.close();
+
+    if (totalRows === 0) {
+      console.log("0 missing rows found! Remote D1 is completely up to date.");
+      return;
+    }
+
+    const estimatedWrites = totalRows * WRITES_PER_ROW;
+    console.log(
+      `Prepared batch: ${totalRows.toLocaleString()} rows (+${addedCa.toLocaleString()} crowding_attendance, +${addedMov.toLocaleString()} movements; ~${estimatedWrites.toLocaleString()} D1 writes)`
+    );
+
+    if (dryRun) {
+      console.log("[dry-run] Skipping remote D1 execute.");
+      return;
+    }
+
+    writeFileSync(sqlFilePath, `${lines.join("\n")}\n`, "utf-8");
+    console.log(`Executing batch against remote D1 (${DB_NAME})...`);
+    execFileSync(
+      "npx",
+      ["wrangler", "d1", "execute", DB_NAME, "--remote", "--yes", `--file=${sqlFilePath}`],
+      { stdio: "inherit" }
+    );
+
+    const elapsedSec = ((Date.now() - startedAt) / 1000).toFixed(1);
+    console.log(`Daily backfill step finished in ${elapsedSec}s!`);
+  } finally {
+    if (existsSync(stageDbPath)) rmSync(stageDbPath, { force: true });
+    if (existsSync(sqlFilePath)) rmSync(sqlFilePath, { force: true });
+  }
+}
+
+main().catch((err) => {
+  console.error("Backfill step failed:", err);
+  process.exit(1);
+});

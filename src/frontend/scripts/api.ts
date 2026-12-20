@@ -9,6 +9,9 @@ import type {
   MediansByDate,
   MovementsByDate,
   MovementsMedians,
+  YearlyStatsCache,
+  YearlyStatsPayload,
+  YearlyStatsSlot,
 } from "@shared/types";
 import { addObjectToKey } from "@/utils/utils";
 
@@ -105,4 +108,36 @@ export async function fetchMovements(
   } catch (error) {
     console.error("Failed to fetch movements: an error occurred.", error);
   }
+}
+
+/**
+ * Fetch a precompiled yearly rollup slice (`max` or discrete hour `00`..`23`)
+ * served from private R2 `bologna-stats` via `GET /api/yearly?year=YYYY&slot=...`.
+ */
+export async function fetchYearlyStats(
+  year: number,
+  slot: YearlyStatsSlot,
+  cache: Ref<YearlyStatsCache>
+): Promise<YearlyStatsPayload | null> {
+  const key = `${year}:${slot}`;
+  const existing = cache.value[key];
+  if (existing) return existing;
+
+  try {
+    const response = await fetch(`/api/yearly?year=${year}&slot=${encodeURIComponent(slot)}`, {
+      headers: API_HEADERS,
+    });
+    const data = (await response.json()) as ApiResponse<YearlyStatsPayload>;
+    if (data.success) {
+      cache.value = {
+        ...cache.value,
+        [key]: data.results,
+      };
+      return data.results;
+    }
+    console.error("Failed to fetch yearly stats:", data.message);
+  } catch (error) {
+    console.error("Failed to fetch yearly stats: an error occurred.", error);
+  }
+  return null;
 }
