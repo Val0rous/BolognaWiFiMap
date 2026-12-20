@@ -2,6 +2,7 @@
 import { computed } from "vue";
 import View, { type ViewType } from "@/utils/views";
 import { isDark } from "@/utils/theme";
+import { canShowInstallButton, triggerInstallAction } from "@/utils/pwa";
 import { t } from "@/i18n";
 
 const props = defineProps<{
@@ -17,6 +18,21 @@ const emit = defineEmits<{
 const lightLogo = new URL("@/assets/opendata.png", import.meta.url).href;
 const darkLogo = new URL("@/assets/opendata_bw.png", import.meta.url).href;
 const currentLogo = computed(() => (isDark.value ? darkLogo : lightLogo));
+
+const headerTitle = computed(() => {
+  switch (props.view) {
+    case View.Crowding:
+      return t("views.crowding");
+    case View.Attendance:
+      return t("views.attendance");
+    case View.Movements:
+      return t("views.movementsTitle");
+    case View.Medians:
+      return t("views.medians");
+    default:
+      return t("app.title");
+  }
+});
 
 const accentColorVar = computed(() => {
   switch (props.view) {
@@ -49,10 +65,26 @@ const accentColorVar = computed(() => {
           boxShadow: `0 0 0 4px color-mix(in srgb, ${accentColorVar} 22%, transparent)`,
         }"
       />
-      <span class="brand-title">{{ t("app.title") }}</span>
+      <span class="brand-title">{{ headerTitle }}</span>
     </button>
 
     <div class="topbar-actions">
+      <!-- Persistent mild-nudge PWA install / download trigger (hidden once installed) -->
+      <button
+        v-if="canShowInstallButton"
+        class="install-topbar-btn"
+        :title="t('pwa.installTitle')"
+        :aria-label="t('pwa.installTitle')"
+        @click="triggerInstallAction"
+      >
+        <svg width="18" height="18" viewBox="0 -960 960 960" fill="currentColor" aria-hidden="true">
+          <path
+            d="M480-320 280-520l56-58 104 104v-326h80v326l104-104 56 58-200 200ZM240-160q-33 0-56.5-23.5T160-240v-120h80v120h480v-120h80v120q0 33-23.5 56.5T720-160H240Z"
+          />
+        </svg>
+        <span class="install-label">{{ t("pwa.installBtn") }}</span>
+      </button>
+
       <!-- Settings modal trigger -->
       <button
         class="theme-btn"

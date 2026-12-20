@@ -321,7 +321,7 @@ To upload remaining historical days (2021–2025) automatically at `01:15 UTC` e
 | `/api/yearly` | `GET ?year=&slot=` | Precompiled yearly daily-max (`max`) or discrete hourly (`00`..`23`) rollups from private R2 `bologna-stats` | 1h / 7d edge for past years; 30m / 12h current year |
 | `/api/sync` | `POST` | Manual incremental sync (requires `Authorization: Bearer <SYNC_API_TOKEN>`) | No cache |
 
-Frontend data is also cached in-memory per browser session keyed by date, so scrubbing hours or switching views makes **0 additional API calls**.
+Frontend data is cached both in-memory per session **and** persistently across reloads in the browser's **Cache Storage API (`window.caches`, zero cookies)** — historical dates (`>4d` old) and past yearly rollups (`2021–2025`) are cached permanently locally, while recent days (`30m`), areas (`24h`), and current-year rollups (`6h`) refresh automatically. The app is also an installable **PWA** (`public/manifest.webmanifest` + `public/sw.js`) with an M3E install banner for Android, Desktop, and iOS Safari.
 
 ---
 

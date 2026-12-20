@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1E3A8A" />
+      <stop offset="52%" stop-color="#1976D2" />
+      <stop offset="100%" stop-color="#0F2544" />
+    </linearGradient>
+    <linearGradient id="tower" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="100%" stop-color="#DBEAFE" />
+    </linearGradient>
+    <linearGradient id="glow" x1="50%" y1="0%" x2="50%" y2="100%">
+      <stop offset="0%" stop-color="#FFCA62" />
+      <stop offset="100%" stop-color="#FB8C00" />
+    </linearGradient>
+  </defs>
+
+  <!-- Full-bleed background (maskable-safe!) -->
+  <rect width="512" height="512" fill="url(#bg)" />
+
+  <!-- Subtle radial aura behind the Wi-Fi waves -->
+  <circle cx="256" cy="176" r="158" fill="#60A5FA" opacity="0.16" />
+
+  <!-- Clean Wi-Fi Signal Arcs rising clearly ABOVE Bologna's Two Towers -->
+  <g fill="none" stroke="url(#glow)" stroke-linecap="round">
+    <path d="M 128 164 A 164 164 0 0 1 384 164" stroke-width="24" />
+    <path d="M 168 202 A 110 110 0 0 1 344 202" stroke-width="24" />
+    <path d="M 208 238 A 58 58 0 0 1 304 238" stroke-width="22" />
+  </g>
+
+  <!-- Base plaza arc -->
+  <path d="M 112 414 Q 256 394 400 414" fill="none" stroke="#93C5FD" stroke-width="10" stroke-linecap="round" opacity="0.58" />
+
+  <!-- Torre degli Asinelli (tall, slender) -->
+  <g transform="translate(204, 248)">
+    <polygon points="10,0 44,0 52,154 2,154" fill="url(#tower)" />
+    <rect x="6" y="-12" width="42" height="14" rx="4" fill="#FFFFFF" />
+    <rect x="16" y="30" width="6" height="14" rx="2" fill="#1976D2" opacity="0.55" />
+    <rect x="32" y="30" width="6" height="14" rx="2" fill="#1976D2" opacity="0.55" />
+    <rect x="24" y="70" width="6" height="16" rx="2" fill="#1976D2" opacity="0.55" />
+  </g>
+
+  <!-- Torre della Garisenda (shorter, unmistakably leaning right) -->
+  <g transform="translate(280, 294) rotate(7.5 20 108)">
+    <polygon points="4,0 38,0 42,108 0,108" fill="#FDBA74" />
+    <rect x="1" y="-10" width="40" height="12" rx="3" fill="#FED7AA" />
+    <rect x="17" y="26" width="6" height="14" rx="2" fill="#7C2D12" opacity="0.4" />
+  </g>
+</svg>

@@ -55,6 +55,7 @@ const it: MessageSchema = {
     crowding: "Affollamento",
     attendance: "Affluenza",
     movements: "Spostamenti",
+    movementsTitle: "Spostamenti",
     medians: "Mediane",
     movementsFull: "Spostamenti: Passaggi",
     mediansFull: "Spostamenti: Mediane",
@@ -150,6 +151,13 @@ const it: MessageSchema = {
     noData: "Nessun dato di {metric} registrato per il {date}",
     notPublishedYet: "I dati di {metric} per il {date} non sono ancora stati pubblicati",
     jumpToLatest: "Vai agli ultimi",
+  },
+  pwa: {
+    installTitle: "Installa Bologna WiFi Map",
+    installDesc: "App a schermo intero con dati storici in cache",
+    iosHint: "Tocca Condividi, poi 'Aggiungi alla schermata Home'",
+    installBtn: "Installa",
+    dismiss: "Chiudi",
   },
   popup: {
     value: "Valore",

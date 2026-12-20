@@ -14,19 +14,30 @@ import type {
   YearlyStatsSlot,
 } from "@shared/types";
 import { addObjectToKey } from "@/utils/utils";
+import {
+  CACHE_TTL,
+  isHistoricalDate,
+  readCachedJson,
+  writeCachedJson,
+} from "@/utils/persistentCache";
 
 const API_HEADERS: HeadersInit = {
   "X-Bologna-Client": "web",
 };
 
 /**
- * Fetch available date ranges from the backend.
+ * Fetch available date ranges from the backend (30-min persistent Cache Storage).
  */
 export async function fetchMetadata(): Promise<DateRangeMetadata | null> {
+  const url = "/api/metadata";
+  const cached = await readCachedJson<DateRangeMetadata>(url);
+  if (cached) return cached;
+
   try {
-    const response = await fetch("/api/metadata", { headers: API_HEADERS });
+    const response = await fetch(url, { headers: API_HEADERS });
     const data = (await response.json()) as ApiResponse<DateRangeMetadata>;
     if (data.success) {
+      void writeCachedJson(url, data.results, CACHE_TTL.METADATA);
       return data.results;
     }
     console.error("Failed to fetch metadata:", data.message);
@@ -37,14 +48,24 @@ export async function fetchMetadata(): Promise<DateRangeMetadata | null> {
 }
 
 /**
- * Fetch all areas from server (GET enables Cloudflare edge caching).
+ * Fetch all 81 areas & polygon coordinates (24-hour persistent Cache Storage).
  */
 export async function fetchAreas(areas: Ref<Area[]>): Promise<void> {
+  const url = "/api/areas";
+  const cached = await readCachedJson<Area[]>(url);
+  if (cached && cached.length > 0) {
+    areas.value = cached;
+    return;
+  }
+
   try {
-    const response = await fetch("/api/areas", { headers: API_HEADERS });
+    const response = await fetch(url, { headers: API_HEADERS });
     const data = (await response.json()) as ApiResponse<Area[]>;
     if (data.success) {
       areas.value = data.results;
+      if (data.results.length > 0) {
+        void writeCachedJson(url, data.results, CACHE_TTL.AREAS);
+      }
     } else {
       console.error("Failed to fetch areas:", data.message);
     }
@@ -54,7 +75,10 @@ export async function fetchAreas(areas: Ref<Area[]>): Promise<void> {
 }
 
 /**
- * Fetch all crowding and attendance for a specific day (GET for edge cache + in-memory cache).
+ * Fetch crowding & attendance for a specific day:
+ *   1. Session memory cache (instant, 0 I/O)
+ *   2. Persistent browser Cache Storage (immutable for historical dates >4d old, 30m recent)
+ *   3. Cloudflare Edge-cached GET /api/crowding_attendance
  */
 export async function fetchCrowdingAttendance(
   date: string,
@@ -65,15 +89,30 @@ export async function fetchCrowdingAttendance(
     return;
   }
 
+  const url = `/api/crowding_attendance?date=${encodeURIComponent(date)}`;
+  const cached = await readCachedJson<CrowdingAttendance>(url);
+  if (cached) {
+    addObjectToKey(crowding, date, cached.crowding);
+    addObjectToKey(attendance, date, cached.attendance);
+    return;
+  }
+
   try {
-    const response = await fetch(
-      `/api/crowding_attendance?date=${encodeURIComponent(date)}`,
-      { headers: API_HEADERS }
-    );
+    const response = await fetch(url, { headers: API_HEADERS });
     const data = (await response.json()) as ApiResponse<CrowdingAttendance>;
     if (data.success) {
       addObjectToKey(crowding, date, data.results.crowding);
       addObjectToKey(attendance, date, data.results.attendance);
+
+      const hasData =
+        Object.keys(data.results.crowding).length > 0 ||
+        Object.keys(data.results.attendance).length > 0;
+      const historical = isHistoricalDate(date);
+      // Never lock empty recent dates in long-term cache so newly published days appear promptly
+      if (hasData || historical) {
+        const ttl = historical ? CACHE_TTL.HISTORICAL_DAY : CACHE_TTL.RECENT_DAY;
+        void writeCachedJson(url, data.results, ttl);
+      }
     } else {
       console.error("Failed to fetch crowding and attendance:", data.message);
     }
@@ -83,7 +122,7 @@ export async function fetchCrowdingAttendance(
 }
 
 /**
- * Fetch all movements for a specific day (GET for edge cache + in-memory cache).
+ * Fetch movements & medians for a specific day (memory + persistent Cache Storage + edge cache).
  */
 export async function fetchMovements(
   date: string,
@@ -94,14 +133,29 @@ export async function fetchMovements(
     return;
   }
 
+  const url = `/api/movements?date=${encodeURIComponent(date)}`;
+  const cached = await readCachedJson<MovementsMedians>(url);
+  if (cached) {
+    addObjectToKey(movements, date, cached.tot_pass);
+    addObjectToKey(medians, date, cached.percentile_50);
+    return;
+  }
+
   try {
-    const response = await fetch(`/api/movements?date=${encodeURIComponent(date)}`, {
-      headers: API_HEADERS,
-    });
+    const response = await fetch(url, { headers: API_HEADERS });
     const data = (await response.json()) as ApiResponse<MovementsMedians>;
     if (data.success) {
       addObjectToKey(movements, date, data.results.tot_pass);
       addObjectToKey(medians, date, data.results.percentile_50);
+
+      const hasData =
+        Object.keys(data.results.tot_pass).length > 0 ||
+        Object.keys(data.results.percentile_50).length > 0;
+      const historical = isHistoricalDate(date);
+      if (hasData || historical) {
+        const ttl = historical ? CACHE_TTL.HISTORICAL_DAY : CACHE_TTL.RECENT_DAY;
+        void writeCachedJson(url, data.results, ttl);
+      }
     } else {
       console.error("Failed to fetch movements:", data.message);
     }
@@ -112,7 +166,7 @@ export async function fetchMovements(
 
 /**
  * Fetch a precompiled yearly rollup slice (`max` or discrete hour `00`..`23`)
- * served from private R2 `bologna-stats` via `GET /api/yearly?year=YYYY&slot=...`.
+ * with persistent browser Cache Storage (365d for past years, 6h for current year).
  */
 export async function fetchYearlyStats(
   year: number,
@@ -123,16 +177,29 @@ export async function fetchYearlyStats(
   const existing = cache.value[key];
   if (existing) return existing;
 
+  const url = `/api/yearly?year=${year}&slot=${encodeURIComponent(slot)}`;
+  const cached = await readCachedJson<YearlyStatsPayload>(url);
+  if (cached) {
+    cache.value = {
+      ...cache.value,
+      [key]: cached,
+    };
+    return cached;
+  }
+
   try {
-    const response = await fetch(`/api/yearly?year=${year}&slot=${encodeURIComponent(slot)}`, {
-      headers: API_HEADERS,
-    });
+    const response = await fetch(url, { headers: API_HEADERS });
     const data = (await response.json()) as ApiResponse<YearlyStatsPayload>;
     if (data.success) {
       cache.value = {
         ...cache.value,
         [key]: data.results,
       };
+      if (data.results.dates.length > 0) {
+        const isPastYear = year < new Date().getUTCFullYear();
+        const ttl = isPastYear ? CACHE_TTL.HISTORICAL_YEAR_STATS : CACHE_TTL.CURRENT_YEAR_STATS;
+        void writeCachedJson(url, data.results, ttl);
+      }
       return data.results;
     }
     console.error("Failed to fetch yearly stats:", data.message);

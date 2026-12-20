@@ -109,3 +109,52 @@
   --view-medians-container: #4d1959;
   --view-medians-on-container: #f8d8ff;
 }
+
+// Dynamic M3E View Accent Theming — shifts Install button, Settings controls, switches,
+// active pills, and modal CTAs smoothly to match the active map mode!
+:root[data-view="areas"] {
+  --md-primary: var(--view-areas);
+  --md-primary-container: var(--view-areas-container);
+  --md-on-primary-container: var(--view-areas-on-container);
+}
+
+:root[data-view="crowding"] {
+  --md-primary: var(--view-crowding);
+  --md-primary-container: var(--view-crowding-container);
+  --md-on-primary-container: var(--view-crowding-on-container);
+}
+
+:root[data-view="attendance"] {
+  --md-primary: var(--view-attendance);
+  --md-primary-container: var(--view-attendance-container);
+  --md-on-primary-container: var(--view-attendance-on-container);
+}
+
+:root[data-view="movements"] {
+  --md-primary: var(--view-movements);
+  --md-primary-container: var(--view-movements-container);
+  --md-on-primary-container: var(--view-movements-on-container);
+}
+
+:root[data-view="medians"] {
+  --md-primary: var(--view-medians);
+  --md-primary-container: var(--view-medians-container);
+  --md-on-primary-container: var(--view-medians-on-container);
+}
+
+// Crisp high-contrast on-primary ink for bright pastel dark-mode accents
+:root[data-theme="dark"][data-view="crowding"] {
+  --md-on-primary: #4a2200;
+}
+
+:root[data-theme="dark"][data-view="attendance"] {
+  --md-on-primary: #520a0c;
+}
+
+:root[data-theme="dark"][data-view="movements"] {
+  --md-on-primary: #240c54;
+}
+
+:root[data-theme="dark"][data-view="medians"] {
+  --md-on-primary: #3d0748;
+}

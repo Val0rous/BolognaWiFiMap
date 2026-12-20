@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, onMounted, ref, watch, watchEffect } from "vue";
 import type {
   Area,
   AttendanceByDate,
@@ -16,6 +16,7 @@ import BottomSheet from "@/components/BottomSheet.vue";
 import SettingsModal from "@/components/SettingsModal.vue";
 import OpenDataModal from "@/components/OpenDataModal.vue";
 import GuideModal from "@/components/GuideModal.vue";
+import InstallBanner from "@/components/InstallBanner.vue";
 import View, { type ViewType } from "@/utils/views";
 import Maps, { type MapsType } from "@/utils/maps";
 import { isContinuousTime, settings } from "@/utils/settings";
@@ -31,6 +32,11 @@ import type { SelectedMovement } from "@/scripts/polygons";
 import { t } from "@/i18n";
 
 const view = ref<ViewType>(View.Areas);
+
+// Sync active view onto <html data-view="..."> so M3E accents (Install button, Settings, modals) adapt dynamically
+watchEffect(() => {
+  document.documentElement.dataset["view"] = view.value.toLowerCase();
+});
 const maps = ref<MapsType>(Maps.Default);
 const isSettingsOpen = ref(false);
 const isOpenDataOpen = ref(false);
@@ -460,6 +466,8 @@ onMounted(async () => {
     @open-settings="isSettingsOpen = true"
     @open-opendata="isOpenDataOpen = true"
   />
+
+  <InstallBanner />
 
   <main>
     <MapView

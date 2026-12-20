@@ -48,6 +48,7 @@ const en = {
     crowding: "Crowding",
     attendance: "Attendance",
     movements: "Passengers",
+    movementsTitle: "Movements",
     medians: "Medians",
     movementsFull: "Movements: Passengers",
     mediansFull: "Movements: Medians",
@@ -143,6 +144,13 @@ const en = {
     noData: "No {metric} data recorded for {date}",
     notPublishedYet: "{metric} data for {date} hasn't been published yet",
     jumpToLatest: "Jump to latest",
+  },
+  pwa: {
+    installTitle: "Install Bologna WiFi Map",
+    installDesc: "Full-screen app with cached historical data",
+    iosHint: "Tap Share, then 'Add to Home Screen'",
+    installBtn: "Install",
+    dismiss: "Dismiss",
   },
   popup: {
     value: "Value",

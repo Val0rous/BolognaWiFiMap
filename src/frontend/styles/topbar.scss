@@ -75,6 +75,44 @@
     gap: 8px;
     flex-shrink: 0;
 
+    .install-topbar-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      height: 36px;
+      min-width: 36px;
+      padding: 0 9px;
+      border-radius: var(--md-shape-pill);
+      border: 1px solid color-mix(in srgb, var(--md-primary) 35%, transparent);
+      background: var(--md-primary-container);
+      color: var(--md-on-primary-container);
+      font-size: 12.5px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: transform 180ms var(--md-spring), filter 160ms ease;
+
+      .install-label {
+        display: none;
+
+        @media (min-width: 520px) {
+          display: inline;
+        }
+      }
+
+      @media (min-width: 520px) {
+        padding: 0 12px 0 10px;
+      }
+
+      &:hover {
+        filter: brightness(0.96);
+      }
+
+      &:active {
+        transform: scale(0.93);
+      }
+    }
+
     .theme-btn {
       display: inline-flex;
       align-items: center;

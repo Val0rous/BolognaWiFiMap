@@ -46,5 +46,14 @@ export function initThemeSync(): void {
     const dark = isDark.value;
     document.documentElement.dataset["theme"] = dark ? "dark" : "light";
     document.documentElement.style.colorScheme = dark ? "dark" : "light";
+
+    // Sync PWA browser / status bar theme-color dynamically on theme toggle
+    let meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]:not([media])');
+    if (!meta) {
+      meta = document.createElement("meta");
+      meta.name = "theme-color";
+      document.head.appendChild(meta);
+    }
+    meta.content = dark ? "#111318" : "#f8f9fc";
   });
 }
