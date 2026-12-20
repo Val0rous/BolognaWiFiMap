@@ -225,21 +225,24 @@ To protect `/api/*` from bots and scrapers (mirroring Helios's WAF rule), add a 
 Also enable **Bot Fight Mode** (`Security → Bots`) and optionally add Cloudflare Free tier's 1 free **Rate Limiting Rule** on `/api/*` (e.g. max 60 requests / 10s per IP). `public/robots.txt` already blocks crawlers from `/api/`.
 
 ### 6. Self-Hosted Bologna Map Tiles on Cloudflare R2 (`tiles.valorous.dev`)
-Vector streets + 3D buildings (`streets.pmtiles`, ~21 MB) and 3D terrain DEM (`terrain.pmtiles`, ~4.1 MB) are served from Cloudflare R2 at `https://tiles.valorous.dev/bologna/*` in production, and directly from local `data/tiles/` during `npm run dev` (offline, zero R2 reads).
+Vector streets + 3D buildings (`streets.pmtiles`, ~21 MB), 3D terrain DEM (`terrain.pmtiles`, ~4.1 MB), and official **Regione Emilia-Romagna / AGEA 2023** 20 cm/px hybrid satellite orthophotos (`satellite.pmtiles` full metro + `satellite_hd.pmtiles` urban ultra-HD) are served from Cloudflare R2 at `https://tiles.valorous.dev/bologna/*` in production, and directly from local `data/tiles/` during `npm run dev` (offline, zero R2 reads).
 
 1. **Enable R2** in Cloudflare Dashboard → **R2 Object Storage** (Free tier: 10 GB storage, 10M reads/mo, 1M writes/mo, $0 egress).
 2. **Create bucket (Western Europe):**
    ```bash
    npx wrangler r2 bucket create bologna-tiles --location=weur
    ```
-3. **Upload local PMTiles** (already extracted in `data/tiles/`):
+3. **Upload local PMTiles** (already extracted/built in `data/tiles/`):
    ```bash
    npm run tiles:upload
+   # Or upload only satellite tiles:
+   npm run tiles:upload -- --only=satellite
    ```
-   To refresh/re-extract Bologna tiles anytime with `pmtiles` (`brew install pmtiles`):
+   To refresh/rebuild Bologna tiles anytime (`brew install pmtiles webp`):
    ```bash
    pmtiles extract https://build.protomaps.com/YYYYMMDD.pmtiles data/tiles/streets.pmtiles --bbox=11.12,44.36,11.58,44.64 --maxzoom=15
    pmtiles extract https://download.mapterhorn.com/planet.pmtiles data/tiles/terrain.pmtiles --bbox=11.12,44.36,11.58,44.64
+   npm run tiles:build-satellite
    ```
 4. **Connect Custom Domain (`tiles.valorous.dev`):**
    - Cloudflare Dashboard → **R2 → `bologna-tiles` → Settings → Custom Domains → Connect Domain** → enter `tiles.valorous.dev` (up to 100 custom domains per R2 bucket on Free tier).
@@ -339,6 +342,7 @@ Frontend data is also cached in-memory per browser session keyed by date, so scr
 | `npm run db:init:remote` | Yes (Remote D1) | Apply `schema.sql` to remote Cloudflare D1 |
 | `npm run d1:upload` | Yes (Remote D1) | Upload next daily batch (~84k D1 writes) to remote D1 |
 | `npm run d1:backfill-step` | Yes (Remote D1) | Automated nightly missing-date batch uploader (used by GitHub Actions) |
+| `npm run tiles:build-satellite` | No (Local) | Build `satellite.pmtiles` + `satellite_hd.pmtiles` from AGEA 2023 WMS |
 | `npm run tiles:upload` | Yes (Remote R2) | Upload local `data/tiles/*.pmtiles` to R2 (`bologna-tiles/bologna/`) |
 | `npm run stats:build` | No (Local) | Build precompiled `data/stats/yearly/YYYY.json` rollups from local SQLite |
 | `npm run stats:upload` | Yes (Remote R2) | Build & upload yearly JSON rollups to private R2 bucket `bologna-stats` |

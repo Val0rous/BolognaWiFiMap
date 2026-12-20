@@ -1202,16 +1202,12 @@ watch(
     const m = map.value;
     if (!m) return;
 
-    // Reload self-hosted style to attach/detach 3D architectural buildings & 3D terrain relief cleanly
-    if (props.maps !== Maps.Satellite) {
-      layersReady = false;
-      hoveredAreaId = null;
-      hoveredArcKey = null;
-      hoverTarget.value = null;
-      m.setStyle(getMapStyle(props.maps, isDark.value, enabled));
-    } else {
-      syncSkylineMode();
-    }
+    // Reload self-hosted style to attach/detach 3D architectural buildings & 3D terrain relief cleanly across all styles
+    layersReady = false;
+    hoveredAreaId = null;
+    hoveredArcKey = null;
+    hoverTarget.value = null;
+    m.setStyle(getMapStyle(props.maps, isDark.value, enabled));
 
     m.easeTo({
       pitch: enabled ? 48 : 0,

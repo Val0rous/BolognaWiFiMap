@@ -16,6 +16,7 @@
     "d1:status": "tsx --tsconfig tsconfig.backend.json src/backend/controllers/upload_day.ts --status",
     "d1:upload": "tsx --tsconfig tsconfig.backend.json src/backend/controllers/upload_day.ts",
     "d1:backfill-step": "tsx --tsconfig tsconfig.backend.json src/backend/controllers/backfill_step.ts",
+    "tiles:build-satellite": "tsx --tsconfig tsconfig.backend.json src/backend/controllers/build_satellite_tiles.ts",
     "tiles:upload": "tsx --tsconfig tsconfig.backend.json src/backend/controllers/upload_tiles.ts",
     "stats:build": "tsx --tsconfig tsconfig.backend.json src/backend/controllers/build_yearly_stats.ts",
     "stats:upload": "tsx --tsconfig tsconfig.backend.json src/backend/controllers/build_yearly_stats.ts --upload",

@@ -7,17 +7,28 @@ import { resolve } from "node:path";
  * under the `bologna/` prefix (served at `https://tiles.valorous.dev/bologna/...`).
  *
  * Usage:
- *   npm run tiles:upload              -> Upload all present PMTiles to R2 bucket `bologna-tiles`
- *   npm run tiles:upload -- --dry-run -> Preview wrangler commands without uploading
+ *   npm run tiles:upload                   -> Upload all present PMTiles to R2 bucket `bologna-tiles`
+ *   npm run tiles:upload -- --only=satellite -> Upload only satellite*.pmtiles
+ *   npm run tiles:upload -- --dry-run      -> Preview wrangler commands without uploading
  */
 
 const BUCKET_NAME = "bologna-tiles";
 const TILES_DIR = resolve(process.cwd(), "data/tiles");
-const FILES = ["streets.pmtiles", "terrain.pmtiles", "satellite.pmtiles"] as const;
+const FILES = [
+  "streets.pmtiles",
+  "terrain.pmtiles",
+  "satellite.pmtiles",
+  "satellite_hd.pmtiles",
+] as const;
 
 function main() {
   const dryRun = process.argv.includes("--dry-run");
-  const found = FILES.filter((f) => existsSync(resolve(TILES_DIR, f)));
+  const onlyArg = process.argv.find((a) => a.startsWith("--only="));
+  const onlyPrefix = onlyArg ? onlyArg.slice("--only=".length) : null;
+
+  const found = FILES.filter(
+    (f) => (!onlyPrefix || f.startsWith(onlyPrefix)) && existsSync(resolve(TILES_DIR, f))
+  );
 
   if (found.length === 0) {
     console.error(`No .pmtiles files found in ${TILES_DIR}.`);

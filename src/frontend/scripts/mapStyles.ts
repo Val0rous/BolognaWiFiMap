@@ -61,28 +61,111 @@ export function getMapStyle(
   const baseUrl = getTilesBaseUrl();
 
   if (layer === Maps.Satellite) {
-    // Temporary Esri satellite until Phase 2B (self-hosted Emilia-Romagna 20cm orthophotos on R2)
-    return {
-      version: 8,
-      sources: {
-        "esri-satellite": {
-          type: "raster",
-          tiles: [
-            "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
-          ],
-          tileSize: 256,
-          attribution: "&copy; Esri & contributors",
-          maxzoom: 19,
+    // Phase 2B: 100% self-hosted Regione Emilia-Romagna / AGEA 2023 20 cm/px orthophotos on R2!
+    // Base pyramid covers the full Bologna metro (z10..z15, 512px = eff. z16);
+    // Urban HD pyramid overlays all 81 Wi-Fi zones + 2km buffer (z16..z17, 512px = eff. z18 ~30cm/px),
+    // topped with crisp hybrid street/place labels from our own `streets.pmtiles` + optional 3D terrain!
+    const darkProtomaps = protomapsLayers("protomaps", namedFlavor("dark"), {
+      lang: "it",
+    }) as LayerSpecification[];
+    const hybridLabelLayers = darkProtomaps.filter((l) => l.type === "symbol");
+
+    const satSources: StyleSpecification["sources"] = {
+      "bologna-satellite-base": {
+        type: "raster",
+        url: `pmtiles://${baseUrl}/satellite.pmtiles`,
+        tileSize: 512,
+        attribution:
+          'Ortofoto AGEA 2023 &copy; <a href="https://geoportale.regione.emilia-romagna.it">Regione Emilia-Romagna</a>',
+      },
+      "bologna-satellite-hd": {
+        type: "raster",
+        url: `pmtiles://${baseUrl}/satellite_hd.pmtiles`,
+        tileSize: 512,
+        bounds: [11.24, 44.45, 11.425, 44.57],
+      },
+      protomaps: {
+        type: "vector",
+        url: `pmtiles://${baseUrl}/streets.pmtiles`,
+        attribution:
+          '&copy; <a href="https://openstreetmap.org">OpenStreetMap</a>',
+      },
+    };
+
+    if (show3dBuildings) {
+      satSources["bologna-terrain"] = {
+        type: "raster-dem",
+        url: `pmtiles://${baseUrl}/terrain.pmtiles`,
+        encoding: "terrarium",
+        tileSize: 512,
+        attribution: '<a href="https://mapterhorn.com/attribution">&copy; Mapterhorn</a>',
+      };
+    }
+
+    const satLayers: LayerSpecification[] = [
+      {
+        id: "satellite-base-layer",
+        type: "raster",
+        source: "bologna-satellite-base",
+        paint: {
+          "raster-fade-duration": 180,
         },
       },
-      layers: [
-        {
-          id: "satellite-layer",
-          type: "raster",
-          source: "esri-satellite",
+      {
+        id: "satellite-hd-layer",
+        type: "raster",
+        source: "bologna-satellite-hd",
+        minzoom: 15.5,
+        paint: {
+          "raster-fade-duration": 180,
         },
-      ],
+      },
+    ];
+
+    if (show3dBuildings) {
+      // Subtle translucent warm-terracotta 3D OSM building extrusions (Due Torri, San Petronio, palazzi)
+      // letting the real 20cm aerial rooftop texture show through while giving true 3D city massing
+      satLayers.push({
+        id: "bologna-buildings-3d",
+        type: "fill-extrusion",
+        source: "protomaps",
+        "source-layer": "buildings",
+        minzoom: 13.2,
+        paint: {
+          "fill-extrusion-color": dark ? "#8c6252" : "#b9846c",
+          "fill-extrusion-height": [
+            "interpolate",
+            ["linear"],
+            ["zoom"],
+            13.2,
+            0,
+            14.2,
+            ["coalesce", ["get", "height"], 11],
+          ],
+          "fill-extrusion-base": ["coalesce", ["get", "min_height"], 0],
+          "fill-extrusion-opacity": 0.36,
+        },
+      });
+    }
+
+    satLayers.push(...hybridLabelLayers);
+
+    const satStyle: StyleSpecification = {
+      version: 8,
+      glyphs: "https://protomaps.github.io/basemaps-assets/fonts/{fontstack}/{range}.pbf",
+      sprite: "https://protomaps.github.io/basemaps-assets/sprites/v4/dark",
+      sources: satSources,
+      layers: satLayers,
     };
+
+    if (show3dBuildings) {
+      satStyle.terrain = {
+        source: "bologna-terrain",
+        exaggeration: 1.25,
+      };
+    }
+
+    return satStyle;
   }
 
   const flavorName = dark ? "dark" : "light";
