@@ -919,18 +919,18 @@ function mountDataLayers(m: maplibregl.Map) {
 function getFitPadding(kind: "area" | "movement"): maplibregl.PaddingOptions {
   const isDesktop = window.innerWidth >= 960;
   if (!isDesktop) {
-    // Mobile: TopBar collapses to a top-right corner circle, so the usable vertical space
-    // spans from the very top of the page down to the top edge of the BottomSheet.
-    // Symmetric vertical margins center the selection at the exact midpoint of that space.
+    // Mobile: center the selection vertically between the bottom of the TopBar (10 + 56 = 66px)
+    // and the top edge of the open BottomSheet.
     const sheetEl = document.querySelector<HTMLElement>(".m3e-sheet");
     const sheetHeight =
       sheetEl && sheetEl.offsetHeight > 0
         ? sheetEl.offsetHeight
         : Math.round(Math.min(window.innerHeight * 0.62, 520));
-    const vMargin = kind === "movement" ? 28 : 20;
+    const topBarExtent = 66;
+    const vMargin = kind === "movement" ? 24 : 18;
     const hMargin = Math.min(56, Math.max(24, Math.floor((window.innerWidth - 180) / 2)));
     return {
-      top: vMargin,
+      top: topBarExtent + vMargin,
       right: hMargin,
       bottom: sheetHeight + vMargin,
       left: hMargin,

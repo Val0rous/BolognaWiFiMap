@@ -10,9 +10,8 @@ const props = withDefaults(
   defineProps<{
     view: ViewType;
     loading?: boolean;
-    collapsed?: boolean;
   }>(),
-  { loading: false, collapsed: false }
+  { loading: false }
 );
 
 const emit = defineEmits<{
@@ -42,7 +41,7 @@ const headerTitle = computed(() => {
 </script>
 
 <template>
-  <header class="m3e-topbar" :class="{ collapsed: props.collapsed }">
+  <header class="m3e-topbar">
     <button
       class="topbar-brand"
       :title="t('guide.openBtn')"

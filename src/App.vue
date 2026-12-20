@@ -615,7 +615,6 @@ onBeforeUnmount(() => {
   <TopBar
     :view="view"
     :loading="isAppLoading"
-    :collapsed="hasSelection"
     @open-guide="openGuideModal('guide')"
     @open-settings="isSettingsOpen = true"
     @open-opendata="isOpenDataOpen = true"
