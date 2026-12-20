@@ -32,6 +32,21 @@
     gap: 10px;
     min-width: 0;
     user-select: none;
+    border: none;
+    background: transparent;
+    padding: 6px 10px 6px 6px;
+    margin-left: -6px;
+    border-radius: var(--md-shape-pill);
+    cursor: pointer;
+    transition: background-color 160ms ease, transform 160ms var(--md-spring);
+
+    &:hover {
+      background: var(--md-surface-container-high);
+    }
+
+    &:active {
+      transform: scale(0.97);
+    }
 
     .brand-dot {
       width: 10px;

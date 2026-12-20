@@ -9,6 +9,7 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{
+  "open-guide": [];
   "open-settings": [];
   "open-opendata": [];
 }>();
@@ -35,7 +36,12 @@ const accentColorVar = computed(() => {
 
 <template>
   <header class="m3e-topbar">
-    <div class="topbar-brand">
+    <button
+      class="topbar-brand"
+      :title="t('guide.openBtn')"
+      :aria-label="t('guide.openBtn')"
+      @click="emit('open-guide')"
+    >
       <span
         class="brand-dot"
         :style="{
@@ -44,7 +50,7 @@ const accentColorVar = computed(() => {
         }"
       />
       <span class="brand-title">{{ t("app.title") }}</span>
-    </div>
+    </button>
 
     <div class="topbar-actions">
       <!-- Settings modal trigger -->

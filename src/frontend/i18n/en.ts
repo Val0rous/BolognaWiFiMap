@@ -23,6 +23,26 @@ const en = {
     datasetMovements: "Movements Matrix (Matrice Spostamenti) — hourly transitions & median travel time between zones",
     visitPortal: "Visit Open Data Bologna",
   },
+  guide: {
+    title: "Bologna WiFi Map Guide",
+    openBtn: "About & how to use Bologna WiFi Map",
+    subtitle:
+      "Explore how crowds gather and move across 81 Bologna public Wi-Fi zones, hour by hour from 2021 to today.",
+    viewsTitle: "Map Views",
+    areasDesc: "All 81 Wi-Fi coverage zones. Tap any polygon to inspect its daily profile.",
+    crowdingDesc: "Simultaneous density per zone — brighter orange and a warm glow mark the busiest spots.",
+    attendanceDesc: "Hourly footfall passing through each zone, accented by expanding ripple rings.",
+    passengersDesc: "Hourly trips between zones. Darker zones are filling up; lighter zones are emptying out.",
+    mediansDesc: "Median travel time between zones. Tap an arc to see Haversine distance and estimated speed.",
+    controlsTitle: "Controls & Tips",
+    tipTimeMachine:
+      "Drag or fling the TimeMachine bar, tap left/right to step, switch Day/Year, or hit Play for a timelapse.",
+    tipPackets:
+      "Twin curved arcs separate opposite directions (A → B vs B → A); packet density and pace reflect volume and speed.",
+    tipInteract:
+      "Tap 3D for the living skyline, or click any area/arc to open 24h charts you can scrub directly.",
+    gotIt: "Got it",
+  },
   views: {
     areas: "Areas",
     crowding: "Crowding",
