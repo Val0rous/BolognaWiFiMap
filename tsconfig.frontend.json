@@ -27,5 +27,5 @@
     "src/frontend/**/*.ts",
     "src/frontend/**/*.vue"
   ],
-  "exclude": ["node_modules", "legacy", "dist"]
+  "exclude": ["node_modules", "dist"]
 }

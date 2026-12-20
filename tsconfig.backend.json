@@ -20,5 +20,5 @@
     }
   },
   "include": ["src/shared/**/*.ts", "src/backend/**/*.ts"],
-  "exclude": ["node_modules", "legacy", "dist"]
+  "exclude": ["node_modules", "dist"]
 }

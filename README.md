@@ -351,6 +351,7 @@ Frontend data is also cached in-memory per browser session keyed by date, so scr
 
 ## Roadmap
 
-- **Phase 1 (Complete):** TypeScript + Vue 3 + SCSS + Hono + Cloudflare Workers/D1 + parallel backfill + daily cron + MapLibre GL JS + M3E UI + Helios-inspired TimeMachine & Bottom Dock + interactive 24h charts.
-- **Phase 2 (Next):** Self-hosted Bologna vector map (**PMTiles** on **Cloudflare R2**) with custom light/dark M3E map styles (zero external tile dependencies).
-- **Phase 3:** Italian localization (`src/frontend/i18n/it.ts`) + language switcher, and removal of `./legacy` reference folder.
+- **Phase 1 (Complete):** TypeScript + Vue 3 + SCSS + Hono + Cloudflare Workers/D1 + parallel backfill + daily cron + MapLibre GL JS + M3E UI + Helios-inspired TimeMachine & Bottom Dock + interactive Daily & Yearly charts.
+- **Phase 2A (Complete):** Self-hosted Bologna vector streets + 3D buildings (`streets.pmtiles`) and 3D terrain DEM (`terrain.pmtiles`) on Cloudflare R2 (`tiles.valorous.dev/bologna/`).
+- **Phase 2B (Complete):** Self-hosted Regione Emilia-Romagna / AGEA 2023 20 cm/px hybrid satellite orthophotos (`satellite.pmtiles` + `satellite_hd.pmtiles`) with 3D buildings & terrain relief (zero Esri dependencies), plus private `bologna-stats` R2 precompiled yearly rollups (`max` + discrete `00`..`23`) and automated GitHub Actions historical D1 backfill.
+- **Phase 3 (Complete):** English & Italian localization (`en.ts` / `it.ts`) with system-locale auto-detection, multiplatform M3E Date & Time Picker, and removal of `./legacy`.
