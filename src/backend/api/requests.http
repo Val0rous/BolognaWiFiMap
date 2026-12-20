@@ -1,0 +1,38 @@
+### Health & DB row counts
+GET http://localhost:8787/api/health
+
+### Available date ranges metadata
+GET http://localhost:8787/api/metadata
+
+### Get all areas + polygon coordinates (GET)
+GET http://localhost:8787/api/areas
+
+### Get all areas + polygon coordinates (POST - legacy frontend format)
+POST http://localhost:8787/api/areas
+Content-Type: application/json
+
+### Get crowding & attendance for a date (GET)
+GET http://localhost:8787/api/crowding_attendance?date=2026-03-15
+
+### Get crowding & attendance for a date (POST - legacy frontend format)
+POST http://localhost:8787/api/crowding_attendance
+Content-Type: application/json
+
+{
+  "date": "2026-03-15"
+}
+
+### Get movements & medians for a date (GET)
+GET http://localhost:8787/api/movements?date=2026-03-15
+
+### Get movements & medians for a date (POST - legacy frontend format)
+POST http://localhost:8787/api/movements
+Content-Type: application/json
+
+{
+  "date": "2026-03-15"
+}
+
+### Trigger manual incremental sync (optional Bearer token if SYNC_API_TOKEN is set)
+POST http://localhost:8787/api/sync
+Content-Type: application/json

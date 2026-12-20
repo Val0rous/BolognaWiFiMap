@@ -1,0 +1,102 @@
+import { Hono } from "hono";
+import { cors } from "hono/cors";
+import { areasRoute } from "@backend/api/areas";
+import { crowdingAttendanceRoute } from "@backend/api/crowding_attendance";
+import { movementsRoute } from "@backend/api/movements";
+import { runIncrementalSync } from "@backend/controllers/sync";
+import { DatabaseHelper } from "@backend/utils/DatabaseHelper";
+import type { ApiResponse, DateRangeMetadata } from "@shared/types";
+
+export interface WorkerEnv {
+  DB: D1Database;
+  /** Optional secret token for manual POST /api/sync triggers (set via `wrangler secret put SYNC_API_TOKEN`) */
+  SYNC_API_TOKEN?: string;
+}
+
+const app = new Hono<{ Bindings: WorkerEnv }>();
+
+app.use(
+  "/api/*",
+  cors({
+    origin: "*",
+    allowMethods: ["GET", "POST", "OPTIONS"],
+    allowHeaders: ["Content-Type", "Authorization", "X-Requested-With"],
+  })
+);
+
+// Core translated API routes (mirroring legacy PHP endpoints)
+app.route("/api/areas", areasRoute);
+app.route("/api/crowding_attendance", crowdingAttendanceRoute);
+app.route("/api/movements", movementsRoute);
+
+// Health check & DB row count overview
+app.get("/api/health", async (c) => {
+  try {
+    const db = DatabaseHelper.fromD1(c.env.DB);
+    const [counts, ranges] = await Promise.all([db.getRowCounts(), db.getDateRanges()]);
+    return c.json({
+      success: true,
+      results: {
+        status: "ok",
+        counts,
+        ranges,
+      },
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Unknown error";
+    return c.json({ success: false, message }, 500);
+  }
+});
+
+// Date ranges metadata (ready for TimeMachine slider & dynamic initial date)
+app.get("/api/metadata", async (c) => {
+  try {
+    const db = DatabaseHelper.fromD1(c.env.DB);
+    const ranges = await db.getDateRanges();
+    return c.json<ApiResponse<DateRangeMetadata>>({ success: true, results: ranges });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Unknown error";
+    return c.json<ApiResponse<DateRangeMetadata>>({ success: false, message }, 500);
+  }
+});
+
+// Optional manual incremental sync endpoint (protected by SYNC_API_TOKEN if configured)
+app.post("/api/sync", async (c) => {
+  const expectedToken = c.env.SYNC_API_TOKEN;
+  if (expectedToken) {
+    const authHeader = c.req.header("authorization");
+    const provided = authHeader?.startsWith("Bearer ") ? authHeader.slice(7) : null;
+    if (provided !== expectedToken) {
+      return c.json({ success: false, message: "Unauthorized" }, 401);
+    }
+  }
+
+  try {
+    const db = DatabaseHelper.fromD1(c.env.DB);
+    const summary = await runIncrementalSync(db);
+    return c.json({ success: true, results: summary });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Unknown error";
+    return c.json({ success: false, message }, 500);
+  }
+});
+
+export default {
+  fetch: app.fetch,
+
+  /**
+   * Cloudflare Cron Trigger handler (configured in wrangler.jsonc: daily at 06:00 UTC).
+   */
+  async scheduled(
+    _controller: ScheduledController,
+    env: WorkerEnv,
+    ctx: ExecutionContext
+  ): Promise<void> {
+    const db = DatabaseHelper.fromD1(env.DB);
+    ctx.waitUntil(
+      runIncrementalSync(db).then((summary) => {
+        console.log("Daily scheduled sync finished:", JSON.stringify(summary));
+      })
+    );
+  },
+} satisfies ExportedHandler<WorkerEnv>;

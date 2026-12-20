@@ -1,0 +1,139 @@
+{
+  "base_url": "https://opendata.comune.bologna.it/api/explore/v2.1/catalog/datasets",
+  "areas_dataset": "bolognawifi-elenco-aree-segnale",
+  "live": {
+    "crowding": {
+      "dataset": "iperbole-wifi-affollamento",
+      "zoneField": "codice_zona",
+      "dateField": "data",
+      "dayField": "giorno",
+      "valueField": "affollamento_medio"
+    },
+    "attendance": {
+      "dataset": "iperbole-wifi-affluenza",
+      "zoneField": "codice_zona",
+      "dateField": "data",
+      "dayField": "giorno",
+      "valueField": "affluenza_media"
+    },
+    "movements": {
+      "dataset": "bolognawifi-matrice-spostamenti",
+      "dateField": "data_evento",
+      "hourField": "hour",
+      "dayField": "giorno",
+      "percentileField": "percentile_50",
+      "totalField": "tot_pass",
+      "fromField": "area_from",
+      "toField": "area_to"
+    }
+  },
+  "historical": {
+    "crowding": [
+      {
+        "year": 2021,
+        "dataset": "bolognawifi-affollamento-storico-2021",
+        "zoneField": "codice_zona",
+        "nameField": "nome_zona",
+        "dateField": "data",
+        "valueField": "affollamento_medio",
+        "shapeField": "shape_copertura"
+      },
+      {
+        "year": 2022,
+        "dataset": "bolognawifi-affollamento-storico-2022",
+        "zoneField": "codice_zona",
+        "nameField": "nome_zona",
+        "dateField": "data",
+        "valueField": "affollamento_medio",
+        "shapeField": "shape_copertura"
+      },
+      {
+        "year": 2023,
+        "dataset": "bolognawifi-affollamento-storico-2023",
+        "zoneField": "codice_zona",
+        "nameField": "nome_zona",
+        "dateField": "data",
+        "valueField": "affollamento_medio",
+        "shapeField": "shape_copertura"
+      },
+      {
+        "year": 2024,
+        "dataset": "bolognawifi-affollamento-storico-2024",
+        "zoneField": "id",
+        "nameField": "name",
+        "dateField": "data",
+        "valueField": "value",
+        "shapeField": "geo_shape"
+      },
+      {
+        "year": 2025,
+        "dataset": "bolognawifi_affollamento_storico_completo_2025",
+        "zoneField": "id",
+        "nameField": "name",
+        "dateField": "date",
+        "valueField": "value",
+        "shapeField": "geo_shape"
+      }
+    ],
+    "attendance": [
+      {
+        "year": 2021,
+        "dataset": "bolognawifi-affluenza-storico-2021",
+        "zoneField": "codice_zona",
+        "nameField": "nome_zona",
+        "dateField": "data",
+        "valueField": "affluenza_media",
+        "shapeField": "shape_copertura"
+      },
+      {
+        "year": 2022,
+        "dataset": "bolognawifi-affluenza-storico-2022",
+        "zoneField": "codice_zona",
+        "nameField": "nome_zona",
+        "dateField": "data",
+        "valueField": "affluenza_media",
+        "shapeField": "shape_copertura"
+      },
+      {
+        "year": 2023,
+        "dataset": "bolognawifi-affluenza-storico-2023",
+        "zoneField": "codice_zona",
+        "nameField": "nome_zona",
+        "dateField": "data",
+        "valueField": "affluenza_media",
+        "shapeField": "shape_copertura"
+      },
+      {
+        "year": 2024,
+        "dataset": "bolognawifi-affluenza-storico-2024",
+        "zoneField": "id",
+        "nameField": "name",
+        "dateField": "data",
+        "valueField": "value",
+        "shapeField": "geo_shape"
+      },
+      {
+        "year": 2025,
+        "dataset": "bolognawifi-affluenza-storico-2025",
+        "zoneField": "id",
+        "nameField": "name",
+        "dateField": "date",
+        "valueField": "value",
+        "shapeField": "geo_shape"
+      }
+    ],
+    "movements": [
+      {
+        "years": "2021-2025",
+        "dataset": "bolognawifi-matrice-spostamenti-storico",
+        "dateField": "data",
+        "hourField": "ora",
+        "dayField": "giorno",
+        "percentileField": "percentile_50",
+        "totalField": "totale",
+        "fromField": "id_origine",
+        "toField": "id_destinazione"
+      }
+    ]
+  }
+}
