@@ -142,7 +142,7 @@ const onPointerUp = (e: PointerEvent) => {
       <span
         class="compass-n"
         :style="{
-          transform: `rotate(${(-props.bearing).toFixed(1)}deg) translateY(-21px) rotate(${props.bearing.toFixed(1)}deg)`,
+          transform: `rotate(${(-props.bearing).toFixed(1)}deg) translateY(-28px) rotate(${props.bearing.toFixed(1)}deg)`,
         }"
       >
         N
@@ -185,8 +185,8 @@ const onPointerUp = (e: PointerEvent) => {
 
 .compass-dial {
   position: relative;
-  width: 62px;
-  height: 62px;
+  width: 80px;
+  height: 80px;
   padding: 0;
   border-radius: 50%;
   border: 1px solid var(--md-outline-variant);
@@ -222,8 +222,8 @@ const onPointerUp = (e: PointerEvent) => {
 }
 
 .compass-rose {
-  width: 56px;
-  height: 56px;
+  width: 72px;
+  height: 72px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -240,15 +240,15 @@ const onPointerUp = (e: PointerEvent) => {
   position: absolute;
   left: 50%;
   top: 50%;
-  margin-left: -5px;
-  margin-top: -5px;
-  width: 10px;
-  height: 10px;
+  margin-left: -6px;
+  margin-top: -6px;
+  width: 12px;
+  height: 12px;
   display: flex;
   align-items: center;
   justify-content: center;
   font-family: var(--font-display);
-  font-size: 8px;
+  font-size: 9.5px;
   font-weight: 800;
   color: #e53935;
   pointer-events: none;

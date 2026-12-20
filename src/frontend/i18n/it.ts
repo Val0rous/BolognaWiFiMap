@@ -20,10 +20,12 @@ const it: MessageSchema = {
     bolognaDetail:
       "Ogni metrica su questa mappa proviene dai dataset del Wi-Fi pubblico del Comune di Bologna: rilevazioni orarie anonime e aggregate su affollamento, affluenza e flussi pedonali origine-destinazione in 81 aree cittadine, aggiornate ogni giorno dal 2021.",
     datasetsTitle: "Dataset che alimentano la mappa",
-    datasetCrowding: "Affollamento: presenza media simultanea per area",
-    datasetAttendance: "Affluenza: passaggi orari in ciascuna zona di copertura",
-    datasetMovements:
-      "Matrice Spostamenti: transiti orari e tempo mediano di percorrenza tra aree",
+    datasetCrowdingTitle: "Affollamento",
+    datasetCrowding: "Presenza media simultanea rilevata ogni ora all'interno di ciascuna area Wi-Fi.",
+    datasetAttendanceTitle: "Affluenza",
+    datasetAttendance: "Passaggi orari complessivi registrati in ogni zona di copertura pubblica.",
+    datasetMovementsTitle: "Matrice Spostamenti",
+    datasetMovements: "Transiti orari e tempi mediani di percorrenza registrati tra coppie di zone.",
     visitPortal: "Visita Open Data Bologna",
   },
   guide: {
@@ -34,22 +36,25 @@ const it: MessageSchema = {
     subtitle:
       "Esplora come le persone si radunano e si spostano tra le 81 aree del Wi-Fi pubblico di Bologna, ora per ora dal 2021 a oggi.",
     viewsTitle: "Viste della mappa",
-    areasDesc: "Tutte le 81 aree di copertura Wi-Fi. Tocca un poligono per vedere il profilo giornaliero.",
+    areasDesc: "Tutte le 81 aree di copertura Wi-Fi di Bologna. Tocca un poligono per aprire i profili giornalieri e annuali.",
     crowdingDesc:
-      "Densità simultanea per zona: arancione più intenso e bagliore caldo indicano i punti più affollati.",
+      "Densità simultanea per zona. Arancione più intenso e un bagliore caldo evidenziano i punti più affollati.",
     attendanceDesc:
-      "Passaggi orari in ogni area, evidenziati da anelli concentrici in espansione.",
+      "Passaggi orari in ogni area, accompagnati da anelli concentrici in espansione.",
     passengersDesc:
-      "Spostamenti orari tra aree. Le zone più scure si stanno riempiendo; quelle più chiare si stanno svuotando.",
+      "Spostamenti orari tra aree. Le zone più scure si stanno riempiendo, mentre quelle più chiare si stanno svuotando.",
     mediansDesc:
-      "Tempo mediano di spostamento tra zone. Tocca un arco per vedere distanza in linea d'aria e velocità stimata.",
+      "Tempo mediano di percorrenza tra zone. Tocca un percorso per vedere distanza su strada e velocità stimata.",
     controlsTitle: "Controlli e suggerimenti",
+    tipTimeMachineTitle: "TimeMachine e Timelapse",
     tipTimeMachine:
-      "Trascina la barra TimeMachine, tocca sinistra/destra per avanzare, cambia Giorno/Anno o premi Play per il timelapse.",
+      "Trascina la barra in basso, tocca sinistra o destra per avanzare, passa tra Giorno e Anno o premi Play.",
+    tipPacketsTitle: "Arterie stradali e flussi",
     tipPackets:
-      "Due archi curvi separano i sensi opposti (A → B e B → A); densità e ritmo dei pacchetti riflettono volume e velocità.",
+      "Scegli tra strade reali, modalità ibrida o archi curvi nelle Impostazioni. Densità e ritmo dei pacchetti riflettono volume e velocità.",
+    tipInteractTitle: "Skyline 3D e Grafici",
     tipInteract:
-      "Attiva 3D per lo skyline animato oppure tocca un'area o un arco per aprire i grafici interattivi delle 24 ore.",
+      "Attiva il 3D per lo skyline animato, ruota liberamente con due dita o la bussola e tocca un'area o un percorso per esplorare i grafici.",
     aboutTitle: "Info e Crediti",
     aboutStory:
       "Nato nel 2025 come mia tesi di laurea triennale in Informatica e Ingegneria del Software, poi modernizzato in un gemello digitale urbano a codice pubblico e self-hosted, pensato per permettere alle persone di conoscere meglio i ritmi, i flussi e la mobilità della propria città.",
@@ -219,7 +224,7 @@ const it: MessageSchema = {
       "© 2025–2026 Francesco Valentini. Tutti i diritti riservati. Il repository è visibile pubblicamente su GitHub (source-available) esclusivamente a scopo di consultazione, trasparenza e portfolio. Non è consentito copiare, ridistribuire, ospitare o creare opere derivate senza autorizzazione scritta.",
     termsDisclaimerTitle: "Scopo informativo ed esclusione di responsabilità",
     termsDisclaimerBody:
-      "Questo è un progetto civico ed educativo indipendente e non è affiliato né sponsorizzato dal Comune di Bologna. I dati sono forniti 'così come sono' secondo pubblicazione alla fonte (in genere con 2–4 giorni di ritardo) e possono contenere lacune o arrotondamenti; non vanno usati per scopi critici o commerciali.",
+      "Questo è un progetto civico ed educativo indipendente e non è affiliato né sponsorizzato dal Comune di Bologna. I dati sono forniti 'così come sono' secondo pubblicazione alla fonte (in genere con 2–4 giorni di ritardo) e possono contenere lacune o arrotondamenti. Non vanno usati per scopi critici o commerciali.",
     termsThirdPartyTitle: "Licenze di terze parti",
     termsThirdPartyBody:
       "I dataset pubblici (Open Data Comune di Bologna, AGEA Regione Emilia-Romagna) e le librerie open-source (MapLibre GL JS, Protomaps, OpenStreetMap, Mapterhorn, Vue, Hono) restano regolati dalle rispettive licenze aperte.",

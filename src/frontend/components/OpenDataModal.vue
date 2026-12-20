@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted } from "vue";
 import IconClose from "@/components/icons/IconClose.vue";
+import IconCrowding from "@/components/icons/IconCrowding.vue";
+import IconAttendance from "@/components/icons/IconAttendance.vue";
+import IconPassengers from "@/components/icons/IconPassengers.vue";
 import { isDark } from "@/utils/theme";
 import { t } from "@/i18n";
 
@@ -60,16 +63,31 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
               <span class="datasets-title">{{ t("openData.datasetsTitle") }}</span>
               <ul>
                 <li>
-                  <span class="dot crowding" />
-                  <span>{{ t("openData.datasetCrowding") }}</span>
+                  <span class="ds-icon crowding" aria-hidden="true">
+                    <IconCrowding />
+                  </span>
+                  <div>
+                    <strong>{{ t("openData.datasetCrowdingTitle") }}</strong>
+                    <span>{{ t("openData.datasetCrowding") }}</span>
+                  </div>
                 </li>
                 <li>
-                  <span class="dot attendance" />
-                  <span>{{ t("openData.datasetAttendance") }}</span>
+                  <span class="ds-icon attendance" aria-hidden="true">
+                    <IconAttendance />
+                  </span>
+                  <div>
+                    <strong>{{ t("openData.datasetAttendanceTitle") }}</strong>
+                    <span>{{ t("openData.datasetAttendance") }}</span>
+                  </div>
                 </li>
                 <li>
-                  <span class="dot movements" />
-                  <span>{{ t("openData.datasetMovements") }}</span>
+                  <span class="ds-icon movements" aria-hidden="true">
+                    <IconPassengers />
+                  </span>
+                  <div>
+                    <strong>{{ t("openData.datasetMovementsTitle") }}</strong>
+                    <span>{{ t("openData.datasetMovements") }}</span>
+                  </div>
                 </li>
               </ul>
             </div>
@@ -233,34 +251,61 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
     padding: 0;
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 11px;
   }
 
   li {
     display: flex;
     align-items: center;
-    gap: 9px;
-    font-size: 12.5px;
-    line-height: 1.4;
-    color: var(--md-on-surface-variant);
+    gap: 12px;
+
+    div {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+      font-size: 12.5px;
+      line-height: 1.4;
+    }
+
+    strong {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--md-on-surface);
+    }
+
+    span {
+      color: var(--md-on-surface-variant);
+    }
   }
 
-  .dot {
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
+  .ds-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    border-radius: 12px;
     flex-shrink: 0;
 
+    :deep(svg) {
+      width: 18px;
+      height: 18px;
+    }
+
     &.crowding {
-      background: var(--view-crowding);
+      background: var(--view-crowding-container);
+      color: var(--view-crowding-on-container);
     }
 
     &.attendance {
-      background: var(--view-attendance);
+      background: var(--view-attendance-container);
+      color: var(--view-attendance-on-container);
     }
 
     &.movements {
-      background: var(--view-movements);
+      background: var(--view-movements-container);
+      color: var(--view-movements-on-container);
     }
   }
 }

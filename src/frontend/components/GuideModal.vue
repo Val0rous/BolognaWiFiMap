@@ -164,13 +164,19 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
                   <span class="tip-icon" aria-hidden="true">
                     <IconTime />
                   </span>
-                  <span>{{ t("guide.tipTimeMachine") }}</span>
+                  <div>
+                    <strong>{{ t("guide.tipTimeMachineTitle") }}</strong>
+                    <span>{{ t("guide.tipTimeMachine") }}</span>
+                  </div>
                 </li>
                 <li>
                   <span class="tip-icon" aria-hidden="true">
                     <IconMovements />
                   </span>
-                  <span>{{ t("guide.tipPackets") }}</span>
+                  <div>
+                    <strong>{{ t("guide.tipPacketsTitle") }}</strong>
+                    <span>{{ t("guide.tipPackets") }}</span>
+                  </div>
                 </li>
                 <li>
                   <span class="tip-icon" aria-hidden="true">
@@ -180,7 +186,10 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
                       />
                     </svg>
                   </span>
-                  <span>{{ t("guide.tipInteract") }}</span>
+                  <div>
+                    <strong>{{ t("guide.tipInteractTitle") }}</strong>
+                    <span>{{ t("guide.tipInteract") }}</span>
+                  </div>
                 </li>
               </ul>
             </div>
@@ -497,23 +506,25 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 9px;
+  gap: 11px;
 
   li {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 12px;
 
     div {
       display: flex;
       flex-direction: column;
-      gap: 1px;
+      gap: 2px;
+      min-width: 0;
       font-size: 12.5px;
-      line-height: 1.38;
+      line-height: 1.4;
     }
 
     strong {
       color: var(--md-on-surface);
+      font-size: 13px;
       font-weight: 700;
     }
 
@@ -526,14 +537,14 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 28px;
-    height: 28px;
-    border-radius: 10px;
+    width: 34px;
+    height: 34px;
+    border-radius: 12px;
     flex-shrink: 0;
 
     :deep(svg) {
-      width: 16px;
-      height: 16px;
+      width: 18px;
+      height: 18px;
     }
 
     &.areas {
@@ -565,31 +576,47 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  font-size: 12.5px;
-  line-height: 1.44;
-  color: var(--md-on-surface-variant);
+  gap: 11px;
 
   li {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 12px;
+
+    div {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+      font-size: 12.5px;
+      line-height: 1.4;
+    }
+
+    strong {
+      color: var(--md-on-surface);
+      font-size: 13px;
+      font-weight: 700;
+    }
+
+    span {
+      color: var(--md-on-surface-variant);
+    }
   }
 
   .tip-icon {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 28px;
-    height: 28px;
-    border-radius: 10px;
+    width: 34px;
+    height: 34px;
+    border-radius: 12px;
     background: var(--md-primary-container);
     color: var(--md-on-primary-container);
     flex-shrink: 0;
 
     :deep(svg) {
-      width: 16px;
-      height: 16px;
+      width: 18px;
+      height: 18px;
     }
   }
 }
@@ -633,28 +660,28 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
   list-style: none;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 11px;
 
   li {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 12px;
   }
 
   .tip-icon {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 28px;
-    height: 28px;
-    border-radius: 10px;
+    width: 34px;
+    height: 34px;
+    border-radius: 12px;
     background: var(--md-primary-container);
     color: var(--md-on-primary-container);
     flex-shrink: 0;
 
     :deep(svg) {
-      width: 16px;
-      height: 16px;
+      width: 18px;
+      height: 18px;
     }
   }
 

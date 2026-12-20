@@ -850,13 +850,17 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
 .days-grid {
   display: grid;
   grid-template-columns: repeat(7, 1fr);
-  gap: 2px;
+  place-items: center;
+  row-gap: 4px;
+  column-gap: 2px;
 }
 
 .day-cell {
-  width: 100%;
+  width: 38px;
+  height: 38px;
+  max-width: 100%;
   aspect-ratio: 1;
-  max-height: 38px;
+  padding: 0;
   border-radius: 50%;
   border: 1.5px solid transparent;
   background: transparent;
@@ -868,7 +872,10 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  transition: background-color 130ms ease, transform 140ms var(--md-spring), color 130ms ease;
+  transition: background-color 130ms ease,
+    transform 140ms var(--md-spring),
+    color 130ms ease,
+    box-shadow 150ms ease;
 
   &.muted {
     color: var(--md-on-surface-variant);
@@ -887,9 +894,10 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
 
   &.selected {
     background: var(--picker-accent, var(--md-primary));
-    color: #ffffff;
+    color: var(--md-on-primary);
     font-weight: 700;
     opacity: 1;
+    box-shadow: 0 2px 8px color-mix(in srgb, var(--picker-accent, var(--md-primary)) 38%, transparent);
   }
 
   &:disabled {

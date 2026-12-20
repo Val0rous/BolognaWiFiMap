@@ -18,9 +18,12 @@ const en = {
     bolognaDetail:
       "Every metric on this map comes from Comune di Bologna's public Wi-Fi datasets: anonymous, aggregated hourly measurements of crowding, attendance, and origin-destination pedestrian flows across 81 city areas, updated daily since 2021.",
     datasetsTitle: "Datasets powering this map",
-    datasetCrowding: "Crowding (Affollamento): average simultaneous presence per zone",
-    datasetAttendance: "Attendance (Affluenza): hourly footfall across each coverage area",
-    datasetMovements: "Movements Matrix (Matrice Spostamenti): hourly transitions & median travel time between zones",
+    datasetCrowdingTitle: "Crowding (Affollamento)",
+    datasetCrowding: "Average simultaneous presence measured inside each Wi-Fi area every hour.",
+    datasetAttendanceTitle: "Attendance (Affluenza)",
+    datasetAttendance: "Total hourly footfall passing through each public coverage zone.",
+    datasetMovementsTitle: "Movements Matrix (Matrice Spostamenti)",
+    datasetMovements: "Hourly trips and median travel times recorded between pairs of zones.",
     visitPortal: "Visit Open Data Bologna",
   },
   guide: {
@@ -31,18 +34,21 @@ const en = {
     subtitle:
       "Explore how crowds gather and move across 81 Bologna public Wi-Fi zones, hour by hour from 2021 to today.",
     viewsTitle: "Map Views",
-    areasDesc: "All 81 Wi-Fi coverage zones. Tap any polygon to inspect its daily profile.",
-    crowdingDesc: "Simultaneous density per zone. Brighter orange and a warm glow mark the busiest spots.",
+    areasDesc: "All 81 Wi-Fi coverage zones across Bologna. Tap any polygon to inspect its daily and yearly activity.",
+    crowdingDesc: "Simultaneous density per zone. Brighter orange and a warm glow highlight the busiest spots.",
     attendanceDesc: "Hourly footfall passing through each zone, accented by expanding ripple rings.",
-    passengersDesc: "Hourly trips between zones. Darker zones are filling up; lighter zones are emptying out.",
-    mediansDesc: "Median travel time between zones. Tap an arc to see Haversine distance and estimated speed.",
+    passengersDesc: "Hourly trips between zones. Darker zones are filling up, while lighter zones are emptying out.",
+    mediansDesc: "Median travel time between zones. Tap a route to view street distance and estimated travel speed.",
     controlsTitle: "Controls & Tips",
+    tipTimeMachineTitle: "TimeMachine & Timelapse",
     tipTimeMachine:
-      "Drag or fling the TimeMachine bar, tap left/right to step, switch Day/Year, or hit Play for a timelapse.",
+      "Drag or fling the bottom bar, tap left or right to step, switch between Day and Year, or press Play.",
+    tipPacketsTitle: "Street Arteries & Flows",
     tipPackets:
-      "Twin curved arcs separate opposite directions (A → B vs B → A); packet density and pace reflect volume and speed.",
+      "Switch between real street arteries, hybrid routes, or curved arcs in Settings. Packet density and pace reflect volume and speed.",
+    tipInteractTitle: "3D Skyline & Charts",
     tipInteract:
-      "Tap 3D for the living skyline, or click any area/arc to open 24h charts you can scrub directly.",
+      "Tap 3D for the living skyline, rotate freely with two fingers or the compass, and tap any area or route to scrub interactive charts.",
     aboutTitle: "About & Credits",
     aboutStory:
       "Originally created in 2025 as my BSc thesis in Computer Science & Software Engineering, and modernized into a source-available, self-hosted urban digital twin to help people better understand the pulse, rhythms, and mobility of their own city.",
@@ -212,7 +218,7 @@ const en = {
       "© 2025–2026 Francesco Valentini. All Rights Reserved. The repository is publicly visible on GitHub as source-available code for inspection, transparency, and portfolio review only. Copying, redistributing, hosting, or creating derivative works without prior written permission is not permitted.",
     termsDisclaimerTitle: "Informational use & disclaimer",
     termsDisclaimerBody:
-      "This is an independent civic and educational project and is not affiliated with or endorsed by Comune di Bologna. Data is provided 'as is' as published upstream (typically with a 2–4 day delay) and may include sensor gaps or rounding; do not rely on it for safety-critical or commercial decisions.",
+      "This is an independent civic and educational project and is not affiliated with or endorsed by Comune di Bologna. Data is provided 'as is' as published upstream (typically with a 2–4 day delay) and may include sensor gaps or rounding. Do not rely on it for safety-critical or commercial decisions.",
     termsThirdPartyTitle: "Third-party licenses",
     termsThirdPartyBody:
       "Public datasets (Comune di Bologna Open Data, AGEA Regione Emilia-Romagna) and open-source libraries (MapLibre GL JS, Protomaps, OpenStreetMap, Mapterhorn, Vue, Hono) remain governed by their respective open licenses.",

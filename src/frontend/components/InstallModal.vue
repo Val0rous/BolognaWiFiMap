@@ -309,23 +309,25 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 11px;
 
   li {
     display: flex;
-    align-items: flex-start;
-    gap: 10px;
+    align-items: center;
+    gap: 12px;
 
     div {
       display: flex;
       flex-direction: column;
-      gap: 1px;
+      gap: 2px;
       font-size: 12.5px;
-      line-height: 1.38;
+      line-height: 1.4;
+      min-width: 0;
     }
 
     strong {
       color: var(--md-on-surface);
+      font-size: 13px;
       font-weight: 700;
     }
 
@@ -338,17 +340,16 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 28px;
-    height: 28px;
-    border-radius: 10px;
+    width: 34px;
+    height: 34px;
+    border-radius: 12px;
     background: var(--md-primary-container);
     color: var(--md-on-primary-container);
     flex-shrink: 0;
-    margin-top: 1px;
 
     svg {
-      width: 16px;
-      height: 16px;
+      width: 18px;
+      height: 18px;
     }
   }
 }
