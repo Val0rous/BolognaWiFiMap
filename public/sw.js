@@ -8,7 +8,7 @@
  * - Hashed Vite assets (`/assets/*`), app icons, fonts, and Protomaps glyphs/sprites: Cache-first / stale-while-revalidate
  */
 
-const SHELL_CACHE = "bwfm-shell-v2";
+const SHELL_CACHE = "bwfm-shell-v3";
 const PRECACHE_URLS = [
   "/",
   "/manifest.webmanifest",
@@ -54,12 +54,12 @@ self.addEventListener("fetch", (event) => {
   if (url.pathname.startsWith("/api/")) return;
   if (url.pathname.endsWith(".pmtiles")) return;
 
-  // Navigation requests (SPA shell): network-first, fallback to cached index
+  // Navigation requests (SPA shell & static legal pages): network-first, fallback to cached index
   if (request.mode === "navigate") {
     event.respondWith(
       fetch(request)
         .then((response) => {
-          if (response.ok) {
+          if (response.ok && url.pathname === "/") {
             const clone = response.clone();
             caches.open(SHELL_CACHE).then((c) => c.put("/", clone));
           }

@@ -45,7 +45,7 @@ const en = {
       "Tap 3D for the living skyline, or click any area/arc to open 24h charts you can scrub directly.",
     aboutTitle: "About & Credits",
     aboutStory:
-      "Originally created in 2025 as my BSc thesis in Computer Science & Software Engineering, and modernized into an open-source, self-hosted urban digital twin — built to help people better understand the pulse, rhythms, and mobility of their own city.",
+      "Originally created in 2025 as my BSc thesis in Computer Science & Software Engineering, and modernized into a source-available, self-hosted urban digital twin — built to help people better understand the pulse, rhythms, and mobility of their own city.",
     statZonesValue: "81",
     statZonesLabel: "Wi-Fi zones",
     statArchiveValue: "2021+",
@@ -56,7 +56,7 @@ const en = {
     archMapsTitle: "Interactive 3D Maps",
     archMapsDesc:
       "MapLibre GL JS powered by self-hosted PMTiles vectors, 3D terrain relief, and 20 cm/px Emilia-Romagna aerial imagery.",
-    archStackTitle: "Edge & Open-Source Stack",
+    archStackTitle: "Modern Edge Stack",
     archStackDesc:
       "Built with Vue 3, TypeScript, Hono on Cloudflare Workers, D1 SQLite, and R2 storage with daily automated sync.",
     archPrivacyTitle: "Privacy-first",
@@ -65,6 +65,7 @@ const en = {
     sourceCode: "Source code",
     followGithub: "Follow me on GitHub",
     attributionsLabel: "Map & Data Attributions",
+    copyrightLine: "© 2025–2026 Francesco Valentini · All Rights Reserved",
     gotIt: "Got it",
   },
   views: {
@@ -169,6 +170,59 @@ const en = {
     noData: "No {metric} data recorded for {date}",
     notPublishedYet: "{metric} data for {date} hasn't been published yet",
     jumpToLatest: "Jump to latest",
+    fetchError: "Couldn't load data for {date} — check your connection",
+    retry: "Retry",
+  },
+  loading: {
+    fetchingData: "Loading map data…",
+    chartLoading: "Loading yearly chart…",
+  },
+  legal: {
+    title: "Legal & Credits",
+    privacyTab: "Privacy",
+    termsTab: "Terms & License",
+    thanksTab: "Thank You",
+    privacyTitle: "Privacy Policy",
+    privacyUpdated: "Last updated: December 2026",
+    privacyZeroTitle: "Zero tracking, zero cookies",
+    privacyZeroBody:
+      "Bologna WiFi Map does not use cookies, user accounts, advertising SDKs, or third-party analytics. No personal profile or browsing history is ever collected or sold.",
+    privacyLocalTitle: "On-device storage only",
+    privacyLocalBody:
+      "Your preferences (theme, language, animation settings) are saved in browser localStorage, and previously visited dates and charts are cached in browser Cache Storage purely for faster loads. This data never leaves your device.",
+    privacyEdgeTitle: "Network & hosting infrastructure",
+    privacyEdgeBody:
+      "The web app, API, and self-hosted map tiles are delivered through Cloudflare. Standard HTTP request metadata (such as IP address and request headers) is transiently processed by Cloudflare solely for content routing, DDoS mitigation, and security.",
+    privacyDataTitle: "Public Wi-Fi data anonymity",
+    privacyDataBody:
+      "All crowding, attendance, and movement figures are sourced directly from Comune di Bologna's public Open Data portal and are already anonymized and aggregated at zone level prior to publication.",
+    termsTitle: "Terms & Copyright License",
+    termsLicenseTitle: "Copyright & Source-Available License",
+    termsLicenseBody:
+      "© 2025–2026 Francesco Valentini. All Rights Reserved. The repository is publicly visible on GitHub as source-available code for inspection, transparency, and portfolio review only. Copying, redistributing, hosting, or creating derivative works without prior written permission is not permitted.",
+    termsDisclaimerTitle: "Informational use & disclaimer",
+    termsDisclaimerBody:
+      "This is an independent civic and educational project and is not affiliated with or endorsed by Comune di Bologna. Data is provided 'as is' as published upstream (typically with a 2–4 day delay) and may include sensor gaps or rounding; do not rely on it for safety-critical or commercial decisions.",
+    termsThirdPartyTitle: "Third-party licenses",
+    termsThirdPartyBody:
+      "Public datasets (Comune di Bologna Open Data, AGEA Regione Emilia-Romagna) and open-source libraries (MapLibre GL JS, Protomaps, OpenStreetMap, Mapterhorn, Vue, Hono) remain governed by their respective open licenses.",
+    termsContactTitle: "Contact & Bug Reports",
+    termsContactBody:
+      "Have feedback, noticed a bug, or want to get in touch regarding licensing? Open an issue directly on GitHub.",
+    openGithubIssues: "Open GitHub Issues",
+    thanksTitle: "Thank You & Acknowledgements",
+    thanksIntro:
+      "Bologna WiFi Map wouldn't exist without open public data and the extraordinary open-source mapping and web communities.",
+    thanksOpenDataTitle: "Public Open Data",
+    thanksOpenDataBody:
+      "Thank you to Comune di Bologna's Open Data team for maintaining public, machine-readable urban Wi-Fi datasets since 2021, and to Regione Emilia-Romagna Geoportale & AGEA for high-resolution 20 cm/px aerial orthophotos.",
+    thanksMapsTitle: "Open Mapping Community",
+    thanksMapsBody:
+      "Deep gratitude to OpenStreetMap contributors around the world, Protomaps for the PMTiles specification and vector basemaps, Mapterhorn for open terrain elevation tiles, and MapLibre GL JS for GPU-accelerated open cartography.",
+    thanksEcosystemTitle: "Open-Source Tools",
+    thanksEcosystemBody:
+      "Built on the shoulders of Vue.js, TypeScript, Vite, Hono, and the broader open-source ecosystem that makes fast, accessible web apps possible.",
+    thanksClose: "Close",
   },
   pwa: {
     installTitle: "Install Bologna WiFi Map",

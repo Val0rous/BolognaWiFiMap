@@ -50,28 +50,30 @@ export async function fetchMetadata(): Promise<DateRangeMetadata | null> {
 /**
  * Fetch all 81 areas & polygon coordinates (24-hour persistent Cache Storage).
  */
-export async function fetchAreas(areas: Ref<Area[]>): Promise<void> {
+export async function fetchAreas(areas: Ref<Area[]>): Promise<boolean> {
   const url = "/api/areas";
   const cached = await readCachedJson<Area[]>(url);
   if (cached && cached.length > 0) {
     areas.value = cached;
-    return;
+    return true;
   }
 
   try {
     const response = await fetch(url, { headers: API_HEADERS });
+    if (!response.ok) return false;
     const data = (await response.json()) as ApiResponse<Area[]>;
     if (data.success) {
       areas.value = data.results;
       if (data.results.length > 0) {
         void writeCachedJson(url, data.results, CACHE_TTL.AREAS);
       }
-    } else {
-      console.error("Failed to fetch areas:", data.message);
+      return true;
     }
+    console.error("Failed to fetch areas:", data.message);
   } catch (error) {
     console.error("Failed to fetch areas: an error occurred.", error);
   }
+  return false;
 }
 
 /**
@@ -84,9 +86,9 @@ export async function fetchCrowdingAttendance(
   date: string,
   crowding: Ref<CrowdingByDate>,
   attendance: Ref<AttendanceByDate>
-): Promise<void> {
+): Promise<boolean> {
   if (crowding.value[date] && attendance.value[date]) {
-    return;
+    return true;
   }
 
   const url = `/api/crowding_attendance?date=${encodeURIComponent(date)}`;
@@ -94,11 +96,12 @@ export async function fetchCrowdingAttendance(
   if (cached) {
     addObjectToKey(crowding, date, cached.crowding);
     addObjectToKey(attendance, date, cached.attendance);
-    return;
+    return true;
   }
 
   try {
     const response = await fetch(url, { headers: API_HEADERS });
+    if (!response.ok) return false;
     const data = (await response.json()) as ApiResponse<CrowdingAttendance>;
     if (data.success) {
       addObjectToKey(crowding, date, data.results.crowding);
@@ -113,12 +116,13 @@ export async function fetchCrowdingAttendance(
         const ttl = historical ? CACHE_TTL.HISTORICAL_DAY : CACHE_TTL.RECENT_DAY;
         void writeCachedJson(url, data.results, ttl);
       }
-    } else {
-      console.error("Failed to fetch crowding and attendance:", data.message);
+      return true;
     }
+    console.error("Failed to fetch crowding and attendance:", data.message);
   } catch (error) {
     console.error("Failed to fetch crowding and attendance: an error occurred.", error);
   }
+  return false;
 }
 
 /**
@@ -128,9 +132,9 @@ export async function fetchMovements(
   date: string,
   movements: Ref<MovementsByDate>,
   medians: Ref<MediansByDate>
-): Promise<void> {
+): Promise<boolean> {
   if (movements.value[date] && medians.value[date]) {
-    return;
+    return true;
   }
 
   const url = `/api/movements?date=${encodeURIComponent(date)}`;
@@ -138,11 +142,12 @@ export async function fetchMovements(
   if (cached) {
     addObjectToKey(movements, date, cached.tot_pass);
     addObjectToKey(medians, date, cached.percentile_50);
-    return;
+    return true;
   }
 
   try {
     const response = await fetch(url, { headers: API_HEADERS });
+    if (!response.ok) return false;
     const data = (await response.json()) as ApiResponse<MovementsMedians>;
     if (data.success) {
       addObjectToKey(movements, date, data.results.tot_pass);
@@ -156,12 +161,13 @@ export async function fetchMovements(
         const ttl = historical ? CACHE_TTL.HISTORICAL_DAY : CACHE_TTL.RECENT_DAY;
         void writeCachedJson(url, data.results, ttl);
       }
-    } else {
-      console.error("Failed to fetch movements:", data.message);
+      return true;
     }
+    console.error("Failed to fetch movements:", data.message);
   } catch (error) {
     console.error("Failed to fetch movements: an error occurred.", error);
   }
+  return false;
 }
 
 /**

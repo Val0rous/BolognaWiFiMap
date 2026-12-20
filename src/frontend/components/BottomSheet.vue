@@ -24,21 +24,25 @@ import {
 } from "@/utils/utils";
 import { t } from "@/i18n";
 
-const props = defineProps<{
-  view: ViewType;
-  areas: Area[];
-  date: string;
-  hour: number;
-  minute: number;
-  crowding: CrowdingByDate;
-  attendance: AttendanceByDate;
-  movements: MovementsByDate;
-  medians: MediansByDate;
-  selectedAreaId: string | null;
-  selectedMovement: SelectedMovement | null;
-  yearlyStats: YearlyStatsPayload | null;
-  yearlySlotMode: "max" | "hour";
-}>();
+const props = withDefaults(
+  defineProps<{
+    view: ViewType;
+    areas: Area[];
+    date: string;
+    hour: number;
+    minute: number;
+    crowding: CrowdingByDate;
+    attendance: AttendanceByDate;
+    movements: MovementsByDate;
+    medians: MediansByDate;
+    selectedAreaId: string | null;
+    selectedMovement: SelectedMovement | null;
+    yearlyStats: YearlyStatsPayload | null;
+    yearlySlotMode: "max" | "hour";
+    loadingYearly?: boolean;
+  }>(),
+  { loadingYearly: false }
+);
 
 const emit = defineEmits<{
   close: [];
@@ -459,7 +463,7 @@ const hourLabel = computed(
                     {{ chartScope === "year" ? t("sheet.tapDateHint") : t("sheet.tapHourHint") }}
                   </span>
                 </div>
-                <div v-if="hasYearlyData" class="scope-toggle" role="tablist">
+                <div v-if="hasYearlyData || loadingYearly" class="scope-toggle" role="tablist">
                   <button
                     role="tab"
                     :aria-selected="chartScope === 'day'"
@@ -502,8 +506,16 @@ const hourLabel = computed(
                   </button>
                 </div>
               </div>
+              <div
+                v-if="chartScope === 'year' && loadingYearly && !yearlyStats"
+                class="chart-skeleton"
+                role="status"
+                aria-live="polite"
+              >
+                <span>{{ t("loading.chartLoading") }}</span>
+              </div>
               <YearlyChart
-                v-if="chartScope === 'year' && hasYearlyData && yearlyStats"
+                v-else-if="chartScope === 'year' && hasYearlyData && yearlyStats"
                 :year="yearlyStats.year"
                 :dates="yearlyStats.dates"
                 :series="areaYearlyPresenceSeries"
@@ -612,7 +624,7 @@ const hourLabel = computed(
                     {{ chartScope === "year" ? t("sheet.tapDateHint") : t("sheet.tapHourHint") }}
                   </span>
                 </div>
-                <div v-if="hasYearlyData" class="scope-toggle" role="tablist">
+                <div v-if="hasYearlyData || loadingYearly" class="scope-toggle" role="tablist">
                   <button
                     role="tab"
                     :aria-selected="chartScope === 'day'"
@@ -655,8 +667,16 @@ const hourLabel = computed(
                   </button>
                 </div>
               </div>
+              <div
+                v-if="chartScope === 'year' && loadingYearly && !yearlyStats"
+                class="chart-skeleton"
+                role="status"
+                aria-live="polite"
+              >
+                <span>{{ t("loading.chartLoading") }}</span>
+              </div>
               <YearlyChart
-                v-if="chartScope === 'year' && hasYearlyData && yearlyStats"
+                v-else-if="chartScope === 'year' && hasYearlyData && yearlyStats"
                 :year="yearlyStats.year"
                 :dates="yearlyStats.dates"
                 :series="areaYearlyFlowSeries"
@@ -1327,6 +1347,34 @@ const hourLabel = computed(
       background: var(--view-medians-container);
       color: var(--view-medians-on-container);
     }
+  }
+}
+
+.chart-skeleton {
+  height: 136px;
+  border-radius: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--md-on-surface-variant);
+  background: linear-gradient(
+    110deg,
+    var(--md-surface-container-high) 25%,
+    var(--md-surface-container-highest) 50%,
+    var(--md-surface-container-high) 75%
+  );
+  background-size: 220% 100%;
+  animation: chart-shimmer 1.35s ease-in-out infinite;
+}
+
+@keyframes chart-shimmer {
+  0% {
+    background-position: 100% 0;
+  }
+  100% {
+    background-position: -100% 0;
   }
 }
 

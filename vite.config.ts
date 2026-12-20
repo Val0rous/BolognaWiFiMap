@@ -4,6 +4,7 @@ import { fileURLToPath, URL } from "node:url";
 import { defineConfig, type Plugin } from "vite";
 import vue from "@vitejs/plugin-vue";
 import { cloudflare } from "@cloudflare/vite-plugin";
+import { renderStaticLegalPage, type StaticLegalPage } from "./src/frontend/i18n/legalPages";
 
 /**
  * Dev-only Vite middleware that serves local `data/tiles/*.pmtiles` at
@@ -79,12 +80,37 @@ function localPmtilesDevPlugin(): Plugin {
   };
 }
 
+/**
+ * Emits standalone, crawler-friendly static HTML pages (`/privacy`, `/terms`, `/thanks`)
+ * directly from `src/frontend/i18n/{en,it}.ts` at build time so copy stays 100% DRY
+ * and Play Store / App Store bots can read them without executing JavaScript.
+ */
+function staticLegalPagesPlugin(): Plugin {
+  const pages: StaticLegalPage[] = ["privacy", "terms", "thanks"];
+
+  return {
+    name: "static-legal-pages",
+    apply: "build",
+    generateBundle() {
+      // Emit only into the client static assets bundle (not the SSR Worker bundle)
+      if (this.environment && this.environment.name !== "client") return;
+      for (const page of pages) {
+        this.emitFile({
+          type: "asset",
+          fileName: `${page}.html`,
+          source: renderStaticLegalPage(page),
+        });
+      }
+    },
+  };
+}
+
 export default defineConfig({
   server: {
     host: "0.0.0.0",
     port: 5173,
   },
-  plugins: [localPmtilesDevPlugin(), vue(), cloudflare()],
+  plugins: [localPmtilesDevPlugin(), staticLegalPagesPlugin(), vue(), cloudflare()],
   resolve: {
     alias: {
       "@": fileURLToPath(new URL("./src/frontend", import.meta.url)),

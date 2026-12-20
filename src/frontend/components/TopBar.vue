@@ -6,9 +6,14 @@ import { isDark } from "@/utils/theme";
 import { canShowInstallButton, triggerInstallAction } from "@/utils/pwa";
 import { t } from "@/i18n";
 
-const props = defineProps<{
-  view: ViewType;
-}>();
+const props = withDefaults(
+  defineProps<{
+    view: ViewType;
+    loading?: boolean;
+    collapsed?: boolean;
+  }>(),
+  { loading: false, collapsed: false }
+);
 
 const emit = defineEmits<{
   "open-guide": [];
@@ -37,7 +42,7 @@ const headerTitle = computed(() => {
 </script>
 
 <template>
-  <header class="m3e-topbar">
+  <header class="m3e-topbar" :class="{ collapsed: props.collapsed }">
     <button
       class="topbar-brand"
       :title="t('guide.openBtn')"
@@ -89,5 +94,17 @@ const headerTitle = computed(() => {
         <img :src="currentLogo" :alt="t('app.openDataAlt')" />
       </button>
     </div>
+
+    <!-- Subtle indeterminate M3E loading bar clipped to the bottom edge -->
+    <Transition name="topbar-progress-fade">
+      <div
+        v-if="props.loading"
+        class="topbar-progress"
+        role="progressbar"
+        :aria-label="t('loading.fetchingData')"
+      >
+        <span class="topbar-progress-bar" />
+      </div>
+    </Transition>
   </header>
 </template>

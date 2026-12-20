@@ -321,7 +321,23 @@ To upload remaining historical days (2021–2025) automatically at `01:15 UTC` e
 | `/api/yearly` | `GET ?year=&slot=` | Precompiled yearly daily-max (`max`) or discrete hourly (`00`..`23`) rollups from private R2 `bologna-stats` | 1h / 7d edge for past years; 30m / 12h current year |
 | `/api/sync` | `POST` | Manual incremental sync (requires `Authorization: Bearer <SYNC_API_TOKEN>`) | No cache |
 
-Frontend data is cached both in-memory per session **and** persistently across reloads in the browser's **Cache Storage API (`window.caches`, zero cookies)** — historical dates (`>4d` old) and past yearly rollups (`2021–2025`) are cached permanently locally, while recent days (`30m`), areas (`24h`), and current-year rollups (`6h`) refresh automatically. The app is also an installable **PWA** (`public/manifest.webmanifest` + `public/sw.js`) with an M3E install banner for Android, Desktop, and iOS Safari.
+Frontend data is cached both in-memory per session **and** persistently across reloads in the browser's **Cache Storage API (`window.caches`, zero cookies)** — historical dates (`>4d` old) and past yearly rollups (`2021–2025`) are cached permanently locally, while recent days (`30m`), areas (`24h`), and current-year rollups (`6h`) refresh automatically. The app is also an installable **PWA** (`public/manifest.webmanifest` + `public/sw.js`) with an M3E install modal & delayed banner for Android, Desktop, and iOS Safari.
+
+---
+
+## Static Legal & Credits Pages (DRY, Store-Ready)
+
+Standalone static HTML pages are generated automatically during `npm run build` via `staticLegalPagesPlugin()` in `vite.config.ts` and `src/frontend/i18n/legalPages.ts`, reusing the exact same bilingual copy from `src/frontend/i18n/en.ts` and `src/frontend/i18n/it.ts`:
+
+| Live URL | Generated File | Purpose |
+| :--- | :--- | :--- |
+| `https://bolognawifimap.valorous.dev/privacy` | `dist/client/privacy.html` | GDPR-friendly Privacy Policy (required public URL for Google Play & App Store submissions) |
+| `https://bolognawifimap.valorous.dev/terms` | `dist/client/terms.html` | Terms of use, All Rights Reserved source-available copyright notice, and GitHub Issues contact |
+| `https://bolognawifimap.valorous.dev/thanks` | `dist/client/thanks.html` | Acknowledgements for Comune di Bologna Open Data, Regione Emilia-Romagna / AGEA, and open-source mapping tools |
+
+- **100% DRY:** Edit any legal string once in `src/frontend/i18n/en.ts` and `src/frontend/i18n/it.ts`, run `npm run deploy`, and both the in-app `LegalModal` and the static HTML pages stay in sync.
+- **Zero Worker cost & crawler-friendly:** Served directly from Cloudflare Static Assets (`HTTP 200 OK`) with both English and Italian embedded in raw HTML so JS-less store crawlers can read them directly, plus an M3E light/dark UI and EN/IT switcher for human visitors.
+- **License:** Copyright © 2025–2026 Francesco Valentini — All Rights Reserved (source-available). See [`LICENSE`](./LICENSE).
 
 ---
 

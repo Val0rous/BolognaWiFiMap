@@ -52,7 +52,7 @@ const it: MessageSchema = {
       "Attiva 3D per lo skyline animato oppure tocca un'area o un arco per aprire i grafici interattivi delle 24 ore.",
     aboutTitle: "Info e Crediti",
     aboutStory:
-      "Nato nel 2025 come mia tesi di laurea triennale in Informatica e Ingegneria del Software, poi modernizzato in un gemello digitale urbano open-source e self-hosted — pensato per permettere alle persone di conoscere meglio i ritmi, i flussi e la mobilità della propria città.",
+      "Nato nel 2025 come mia tesi di laurea triennale in Informatica e Ingegneria del Software, poi modernizzato in un gemello digitale urbano a codice pubblico e self-hosted — pensato per permettere alle persone di conoscere meglio i ritmi, i flussi e la mobilità della propria città.",
     statZonesValue: "81",
     statZonesLabel: "Aree Wi-Fi",
     statArchiveValue: "2021+",
@@ -63,7 +63,7 @@ const it: MessageSchema = {
     archMapsTitle: "Mappe 3D interattive",
     archMapsDesc:
       "MapLibre GL JS con tile vettoriali PMTiles self-hosted, rilievo 3D e ortofoto Emilia-Romagna a 20 cm/px.",
-    archStackTitle: "Architettura Edge & Open-Source",
+    archStackTitle: "Architettura Edge moderna",
     archStackDesc:
       "Sviluppato con Vue 3, TypeScript, Hono su Cloudflare Workers, D1 SQLite e R2 con sincronizzazione giornaliera automatica.",
     archPrivacyTitle: "Privacy al primo posto",
@@ -72,6 +72,7 @@ const it: MessageSchema = {
     sourceCode: "Codice sorgente",
     followGithub: "Seguimi su GitHub",
     attributionsLabel: "Attribuzioni Mappa e Dati",
+    copyrightLine: "© 2025–2026 Francesco Valentini · Tutti i diritti riservati",
     gotIt: "Capito",
   },
   views: {
@@ -176,6 +177,59 @@ const it: MessageSchema = {
     noData: "Nessun dato di {metric} registrato per il {date}",
     notPublishedYet: "I dati di {metric} per il {date} non sono ancora stati pubblicati",
     jumpToLatest: "Vai agli ultimi",
+    fetchError: "Impossibile caricare i dati del {date} — controlla la connessione",
+    retry: "Riprova",
+  },
+  loading: {
+    fetchingData: "Caricamento dati mappa…",
+    chartLoading: "Caricamento grafico annuale…",
+  },
+  legal: {
+    title: "Note legali e Crediti",
+    privacyTab: "Privacy",
+    termsTab: "Termini e Licenza",
+    thanksTab: "Ringraziamenti",
+    privacyTitle: "Informativa sulla Privacy",
+    privacyUpdated: "Ultimo aggiornamento: dicembre 2026",
+    privacyZeroTitle: "Zero tracciamento, zero cookie",
+    privacyZeroBody:
+      "Bologna WiFi Map non utilizza cookie, account utente, SDK pubblicitari né analytics di terze parti. Nessun profilo personale o cronologia di navigazione viene raccolto o venduto.",
+    privacyLocalTitle: "Solo memoria locale sul dispositivo",
+    privacyLocalBody:
+      "Le tue preferenze (tema, lingua, animazioni) sono salvate in localStorage, mentre i giorni visitati e i grafici restano in Cache Storage solo per velocizzare il caricamento. Questi dati non lasciano mai il tuo dispositivo.",
+    privacyEdgeTitle: "Rete e infrastruttura di hosting",
+    privacyEdgeBody:
+      "L'app web, le API e le tile della mappa self-hosted sono distribuite tramite Cloudflare. I normali metadati di rete HTTP (come indirizzo IP e header) sono elaborati temporaneamente da Cloudflare esclusivamente per instradamento, protezione DDoS e sicurezza.",
+    privacyDataTitle: "Anonimato dei dati Wi-Fi pubblici",
+    privacyDataBody:
+      "Tutti i valori di affollamento, affluenza e spostamenti provengono direttamente dal portale Open Data del Comune di Bologna e sono già anonimizzati e aggregati per zona prima della pubblicazione.",
+    termsTitle: "Termini e Licenza d'uso",
+    termsLicenseTitle: "Copyright e licenza Source-Available",
+    termsLicenseBody:
+      "© 2025–2026 Francesco Valentini. Tutti i diritti riservati. Il repository è visibile pubblicamente su GitHub (source-available) esclusivamente a scopo di consultazione, trasparenza e portfolio. Non è consentito copiare, ridistribuire, ospitare o creare opere derivate senza autorizzazione scritta.",
+    termsDisclaimerTitle: "Scopo informativo ed esclusione di responsabilità",
+    termsDisclaimerBody:
+      "Questo è un progetto civico ed educativo indipendente e non è affiliato né sponsorizzato dal Comune di Bologna. I dati sono forniti 'così come sono' secondo pubblicazione alla fonte (in genere con 2–4 giorni di ritardo) e possono contenere lacune o arrotondamenti; non vanno usati per scopi critici o commerciali.",
+    termsThirdPartyTitle: "Licenze di terze parti",
+    termsThirdPartyBody:
+      "I dataset pubblici (Open Data Comune di Bologna, AGEA Regione Emilia-Romagna) e le librerie open-source (MapLibre GL JS, Protomaps, OpenStreetMap, Mapterhorn, Vue, Hono) restano regolati dalle rispettive licenze aperte.",
+    termsContactTitle: "Contatti e segnalazioni",
+    termsContactBody:
+      "Hai suggerimenti, hai trovato un bug o vuoi richiedere informazioni sulla licenza? Apri una segnalazione direttamente su GitHub.",
+    openGithubIssues: "Apri GitHub Issues",
+    thanksTitle: "Ringraziamenti",
+    thanksIntro:
+      "Bologna WiFi Map non sarebbe stato possibile senza gli Open Data pubblici e le straordinarie community open-source della cartografia e del web.",
+    thanksOpenDataTitle: "Open Data pubblici",
+    thanksOpenDataBody:
+      "Grazie al team Open Data del Comune di Bologna per mantenere dal 2021 dataset pubblici e leggibili sul Wi-Fi cittadino, e al Geoportale della Regione Emilia-Romagna e AGEA per le ortofoto ad alta risoluzione a 20 cm/px.",
+    thanksMapsTitle: "Community della cartografia aperta",
+    thanksMapsBody:
+      "Un sentito grazie ai contributori di OpenStreetMap nel mondo, a Protomaps per lo standard PMTiles e le mappe vettoriali, a Mapterhorn per i dati altimetrici 3D e a MapLibre GL JS per il motore cartografico GPU aperto.",
+    thanksEcosystemTitle: "Strumenti Open-Source",
+    thanksEcosystemBody:
+      "Costruito sulle spalle di Vue.js, TypeScript, Vite, Hono e dell'intero ecosistema open-source che rende possibili web app veloci e accessibili.",
+    thanksClose: "Chiudi",
   },
   pwa: {
     installTitle: "Installa Bologna WiFi Map",

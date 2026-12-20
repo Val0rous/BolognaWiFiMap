@@ -10,6 +10,7 @@ import IconMedians from "@/components/icons/IconMedians.vue";
 import IconTime from "@/components/icons/IconTime.vue";
 import IconMovements from "@/components/icons/IconMovements.vue";
 import { t } from "@/i18n";
+import type { LegalTab } from "@/components/LegalModal.vue";
 
 const props = withDefaults(
   defineProps<{
@@ -21,6 +22,7 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   close: [];
+  "open-legal": [tab: LegalTab];
 }>();
 
 const activeTab = ref<"guide" | "about">(props.initialTab);
@@ -281,6 +283,21 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
                   <a href="https://geoportale.regione.emilia-romagna.it" target="_blank" rel="noopener noreferrer">AGEA 2023 &copy; Regione Emilia-Romagna</a>
                   <a href="https://opendata.comune.bologna.it" target="_blank" rel="noopener noreferrer">Open Data Bologna</a>
                 </div>
+              </div>
+
+              <div class="legal-footer-strip">
+                <div class="legal-links">
+                  <button type="button" class="legal-chip" @click="emit('open-legal', 'privacy')">
+                    {{ t("legal.privacyTab") }}
+                  </button>
+                  <button type="button" class="legal-chip" @click="emit('open-legal', 'terms')">
+                    {{ t("legal.termsTab") }}
+                  </button>
+                  <button type="button" class="legal-chip" @click="emit('open-legal', 'thanks')">
+                    {{ t("legal.thanksTab") }}
+                  </button>
+                </div>
+                <span class="copyright-text">{{ t("guide.copyrightLine") }}</span>
               </div>
             </template>
           </div>
@@ -739,6 +756,49 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
         text-decoration: underline;
       }
     }
+  }
+}
+
+.legal-footer-strip {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0 2px;
+
+  .legal-links {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px;
+  }
+
+  .legal-chip {
+    height: 28px;
+    padding: 0 11px;
+    border-radius: var(--md-shape-pill);
+    border: 1px solid var(--md-outline-variant);
+    background: var(--md-surface-container);
+    color: var(--md-on-surface-variant);
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color 140ms ease, color 140ms ease, transform 140ms var(--md-spring);
+
+    &:hover {
+      background: var(--md-surface-container-high);
+      color: var(--md-on-surface);
+    }
+
+    &:active {
+      transform: scale(0.95);
+    }
+  }
+
+  .copyright-text {
+    font-size: 11px;
+    color: var(--md-on-surface-variant);
+    text-align: center;
   }
 }
 

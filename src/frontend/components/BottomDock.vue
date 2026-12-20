@@ -9,6 +9,7 @@ export interface DockSnackbar {
   message: string;
   isPending: boolean;
   jumpDate: string | null;
+  isError?: boolean;
 }
 
 const props = defineProps<{
@@ -33,6 +34,7 @@ const emit = defineEmits<{
   "update:view": [newView: ViewType];
   reset: [];
   "jump-date": [targetDate: string];
+  retry: [];
 }>();
 
 const snackbarAccent = computed(() => {
@@ -61,10 +63,21 @@ const snackbarAccent = computed(() => {
           role="status"
           aria-live="polite"
         >
-          <span class="snackbar-dot" :style="{ backgroundColor: snackbarAccent }" />
+          <span
+            class="snackbar-dot"
+            :style="{ backgroundColor: snackbar.isError ? '#e53935' : snackbarAccent }"
+          />
           <span class="snackbar-text">{{ snackbar.message }}</span>
           <button
-            v-if="snackbar.jumpDate"
+            v-if="snackbar.isError"
+            class="snackbar-action"
+            :style="{ color: snackbarAccent }"
+            @click="emit('retry')"
+          >
+            {{ t("snackbar.retry") }}
+          </button>
+          <button
+            v-else-if="snackbar.jumpDate"
             class="snackbar-action"
             :style="{ color: snackbarAccent }"
             @click="emit('jump-date', snackbar.jumpDate)"

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 import maplibregl from "maplibre-gl";
 import type { Feature, FeatureCollection, Point } from "geojson";
 import type {
@@ -14,6 +14,7 @@ import View, { type ViewType } from "@/utils/views";
 import Maps, { type MapsType } from "@/utils/maps";
 import { isDark } from "@/utils/theme";
 import { settings } from "@/utils/settings";
+import { canShowInstallButton, triggerInstallAction } from "@/utils/pwa";
 import { getMapStyle } from "@/scripts/mapStyles";
 import {
   buildAreasGeoJson,
@@ -918,30 +919,42 @@ function mountDataLayers(m: maplibregl.Map) {
 function getFitPadding(kind: "area" | "movement"): maplibregl.PaddingOptions {
   const isDesktop = window.innerWidth >= 960;
   if (!isDesktop) {
-    // Mobile: bottom sheet rises from bottom: 0 up to ~55% height; center selection cleanly above it
-    const mobileBottom = Math.round(Math.min(window.innerHeight * 0.56, 430));
-    return kind === "movement"
-      ? { top: 88, right: 60, bottom: mobileBottom, left: 32 }
-      : { top: 84, right: 60, bottom: mobileBottom, left: 28 };
+    // Mobile: TopBar collapses to a top-right corner circle, so the usable vertical space
+    // spans from the very top of the page down to the top edge of the BottomSheet.
+    // Symmetric vertical margins center the selection at the exact midpoint of that space.
+    const sheetEl = document.querySelector<HTMLElement>(".m3e-sheet");
+    const sheetHeight =
+      sheetEl && sheetEl.offsetHeight > 0
+        ? sheetEl.offsetHeight
+        : Math.round(Math.min(window.innerHeight * 0.62, 520));
+    const vMargin = kind === "movement" ? 28 : 20;
+    const hMargin = Math.min(56, Math.max(24, Math.floor((window.innerWidth - 180) / 2)));
+    return {
+      top: vMargin,
+      right: hMargin,
+      bottom: sheetHeight + vMargin,
+      left: hMargin,
+    };
   }
 
-  // Desktop horizontal safe region:
-  //   Left side panel: left 16px + width 392px = 408px
-  //   Right vertical control stack (Layers / Zoom / 3D): right 12px + width 42px = 54px
-  // Adding the same inner breathing margin on both sides centers the selection
-  // at the exact midpoint of [408px, viewportWidth - 54px].
-  const leftPanelExtent = 408;
-  const rightControlsExtent = 54;
-  const availableWidth = Math.max(0, window.innerWidth - leftPanelExtent - rightControlsExtent);
-  const desiredMargin = kind === "movement" ? 48 : 28;
-  const sideMargin = Math.max(12, Math.min(desiredMargin, Math.floor((availableWidth - 120) / 2)));
+  // Desktop: center the selection horizontally in the total viewport width (equal left/right padding)
+  // while keeping vertical breathing room between TopBar and BottomDock.
+  const sideMargin = kind === "movement" ? 120 : 96;
 
   return {
     top: kind === "movement" ? 104 : 92,
-    right: rightControlsExtent + sideMargin,
+    right: sideMargin,
     bottom: kind === "movement" ? 200 : 184,
-    left: leftPanelExtent + sideMargin,
+    left: sideMargin,
   };
+}
+
+function scheduleFitArea(zoneId: string) {
+  void nextTick(() => fitAreaBounds(zoneId));
+}
+
+function scheduleFitMovement(fromId: string, toId: string) {
+  void nextTick(() => fitMovementBounds(fromId, toId));
 }
 
 function fitAreaBounds(zoneId: string) {
@@ -1157,7 +1170,7 @@ onMounted(() => {
         if (fromId && toId) {
           emit("select-area", null);
           emit("select-movement", { fromId, toId });
-          fitMovementBounds(fromId, toId);
+          scheduleFitMovement(fromId, toId);
           return;
         }
       }
@@ -1167,7 +1180,7 @@ onMounted(() => {
     if (zoneId) {
       emit("select-movement", null);
       emit("select-area", zoneId);
-      fitAreaBounds(zoneId);
+      scheduleFitArea(zoneId);
       return;
     }
 
@@ -1254,14 +1267,14 @@ watch(
 watch(
   () => props.selectedAreaId,
   (zoneId) => {
-    if (zoneId) fitAreaBounds(zoneId);
+    if (zoneId) scheduleFitArea(zoneId);
   }
 );
 
 watch(
   () => props.selectedMovement,
   (mov) => {
-    if (mov) fitMovementBounds(mov.fromId, mov.toId);
+    if (mov) scheduleFitMovement(mov.fromId, mov.toId);
   }
 );
 </script>
@@ -1300,6 +1313,19 @@ watch(
         @click="settings.skyline3d = !settings.skyline3d"
       >
         3D
+      </button>
+    </div>
+    <div v-if="canShowInstallButton" class="install-fab">
+      <button
+        :title="t('pwa.installTitle')"
+        :aria-label="t('pwa.installTitle')"
+        @click="triggerInstallAction"
+      >
+        <svg width="20" height="20" viewBox="0 -960 960 960" fill="currentColor" aria-hidden="true">
+          <path
+            d="M480-320 280-520l56-58 104 104v-326h80v326l104-104 56 58-200 200ZM240-160q-33 0-56.5-23.5T160-240v-120h80v120h480v-120h80v120q0 33-23.5 56.5T720-160H240Z"
+          />
+        </svg>
       </button>
     </div>
   </div>

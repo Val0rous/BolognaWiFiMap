@@ -40,16 +40,8 @@
 	],
 	"r2_buckets": [
 		{
-			"bucket_name": "bologna-tiles",
-			"binding": "bologna_tiles"
-		},
-		{
 			"bucket_name": "bologna-stats",
 			"binding": "STATS"
-		},
-		{
-			"bucket_name": "bologna-stats",
-			"binding": "bologna_stats"
 		}
 	]
 }

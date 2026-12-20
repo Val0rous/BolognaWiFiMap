@@ -1,0 +1,23 @@
+Copyright (c) 2025–2026 Francesco Valentini. All Rights Reserved.
+
+SOURCE-AVAILABLE LICENSE — ALL RIGHTS RESERVED
+
+This repository is made publicly visible ("source-available") for inspection,
+learning, transparency, and portfolio review only.
+
+Unless explicitly granted in writing by the copyright holder:
+- You MAY view, read, and audit the source code in this repository.
+- You MAY NOT copy, redistribute, sublicense, sell, publish, host, or create
+  derivative works from this source code or its original visual assets
+  (including custom icons and UI compositions), in whole or in part, for
+  personal, academic, or commercial purposes.
+
+THIRD-PARTY DATA & LIBRARIES
+
+Nothing in this license restricts rights granted under the respective open
+licenses of third-party software libraries or public datasets used by this
+project, including:
+- Comune di Bologna Open Data (CC BY 4.0 / IODL)
+- Regione Emilia-Romagna / AGEA Aerial Imagery
+- OpenStreetMap contributors (ODbL)
+- Protomaps, Mapterhorn, MapLibre GL JS, Vue.js, and Hono
