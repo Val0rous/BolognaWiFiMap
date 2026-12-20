@@ -13,7 +13,7 @@ import type {
 import { addObjectToKey } from "@/utils/utils";
 
 /**
- * Fetch available date ranges from the backend (used to initialize/clamp dates).
+ * Fetch available date ranges from the backend.
  */
 export async function fetchMetadata(): Promise<DateRangeMetadata | null> {
   try {
@@ -30,16 +30,11 @@ export async function fetchMetadata(): Promise<DateRangeMetadata | null> {
 }
 
 /**
- * Fetch all areas from server (translated from legacy/src/frontend/scripts/api.js).
+ * Fetch all areas from server (GET enables Cloudflare edge caching).
  */
 export async function fetchAreas(areas: Ref<Area[]>): Promise<void> {
   try {
-    const response = await fetch("/api/areas", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-    });
+    const response = await fetch("/api/areas");
     const data = (await response.json()) as ApiResponse<Area[]>;
     if (data.success) {
       areas.value = data.results;
@@ -52,7 +47,7 @@ export async function fetchAreas(areas: Ref<Area[]>): Promise<void> {
 }
 
 /**
- * Fetch all crowding and attendance from server for a specific day (with in-memory date cache).
+ * Fetch all crowding and attendance for a specific day (GET for edge cache + in-memory cache).
  */
 export async function fetchCrowdingAttendance(
   date: string,
@@ -64,13 +59,9 @@ export async function fetchCrowdingAttendance(
   }
 
   try {
-    const response = await fetch("/api/crowding_attendance", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ date }),
-    });
+    const response = await fetch(
+      `/api/crowding_attendance?date=${encodeURIComponent(date)}`
+    );
     const data = (await response.json()) as ApiResponse<CrowdingAttendance>;
     if (data.success) {
       addObjectToKey(crowding, date, data.results.crowding);
@@ -84,7 +75,7 @@ export async function fetchCrowdingAttendance(
 }
 
 /**
- * Fetch all movements from server for a specific day (with in-memory date cache).
+ * Fetch all movements for a specific day (GET for edge cache + in-memory cache).
  */
 export async function fetchMovements(
   date: string,
@@ -96,13 +87,7 @@ export async function fetchMovements(
   }
 
   try {
-    const response = await fetch("/api/movements", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ date }),
-    });
+    const response = await fetch(`/api/movements?date=${encodeURIComponent(date)}`);
     const data = (await response.json()) as ApiResponse<MovementsMedians>;
     if (data.success) {
       addObjectToKey(movements, date, data.results.tot_pass);

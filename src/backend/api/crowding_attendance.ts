@@ -1,6 +1,6 @@
 import { Hono, type Context } from "hono";
 import { DatabaseHelper } from "@backend/utils/DatabaseHelper";
-import { isValidIsoDate } from "@backend/utils/utils";
+import { addDays, isValidIsoDate, todayIsoDate } from "@backend/utils/utils";
 import type { WorkerEnv } from "@backend/index";
 import type { ApiResponse, CrowdingAttendance } from "@shared/types";
 
@@ -45,6 +45,14 @@ async function handleCrowdingAttendance(c: Context<{ Bindings: WorkerEnv }>) {
   try {
     const db = DatabaseHelper.fromD1(c.env.DB);
     const results = await db.getCrowdingAttendance(date);
+    // Historical dates older than 3 days are immutable — cache aggressively at the edge
+    const isHistorical = date < addDays(todayIsoDate(), -3);
+    c.header(
+      "Cache-Control",
+      isHistorical
+        ? "public, max-age=86400, s-maxage=604800"
+        : "public, max-age=300, s-maxage=1800"
+    );
     return c.json<ApiResponse<CrowdingAttendance>>({ success: true, results });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unknown error";

@@ -17,6 +17,7 @@ async function handleAreas(dbBinding: D1Database): Promise<ApiResponse<Area[]>> 
 
 areasRoute.get("/", async (c) => {
   try {
+    c.header("Cache-Control", "public, max-age=3600, s-maxage=86400");
     return c.json(await handleAreas(c.env.DB));
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unknown error";
@@ -26,6 +27,7 @@ areasRoute.get("/", async (c) => {
 
 areasRoute.post("/", async (c) => {
   try {
+    c.header("Cache-Control", "public, max-age=3600");
     return c.json(await handleAreas(c.env.DB));
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unknown error";

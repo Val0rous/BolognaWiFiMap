@@ -1,74 +1,229 @@
 <script setup lang="ts">
-import { onMounted, ref } from "vue";
-import Map from "@/components/Map.vue";
+import { computed, onMounted, ref, watch } from "vue";
+import type {
+  Area,
+  AttendanceByDate,
+  CrowdingByDate,
+  MediansByDate,
+  MovementsByDate,
+} from "@shared/types";
 import TopBar from "@/components/TopBar.vue";
+import MapView from "@/components/Map.vue";
+import BottomDock from "@/components/BottomDock.vue";
+import BottomSheet from "@/components/BottomSheet.vue";
+import SettingsModal from "@/components/SettingsModal.vue";
 import View, { type ViewType } from "@/utils/views";
 import Maps, { type MapsType } from "@/utils/maps";
-import { getInitialDate } from "@/utils/utils";
-import { fetchMetadata } from "@/scripts/api";
+import { settings } from "@/utils/settings";
+import { calculateDate, getLatestExpectedDate } from "@/utils/utils";
+import {
+  fetchAreas,
+  fetchCrowdingAttendance,
+  fetchMetadata,
+  fetchMovements,
+} from "@/scripts/api";
+import type { SelectedMovement } from "@/scripts/polygons";
+
+const DEFAULT_HOUR = 12;
 
 const view = ref<ViewType>(View.Areas);
 const maps = ref<MapsType>(Maps.Default);
-const date = ref<string>(getInitialDate());
-const hour = ref<number>(12);
-const minDate = ref<string | undefined>(undefined);
-const maxDate = ref<string | undefined>(undefined);
+const isSettingsOpen = ref(false);
 
-const updateView = (newView: ViewType) => {
-  view.value = newView;
+// Respect Bologna's daily publish schedule: 2 days ago, or 3 days ago between 00:00 and 06:00 Europe/Rome
+const expectedLatest = getLatestExpectedDate();
+const minDate = ref<string>("2021-01-01");
+const maxDate = ref<string>(expectedLatest);
+const latestDate = ref<string>(expectedLatest);
+const date = ref<string>(expectedLatest);
+const hour = ref<number>(DEFAULT_HOUR);
+const minute = ref<number>(0);
+
+// Shared reactive data caches (in-memory per session)
+const areas = ref<Area[]>([]);
+const crowding = ref<CrowdingByDate>({});
+const attendance = ref<AttendanceByDate>({});
+const movements = ref<MovementsByDate>({});
+const medians = ref<MediansByDate>({});
+
+// Selection state for M3E Bottom Sheet
+const selectedAreaId = ref<string | null>(null);
+const selectedMovement = ref<SelectedMovement | null>(null);
+
+const loadDateData = async (targetDate: string) => {
+  await Promise.all([
+    fetchCrowdingAttendance(targetDate, crowding, attendance),
+    fetchMovements(targetDate, movements, medians),
+  ]);
 };
 
-const updateMaps = (newMap: MapsType) => {
-  maps.value = newMap;
-};
+// Compute normalized 24-hour city-wide activity curve (0..1) for TimeMachine ribbon
+const hourlyActivity = computed<number[]>(() => {
+  const totals = new Array<number>(24).fill(0);
+  const d = date.value;
 
-const updateDate = (newDate: string) => {
-  date.value = newDate;
-};
-
-const updateHour = (newHour: number) => {
-  hour.value = newHour;
-};
-
-onMounted(async () => {
-  const metadata = await fetchMetadata();
-  if (!metadata) return;
-
-  const earliest = metadata.crowding_attendance.min_date ?? metadata.movements.min_date;
-  const latest = metadata.crowding_attendance.max_date ?? metadata.movements.max_date;
-
-  if (earliest) minDate.value = earliest;
-  if (latest) {
-    maxDate.value = latest;
-    if (date.value > latest) {
-      date.value = latest;
+  if (view.value === View.Crowding || view.value === View.Areas) {
+    const dayMap = crowding.value[d];
+    if (dayMap) {
+      for (const zoneId of Object.keys(dayMap)) {
+        const arr = dayMap[zoneId];
+        if (!arr) continue;
+        for (let h = 0; h < 24; h++) totals[h] = (totals[h] ?? 0) + (arr[h] ?? 0);
+      }
+    }
+  } else if (view.value === View.Attendance) {
+    const dayMap = attendance.value[d];
+    if (dayMap) {
+      for (const zoneId of Object.keys(dayMap)) {
+        const arr = dayMap[zoneId];
+        if (!arr) continue;
+        for (let h = 0; h < 24; h++) totals[h] = (totals[h] ?? 0) + (arr[h] ?? 0);
+      }
+    }
+  } else if (view.value === View.Movements || view.value === View.Medians) {
+    const dayMap = view.value === View.Movements ? movements.value[d] : medians.value[d];
+    if (dayMap) {
+      for (const fromId of Object.keys(dayMap)) {
+        const dests = dayMap[fromId];
+        if (!dests) continue;
+        for (const toId of Object.keys(dests)) {
+          const arr = dests[toId];
+          if (!arr) continue;
+          for (let h = 0; h < 24; h++) totals[h] = (totals[h] ?? 0) + (arr[h] ?? 0);
+        }
+      }
     }
   }
+
+  let peak = 0;
+  for (const v of totals) {
+    if (v > peak) peak = v;
+  }
+  if (peak <= 0) return totals;
+  return totals.map((v) => v / peak);
+});
+
+const handleResetToLatest = () => {
+  date.value = latestDate.value;
+  hour.value = DEFAULT_HOUR;
+  minute.value = 0;
+};
+
+const handleHourFromChart = (newHour: number) => {
+  hour.value = newHour;
+  minute.value = 0;
+};
+
+const handleSelectMovementFromSheet = (movement: SelectedMovement) => {
+  selectedAreaId.value = null;
+  selectedMovement.value = movement;
+  if (view.value !== View.Movements && view.value !== View.Medians) {
+    view.value = View.Movements;
+  }
+};
+
+const clearSelection = () => {
+  selectedAreaId.value = null;
+  selectedMovement.value = null;
+};
+
+// Fetch data automatically when user scrubs to a new date (debounced slightly for smooth fling)
+let dateFetchTimer: ReturnType<typeof setTimeout> | null = null;
+watch(date, (newDate) => {
+  if (dateFetchTimer) clearTimeout(dateFetchTimer);
+  if (crowding.value[newDate] && movements.value[newDate]) {
+    return;
+  }
+  dateFetchTimer = setTimeout(() => {
+    void loadDateData(newDate);
+  }, 120);
+});
+
+// Quietly prefetch next day when approaching 23:00 in Interpolated mode for seamless midnight blending
+watch([date, hour, () => settings.dataMode], ([d, h, dataMode]) => {
+  if (dataMode === "interpolated" && h >= 22 && d < maxDate.value) {
+    const next = calculateDate(d, 1);
+    if (!crowding.value[next]) {
+      void loadDateData(next);
+    }
+  }
+});
+
+onMounted(async () => {
+  const [metadata] = await Promise.all([fetchMetadata(), fetchAreas(areas)]);
+
+  if (metadata) {
+    const earliest = metadata.crowding_attendance.min_date ?? metadata.movements.min_date;
+    const dbLatest = metadata.crowding_attendance.max_date ?? metadata.movements.max_date;
+
+    if (earliest) minDate.value = earliest;
+    if (dbLatest) {
+      const clampedLatest = dbLatest < expectedLatest ? dbLatest : expectedLatest;
+      maxDate.value = clampedLatest;
+      latestDate.value = clampedLatest;
+      date.value = clampedLatest;
+    }
+  }
+
+  await loadDateData(date.value);
 });
 </script>
 
 <template>
-  <header>
-    <TopBar
+  <TopBar :view="view" @open-settings="isSettingsOpen = true" />
+
+  <main>
+    <MapView
+      :view="view"
+      :maps="maps"
       :date="date"
       :hour="hour"
+      :minute="minute"
+      :areas="areas"
+      :crowding="crowding"
+      :attendance="attendance"
+      :movements="movements"
+      :medians="medians"
+      :selected-area-id="selectedAreaId"
+      :selected-movement="selectedMovement"
+      @update:maps="maps = $event"
+      @select-area="selectedAreaId = $event"
+      @select-movement="selectedMovement = $event"
+    />
+
+    <BottomSheet
+      :areas="areas"
+      :date="date"
+      :hour="hour"
+      :minute="minute"
+      :crowding="crowding"
+      :attendance="attendance"
+      :movements="movements"
+      :medians="medians"
+      :selected-area-id="selectedAreaId"
+      :selected-movement="selectedMovement"
+      @close="clearSelection"
+      @update:hour="handleHourFromChart"
+      @select-movement="handleSelectMovementFromSheet"
+    />
+
+    <BottomDock
+      :date="date"
+      :hour="hour"
+      :minute="minute"
       :min-date="minDate"
       :max-date="maxDate"
-      @update:date="updateDate"
-      @update:hour="updateHour"
-    />
-  </header>
-  <main>
-    <Map
-      :date="date"
-      :hour="hour"
-      :maps="maps"
+      :latest-date="latestDate"
+      :latest-hour="DEFAULT_HOUR"
       :view="view"
-      @update:view="updateView"
-      @update:maps="updateMaps"
+      :hourly-activity="hourlyActivity"
+      @update:date="date = $event"
+      @update:hour="hour = $event"
+      @update:minute="minute = $event"
+      @update:view="view = $event"
+      @reset="handleResetToLatest"
     />
+
+    <SettingsModal :open="isSettingsOpen" @close="isSettingsOpen = false" />
   </main>
 </template>
-
-<style scoped>
-</style>

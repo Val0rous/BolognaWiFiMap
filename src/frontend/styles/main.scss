@@ -1,79 +1,107 @@
-//@use "base";
-@use "buttons";
+@use "m3e";
 @use "topbar";
-@use "colors";
 @use "pickers";
 
-#app {
-  /*max-width: 1280px;*/
-  /*margin: 0 auto;*/
-  font-weight: normal;
-  width: 100%;
-  height: 100%;
-  //min-height: 100%;
+*,
+*::before,
+*::after {
   box-sizing: border-box;
 }
 
-:root {
-  --header-height: 48px;
+html,
+body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  width: 100%;
+  overflow: hidden;
+  font-family: var(--font-sans);
+  background-color: var(--md-surface);
+  color: var(--md-on-surface);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+#app {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  height: 100dvh;
+  overflow: hidden;
 }
 
 main {
-  margin: 0;
+  position: relative;
   width: 100%;
-  height: calc(100% - 2 * var(--header-height));
-  box-sizing: border-box;
-  padding: 0;
-}
-
-a,
-.green {
-  text-decoration: none;
-  color: hsla(160, 100%, 37%, 1);
-  transition: 0.4s;
-  padding: 3px;
-}
-
-html, body {
-  margin: 0;
-  padding: 0;
   height: 100%;
-  width: 100%;
-  box-sizing: border-box;
 }
 
-//@media (prefers-color-scheme: dark) {
-//  //.header {
-//  //  background-color: #212121;
-//
-//  //.menu {
-//  //  color: var(--gray-50);
-//  //}
-//
-//  //.logo {
-//  // Make logo more visible in dark mode
-//  //  }
-//  //}
-//  .map {
-//    filter: invert(90%) hue-rotate(180deg) brightness(0.8); /* Adjust filter to mimic dark mode */
-//  }
-//}
+button {
+  font-family: inherit;
+  -webkit-tap-highlight-color: transparent;
+}
 
-@media (hover: hover) {
-  a:hover {
-    background-color: hsla(160, 100%, 37%, 0.2);
+// MapLibre GL custom M3E styling for navigation controls & attribution
+// Aligned on the exact same vertical axis (right: 12px, width: 42px) as .layers-fab
+.maplibregl-ctrl-top-right {
+  top: calc(var(--topbar-height) + 70px) !important;
+  right: 12px !important;
+
+  .maplibregl-ctrl {
+    margin: 0 !important;
   }
 }
 
-@media (min-width: 1024px) {
-  body {
-    //display: flex;
-    //place-items: center;
-  }
+.maplibregl-ctrl-group {
+  border-radius: 22px !important;
+  background: var(--md-surface-container-low) !important;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid var(--md-outline-variant) !important;
+  box-shadow: var(--md-shadow-fab) !important;
+  overflow: hidden;
 
-  #app {
-    //display: grid;
-    //grid-template-columns: 1fr 1fr;
-    /*padding: 0 2rem;*/
+  button {
+    width: 40px !important;
+    height: 40px !important;
+    background-color: transparent !important;
+
+    &:hover {
+      background-color: var(--md-surface-container-high) !important;
+    }
+
+    & + button {
+      border-top: 1px solid var(--md-outline-variant) !important;
+    }
+
+    .maplibregl-ctrl-icon {
+      filter: var(--maplibre-icon-filter, none);
+    }
+  }
+}
+
+:root[data-theme="dark"] .maplibregl-ctrl-group button .maplibregl-ctrl-icon {
+  filter: invert(0.92);
+}
+
+.maplibregl-ctrl-bottom-right,
+.maplibregl-ctrl-bottom-left {
+  display: none;
+}
+
+.maplibregl-ctrl-top-left {
+  top: calc(var(--topbar-height) + 12px) !important;
+  left: 12px !important;
+}
+
+.maplibregl-ctrl-attrib {
+  border-radius: 14px !important;
+  background: var(--md-surface-container-low) !important;
+  color: var(--md-on-surface-variant) !important;
+  backdrop-filter: blur(10px);
+  font-size: 11px !important;
+
+  a {
+    color: var(--md-primary) !important;
   }
 }

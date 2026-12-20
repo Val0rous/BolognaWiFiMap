@@ -1,6 +1,6 @@
 import { Hono, type Context } from "hono";
 import { DatabaseHelper } from "@backend/utils/DatabaseHelper";
-import { isValidIsoDate } from "@backend/utils/utils";
+import { addDays, isValidIsoDate, todayIsoDate } from "@backend/utils/utils";
 import type { WorkerEnv } from "@backend/index";
 import type { ApiResponse, MovementsMedians } from "@shared/types";
 
@@ -45,6 +45,13 @@ async function handleMovements(c: Context<{ Bindings: WorkerEnv }>) {
   try {
     const db = DatabaseHelper.fromD1(c.env.DB);
     const results = await db.getMovements(date);
+    const isHistorical = date < addDays(todayIsoDate(), -3);
+    c.header(
+      "Cache-Control",
+      isHistorical
+        ? "public, max-age=86400, s-maxage=604800"
+        : "public, max-age=300, s-maxage=1800"
+    );
     return c.json<ApiResponse<MovementsMedians>>({ success: true, results });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unknown error";
