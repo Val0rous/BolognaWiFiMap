@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted } from "vue";
 import IconClose from "@/components/icons/IconClose.vue";
+import IconTime from "@/components/icons/IconTime.vue";
+import IconMovements from "@/components/icons/IconMovements.vue";
+import IconAttendance from "@/components/icons/IconAttendance.vue";
 import { t } from "@/i18n";
 
 const props = defineProps<{
@@ -94,9 +97,24 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
             <div class="guide-card">
               <span class="card-heading">{{ t("guide.controlsTitle") }}</span>
               <ul class="tips-list">
-                <li>{{ t("guide.tipTimeMachine") }}</li>
-                <li>{{ t("guide.tipPackets") }}</li>
-                <li>{{ t("guide.tipInteract") }}</li>
+                <li>
+                  <span class="tip-icon" aria-hidden="true">
+                    <IconTime />
+                  </span>
+                  <span>{{ t("guide.tipTimeMachine") }}</span>
+                </li>
+                <li>
+                  <span class="tip-icon" aria-hidden="true">
+                    <IconMovements />
+                  </span>
+                  <span>{{ t("guide.tipPackets") }}</span>
+                </li>
+                <li>
+                  <span class="tip-icon" aria-hidden="true">
+                    <IconAttendance />
+                  </span>
+                  <span>{{ t("guide.tipInteract") }}</span>
+                </li>
               </ul>
             </div>
 
@@ -307,14 +325,39 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
 }
 
 .tips-list {
+  list-style: none;
   margin: 0;
-  padding-left: 16px;
+  padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 10px;
   font-size: 12.5px;
-  line-height: 1.42;
+  line-height: 1.44;
   color: var(--md-on-surface-variant);
+
+  li {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  .tip-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 10px;
+    background: var(--md-primary-container);
+    color: var(--md-on-primary-container);
+    flex-shrink: 0;
+    margin-top: 1px;
+
+    :deep(svg) {
+      width: 16px;
+      height: 16px;
+    }
+  }
 }
 
 .done-btn {

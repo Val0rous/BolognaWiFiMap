@@ -452,13 +452,21 @@ const hourLabel = computed(
   color: var(--md-on-surface);
   overflow: hidden;
 
-  // Desktop: sleek floating side panel clearing the centered dock & top bar
+  // Desktop: sleek floating side panel vertically centered on the left
   @media (min-width: 960px) {
     left: 16px;
     right: auto;
-    bottom: 16px;
+    top: calc(50% - 28px);
+    bottom: auto;
+    transform: translateY(-50%);
     width: 392px;
-    max-height: calc(100dvh - var(--topbar-height) - 42px);
+    max-height: min(640px, calc(100dvh - var(--topbar-height) - 208px));
+  }
+
+  // Wide desktop: left panel sits completely clear of the centered bottom dock
+  @media (min-width: 1480px) {
+    top: 50%;
+    max-height: min(680px, calc(100dvh - var(--topbar-height) - 112px));
   }
 }
 
@@ -786,5 +794,9 @@ const hourLabel = computed(
 .sheet-slide-leave-to {
   opacity: 0;
   transform: translateY(20px) scale(0.97);
+
+  @media (min-width: 960px) {
+    transform: translate(-18px, -50%) scale(0.98);
+  }
 }
 </style>

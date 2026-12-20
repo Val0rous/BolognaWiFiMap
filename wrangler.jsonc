@@ -37,5 +37,11 @@
 			"database_name": "bologna-wifi-map-db",
 			"database_id": "20384eb0-f03b-401a-8168-8654a93893c2"
 		}
+	],
+	"r2_buckets": [
+		{
+			"bucket_name": "bologna-tiles",
+			"binding": "bologna_tiles"
+		}
 	]
 }

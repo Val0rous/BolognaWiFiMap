@@ -224,6 +224,60 @@ To protect `/api/*` from bots and scrapers (mirroring Helios's WAF rule), add a 
 ```
 Also enable **Bot Fight Mode** (`Security → Bots`) and optionally add Cloudflare Free tier's 1 free **Rate Limiting Rule** on `/api/*` (e.g. max 60 requests / 10s per IP). `public/robots.txt` already blocks crawlers from `/api/`.
 
+### 6. Self-Hosted Bologna Map Tiles on Cloudflare R2 (`tiles.valorous.dev`)
+Vector streets + 3D buildings (`streets.pmtiles`, ~21 MB) and 3D terrain DEM (`terrain.pmtiles`, ~4.1 MB) are served from Cloudflare R2 at `https://tiles.valorous.dev/bologna/*` in production, and directly from local `data/tiles/` during `npm run dev` (offline, zero R2 reads).
+
+1. **Enable R2** in Cloudflare Dashboard → **R2 Object Storage** (Free tier: 10 GB storage, 10M reads/mo, 1M writes/mo, $0 egress).
+2. **Create bucket (Western Europe):**
+   ```bash
+   npx wrangler r2 bucket create bologna-tiles --location=weur
+   ```
+3. **Upload local PMTiles** (already extracted in `data/tiles/`):
+   ```bash
+   npm run tiles:upload
+   ```
+   To refresh/re-extract Bologna tiles anytime with `pmtiles` (`brew install pmtiles`):
+   ```bash
+   pmtiles extract https://build.protomaps.com/YYYYMMDD.pmtiles data/tiles/streets.pmtiles --bbox=11.12,44.36,11.58,44.64 --maxzoom=15
+   pmtiles extract https://download.mapterhorn.com/planet.pmtiles data/tiles/terrain.pmtiles --bbox=11.12,44.36,11.58,44.64
+   ```
+4. **Connect Custom Domain (`tiles.valorous.dev`):**
+   - Cloudflare Dashboard → **R2 → `bologna-tiles` → Settings → Custom Domains → Connect Domain** → enter `tiles.valorous.dev` (up to 100 custom domains per R2 bucket on Free tier).
+5. **Add CORS Policy** (**R2 → `bologna-tiles` → Settings → CORS Policy**):
+   ```json
+   [
+     {
+       "AllowedOrigins": [
+         "https://bolognawifimap.valorous.dev",
+         "http://localhost:5173",
+         "http://localhost:5174"
+       ],
+       "AllowedMethods": ["GET", "HEAD"],
+       "AllowedHeaders": ["Range", "If-None-Match", "If-Modified-Since"],
+       "ExposeHeaders": ["ETag", "Content-Length", "Content-Range", "Accept-Ranges"],
+       "MaxAgeSeconds": 86400
+     }
+   ]
+   ```
+6. **Optional Combined WAF Rule for API + `tiles.valorous.dev` (saves a Free-tier WAF rule slot — Action: Block):**
+   ```text
+   (
+     (http.host eq "bolognawifimap.valorous.dev" and starts_with(http.request.uri.path, "/api/")) and not (
+       (http.request.uri.path eq "/api/health" and http.request.method eq "GET") or
+       (http.request.uri.path eq "/api/sync" and http.request.method eq "POST") or
+       (http.request.uri.path in {"/api/areas" "/api/metadata" "/api/crowding_attendance" "/api/movements"} and http.request.method eq "GET" and any(http.request.headers["x-bologna-client"][*] eq "web"))
+     )
+   ) or (
+     (http.host eq "tiles.valorous.dev") and not (
+       http.request.method in {"GET" "HEAD" "OPTIONS"} and (
+         starts_with(http.referer, "https://bolognawifimap.valorous.dev/") or
+         starts_with(http.referer, "http://localhost:") or
+         any(http.request.headers["origin"][*] in {"https://bolognawifimap.valorous.dev" "http://localhost:5173" "http://localhost:5174"})
+       )
+     )
+   )
+   ```
+
 ---
 
 ## Backend API & Caching Reference
@@ -257,6 +311,7 @@ Frontend data is also cached in-memory per browser session keyed by date, so scr
 | `npm run deploy` | Yes (Code/Assets) | Build & deploy Worker + frontend (0 D1 writes) |
 | `npm run db:init:remote` | Yes (Remote D1) | Apply `schema.sql` to remote Cloudflare D1 |
 | `npm run d1:upload` | Yes (Remote D1) | Upload next daily batch (~84k D1 writes) to remote D1 |
+| `npm run tiles:upload` | Yes (Remote R2) | Upload local `data/tiles/*.pmtiles` to R2 (`bologna-tiles/bologna/`) |
 
 ---
 

@@ -11,7 +11,7 @@ import type {
 } from "@shared/types";
 import Layers from "@/components/Layers.vue";
 import View, { type ViewType } from "@/utils/views";
-import type { MapsType } from "@/utils/maps";
+import Maps, { type MapsType } from "@/utils/maps";
 import { isDark } from "@/utils/theme";
 import { settings } from "@/utils/settings";
 import { getMapStyle } from "@/scripts/mapStyles";
@@ -23,6 +23,11 @@ import {
   type ActiveZonePulse,
   type SelectedMovement,
 } from "@/scripts/polygons";
+import {
+  calculateDate,
+  formatDurationSeconds,
+  sampleHourlyValue,
+} from "@/utils/utils";
 import { t } from "@/i18n";
 
 const props = defineProps<{
@@ -66,6 +71,173 @@ const map = shallowRef<maplibregl.Map | null>(null);
 let hoveredAreaId: string | number | null = null;
 let hoveredArcKey: string | null = null;
 let layersReady = false;
+
+type HoverTarget =
+  | { kind: "area"; zoneId: string; x: number; y: number }
+  | { kind: "movement"; fromId: string; toId: string; x: number; y: number };
+
+const hoverTarget = ref<HoverTarget | null>(null);
+
+const areaById = computed(() => new Map(props.areas.map((a) => [a.zone_id, a])));
+
+const hoverTooltip = computed(() => {
+  const target = hoverTarget.value;
+  if (!target) return null;
+
+  const interpolated = settings.dataMode === "interpolated";
+  const nextDate =
+    props.hour === 23 && interpolated && props.minute > 0 ? calculateDate(props.date, 1) : null;
+
+  const containerW = mapContainer.value?.clientWidth ?? window.innerWidth;
+  const clampedX = Math.max(110, Math.min(containerW - 110, target.x));
+  const flipBelow = target.y < 120;
+  const clampedY = flipBelow ? target.y + 18 : target.y - 14;
+
+  if (target.kind === "movement") {
+    const fromName = areaById.value.get(target.fromId)?.zone_name ?? target.fromId;
+    const toName = areaById.value.get(target.toId)?.zone_name ?? target.toId;
+    const passVal = sampleHourlyValue(
+      props.movements[props.date]?.[target.fromId]?.[target.toId],
+      props.hour,
+      props.minute,
+      interpolated,
+      nextDate ? props.movements[nextDate]?.[target.fromId]?.[target.toId]?.[0] : undefined
+    );
+    const medVal = sampleHourlyValue(
+      props.medians[props.date]?.[target.fromId]?.[target.toId],
+      props.hour,
+      props.minute,
+      interpolated,
+      nextDate ? props.medians[nextDate]?.[target.fromId]?.[target.toId]?.[0] : undefined
+    );
+    const pass = Number.isFinite(passVal) && passVal > 0 ? Math.round(passVal) : 0;
+    const med = Number.isFinite(medVal) && medVal > 0 ? Math.round(medVal) : 0;
+
+    let badge = "";
+    let detail = "";
+    if (props.view === View.Medians) {
+      badge = med > 0 ? formatDurationSeconds(med) : t("sheet.noData");
+      detail = pass > 0 ? `${pass} ${t("sheet.passengers").toLowerCase()}` : "";
+    } else {
+      badge = pass > 0 ? `${pass}` : t("sheet.noData");
+      detail =
+        pass > 0
+          ? `${t("sheet.passengers").toLowerCase()}${med > 0 ? ` · ${formatDurationSeconds(med)}` : ""}`
+          : "";
+    }
+
+    return {
+      title: `${fromName} → ${toName}`,
+      badge,
+      detail,
+      accent: props.view === View.Medians ? "var(--view-medians)" : "var(--view-movements)",
+      x: clampedX,
+      y: clampedY,
+      flipBelow,
+    };
+  }
+
+  const area = areaById.value.get(target.zoneId);
+  if (!area) return null;
+
+  const crowdVal = sampleHourlyValue(
+    props.crowding[props.date]?.[area.zone_id],
+    props.hour,
+    props.minute,
+    interpolated,
+    nextDate ? props.crowding[nextDate]?.[area.zone_id]?.[0] : undefined
+  );
+  const attVal = sampleHourlyValue(
+    props.attendance[props.date]?.[area.zone_id],
+    props.hour,
+    props.minute,
+    interpolated,
+    nextDate ? props.attendance[nextDate]?.[area.zone_id]?.[0] : undefined
+  );
+  const crowd = Number.isFinite(crowdVal) && crowdVal > 0 ? Math.round(crowdVal) : 0;
+  const att = Number.isFinite(attVal) && attVal > 0 ? Math.round(attVal) : 0;
+
+  let badge = "";
+  let detail = "";
+  let accent = accentColorVar.value;
+
+  if (props.view === View.Crowding) {
+    badge = crowd > 0 ? `${crowd}` : t("sheet.noData");
+    detail = crowd > 0 ? t("sheet.crowding") : "";
+  } else if (props.view === View.Attendance) {
+    badge = att > 0 ? `${att}` : t("sheet.noData");
+    detail = att > 0 ? t("sheet.attendance") : "";
+  } else if (props.view === View.Movements || props.view === View.Medians) {
+    const daily = props.movements[props.date];
+    const nextDay = nextDate ? props.movements[nextDate] : undefined;
+    let inflow = 0;
+    let outflow = 0;
+    if (daily) {
+      for (const fromId of Object.keys(daily)) {
+        const dests = daily[fromId];
+        if (!dests) continue;
+        if (fromId === area.zone_id) {
+          for (const toId of Object.keys(dests)) {
+            if (toId === fromId) continue;
+            const v = sampleHourlyValue(
+              dests[toId],
+              props.hour,
+              props.minute,
+              interpolated,
+              nextDay?.[fromId]?.[toId]?.[0]
+            );
+            if (Number.isFinite(v) && v > 0) outflow += v;
+          }
+        } else if (dests[area.zone_id]) {
+          const v = sampleHourlyValue(
+            dests[area.zone_id],
+            props.hour,
+            props.minute,
+            interpolated,
+            nextDay?.[fromId]?.[area.zone_id]?.[0]
+          );
+          if (Number.isFinite(v) && v > 0) inflow += v;
+        }
+      }
+    }
+    const total = inflow + outflow;
+    if (total > 0) {
+      const net = Math.round(inflow - outflow);
+      badge = net > 0 ? `+${net}` : `${net}`;
+      detail =
+        net > 0
+          ? t("sheet.filling")
+          : net < 0
+            ? t("sheet.emptying")
+            : t("sheet.balanced");
+    } else {
+      badge = t("sheet.noData");
+      detail = t("sheet.netFlow");
+    }
+  } else {
+    accent = "var(--view-areas)";
+    if (crowd > 0 && att > 0) {
+      badge = `${crowd}`;
+      detail = `${t("sheet.crowding")} · ${att} ${t("sheet.attendance")}`;
+    } else if (crowd > 0) {
+      badge = `${crowd}`;
+      detail = t("sheet.crowding");
+    } else if (att > 0) {
+      badge = `${att}`;
+      detail = t("sheet.attendance");
+    }
+  }
+
+  return {
+    title: area.zone_name,
+    badge,
+    detail,
+    accent,
+    x: clampedX,
+    y: clampedY,
+    flipBelow,
+  };
+});
 let activeArcs: ActiveMovementArc[] = [];
 let activePulses: ActiveZonePulse[] = [];
 const arcPhases = new Map<string, number>();
@@ -743,6 +915,33 @@ function mountDataLayers(m: maplibregl.Map) {
   syncEndpointMarkers();
 }
 
+function getFitPadding(kind: "area" | "movement"): maplibregl.PaddingOptions {
+  const isDesktop = window.innerWidth >= 960;
+  if (!isDesktop) {
+    return kind === "movement"
+      ? { top: 110, right: 64, bottom: 290, left: 64 }
+      : { top: 96, right: 32, bottom: 260, left: 32 };
+  }
+
+  // Desktop horizontal safe region:
+  //   Left side panel: left 16px + width 392px = 408px
+  //   Right vertical control stack (Layers / Zoom / 3D): right 12px + width 42px = 54px
+  // Adding the same inner breathing margin on both sides centers the selection
+  // at the exact midpoint of [408px, viewportWidth - 54px].
+  const leftPanelExtent = 408;
+  const rightControlsExtent = 54;
+  const availableWidth = Math.max(0, window.innerWidth - leftPanelExtent - rightControlsExtent);
+  const desiredMargin = kind === "movement" ? 48 : 28;
+  const sideMargin = Math.max(12, Math.min(desiredMargin, Math.floor((availableWidth - 120) / 2)));
+
+  return {
+    top: kind === "movement" ? 104 : 92,
+    right: rightControlsExtent + sideMargin,
+    bottom: kind === "movement" ? 200 : 184,
+    left: leftPanelExtent + sideMargin,
+  };
+}
+
 function fitAreaBounds(zoneId: string) {
   const m = map.value;
   if (!m) return;
@@ -762,7 +961,7 @@ function fitAreaBounds(zoneId: string) {
   else if (approxArea < 0.00001) maxZoom = 16.5;
 
   m.fitBounds(bounds, {
-    padding: { top: 96, right: 32, bottom: 260, left: 32 },
+    padding: getFitPadding("area"),
     maxZoom,
     duration: 550,
   });
@@ -780,7 +979,7 @@ function fitMovementBounds(fromId: string, toId: string) {
     .extend([toArea.longitude, toArea.latitude]);
 
   m.fitBounds(bounds, {
-    padding: { top: 110, right: 64, bottom: 290, left: 64 },
+    padding: getFitPadding("movement"),
     maxZoom: 16,
     duration: 550,
   });
@@ -791,12 +990,16 @@ onMounted(() => {
 
   const m = new maplibregl.Map({
     container: mapContainer.value,
-    style: getMapStyle(props.maps, isDark.value),
+    style: getMapStyle(props.maps, isDark.value, settings.skyline3d),
     center: [11.3426, 44.4949],
     zoom: 12.6,
     pitch: settings.skyline3d ? 48 : 0,
-    minZoom: 10,
+    minZoom: 10.5,
     maxZoom: 19,
+    maxBounds: [
+      [11.13, 44.37],
+      [11.57, 44.63],
+    ],
     scrollZoom: true,
     doubleClickZoom: true,
     touchZoomRotate: true,
@@ -813,49 +1016,138 @@ onMounted(() => {
     mountDataLayers(m);
   });
 
-  const handleAreaHover = (e: maplibregl.MapLayerMouseEvent) => {
-    m.getCanvas().style.cursor = "pointer";
-    const feat = e.features?.[0];
-    if (!feat || feat.id === undefined) return;
-    if (hoveredAreaId !== null && hoveredAreaId !== feat.id) {
-      m.setFeatureState({ source: AREAS_SOURCE, id: hoveredAreaId }, { hover: false });
-    }
-    hoveredAreaId = feat.id;
-    m.setFeatureState({ source: AREAS_SOURCE, id: hoveredAreaId }, { hover: true });
+  const AREA_PROXIMITY_PX = 10;
+
+  const getActiveAreaLayers = (): string[] => {
+    const candidates = settings.skyline3d ? ["areas-extrusion", "areas-fill"] : ["areas-fill"];
+    return candidates.filter((id) => Boolean(m.getLayer(id)));
   };
 
-  const handleAreaLeave = () => {
-    if (!hoveredArcKey) m.getCanvas().style.cursor = "";
-    if (hoveredAreaId !== null) {
+  /**
+   * Two-stage spatial lookup for Wi-Fi zones:
+   * 1. Exact point hit inside a polygon (always wins).
+   * 2. Small-area discoverability halo (±10px) picking the nearest zone centroid.
+   */
+  const findAreaAtPoint = (point: maplibregl.Point): string | null => {
+    if (!layersReady) return null;
+    const layers = getActiveAreaLayers();
+    if (layers.length === 0) return null;
+
+    const exact = m.queryRenderedFeatures(point, { layers });
+    const exactId = String(exact[0]?.properties?.["zone_id"] ?? "");
+    if (exactId) return exactId;
+
+    const bbox: [maplibregl.PointLike, maplibregl.PointLike] = [
+      [point.x - AREA_PROXIMITY_PX, point.y - AREA_PROXIMITY_PX],
+      [point.x + AREA_PROXIMITY_PX, point.y + AREA_PROXIMITY_PX],
+    ];
+    const nearby = m.queryRenderedFeatures(bbox, { layers });
+    if (nearby.length === 0) return null;
+
+    let bestZoneId: string | null = null;
+    let bestDistSq = Infinity;
+    const seen = new Set<string>();
+
+    for (const feat of nearby) {
+      const zoneId = String(feat.properties?.["zone_id"] ?? "");
+      if (!zoneId || seen.has(zoneId)) continue;
+      seen.add(zoneId);
+      const area = areaById.value.get(zoneId);
+      if (!area) continue;
+      const projected = m.project([area.longitude, area.latitude]);
+      const dx = projected.x - point.x;
+      const dy = projected.y - point.y;
+      const distSq = dx * dx + dy * dy;
+      if (distSq < bestDistSq) {
+        bestDistSq = distSq;
+        bestZoneId = zoneId;
+      }
+    }
+
+    return bestZoneId;
+  };
+
+  const setHoveredArea = (zoneId: string | null) => {
+    if (hoveredAreaId === zoneId) return;
+    if (hoveredAreaId !== null && layersReady && m.getSource(AREAS_SOURCE)) {
       m.setFeatureState({ source: AREAS_SOURCE, id: hoveredAreaId }, { hover: false });
-      hoveredAreaId = null;
+    }
+    hoveredAreaId = zoneId;
+    if (hoveredAreaId !== null && layersReady && m.getSource(AREAS_SOURCE)) {
+      m.setFeatureState({ source: AREAS_SOURCE, id: hoveredAreaId }, { hover: true });
     }
   };
 
-  m.on("mousemove", "areas-fill", handleAreaHover);
-  m.on("mouseleave", "areas-fill", handleAreaLeave);
-  m.on("mousemove", "areas-extrusion", handleAreaHover);
-  m.on("mouseleave", "areas-extrusion", handleAreaLeave);
+  const setHoveredArc = (arcKey: string | null) => {
+    if (hoveredArcKey === arcKey) return;
+    hoveredArcKey = arcKey;
+    syncGeoJsonSources();
+  };
 
-  m.on("mousemove", "movements-hit", (e) => {
-    m.getCanvas().style.cursor = "pointer";
-    const key = String(e.features?.[0]?.properties?.["arc_key"] ?? "");
-    if (key && key !== hoveredArcKey) {
-      hoveredArcKey = key;
-      syncGeoJsonSources();
+  const clearHoverState = () => {
+    m.getCanvas().style.cursor = "";
+    setHoveredArea(null);
+    setHoveredArc(null);
+    hoverTarget.value = null;
+  };
+
+  m.on("mousemove", (e) => {
+    if (!layersReady) return;
+
+    if (
+      (props.view === View.Movements || props.view === View.Medians) &&
+      m.getLayer("movements-hit")
+    ) {
+      const movHits = m.queryRenderedFeatures(e.point, { layers: ["movements-hit"] });
+      const hit = movHits[0];
+      if (hit?.properties) {
+        const key = String(hit.properties["arc_key"] ?? "");
+        const fromId = String(hit.properties["from_id"] ?? "");
+        const toId = String(hit.properties["to_id"] ?? "");
+        if (key && fromId && toId) {
+          m.getCanvas().style.cursor = "pointer";
+          setHoveredArea(null);
+          setHoveredArc(key);
+          hoverTarget.value = {
+            kind: "movement",
+            fromId,
+            toId,
+            x: e.point.x,
+            y: e.point.y,
+          };
+          return;
+        }
+      }
     }
+
+    setHoveredArc(null);
+
+    const zoneId = findAreaAtPoint(e.point);
+    if (zoneId) {
+      m.getCanvas().style.cursor = "pointer";
+      setHoveredArea(zoneId);
+      hoverTarget.value = {
+        kind: "area",
+        zoneId,
+        x: e.point.x,
+        y: e.point.y,
+      };
+      return;
+    }
+
+    clearHoverState();
   });
 
-  m.on("mouseleave", "movements-hit", () => {
-    if (hoveredAreaId === null) m.getCanvas().style.cursor = "";
-    if (hoveredArcKey !== null) {
-      hoveredArcKey = null;
-      syncGeoJsonSources();
-    }
-  });
+  m.getCanvas().addEventListener("mouseleave", clearHoverState);
+  m.on("dragstart", clearHoverState);
+  m.on("zoomstart", clearHoverState);
+  m.on("touchstart", clearHoverState);
 
   m.on("click", (e) => {
-    if (props.view === View.Movements || props.view === View.Medians) {
+    if (
+      (props.view === View.Movements || props.view === View.Medians) &&
+      m.getLayer("movements-hit")
+    ) {
       const movHits = m.queryRenderedFeatures(e.point, { layers: ["movements-hit"] });
       const hit = movHits[0];
       if (hit?.properties) {
@@ -870,17 +1162,12 @@ onMounted(() => {
       }
     }
 
-    const queryLayers = settings.skyline3d ? ["areas-extrusion", "areas-fill"] : ["areas-fill"];
-    const areaHits = m.queryRenderedFeatures(e.point, { layers: queryLayers });
-    const areaHit = areaHits[0];
-    if (areaHit?.properties) {
-      const zoneId = String(areaHit.properties["zone_id"] ?? "");
-      if (zoneId) {
-        emit("select-movement", null);
-        emit("select-area", zoneId);
-        fitAreaBounds(zoneId);
-        return;
-      }
+    const zoneId = findAreaAtPoint(e.point);
+    if (zoneId) {
+      emit("select-movement", null);
+      emit("select-area", zoneId);
+      fitAreaBounds(zoneId);
+      return;
     }
 
     emit("select-area", null);
@@ -902,15 +1189,29 @@ watch([() => props.maps, isDark], ([newLayer, dark]) => {
   layersReady = false;
   hoveredAreaId = null;
   hoveredArcKey = null;
-  m.setStyle(getMapStyle(newLayer, dark));
+  hoverTarget.value = null;
+  m.setStyle(getMapStyle(newLayer, dark, settings.skyline3d));
 });
 
-// Smooth camera pitch tilt & extrusion visibility when 3D Living Skyline setting toggles
+// Smooth camera pitch tilt, 3D architectural buildings, 3D terrain relief & Wi-Fi extrusion toggle
 watch(
   () => settings.skyline3d,
   (enabled) => {
-    syncSkylineMode();
-    map.value?.easeTo({
+    const m = map.value;
+    if (!m) return;
+
+    // Reload self-hosted style to attach/detach 3D architectural buildings & 3D terrain relief cleanly
+    if (props.maps !== Maps.Satellite) {
+      layersReady = false;
+      hoveredAreaId = null;
+      hoveredArcKey = null;
+      hoverTarget.value = null;
+      m.setStyle(getMapStyle(props.maps, isDark.value, enabled));
+    } else {
+      syncSkylineMode();
+    }
+
+    m.easeTo({
       pitch: enabled ? 48 : 0,
       bearing: enabled ? -14 : 0,
       duration: 600,
@@ -964,6 +1265,23 @@ watch(
 <template>
   <div class="map-shell">
     <div ref="mapContainer" class="map-canvas" />
+    <div
+      v-if="hoverTooltip"
+      class="map-hover-tooltip"
+      :class="{ 'flip-below': hoverTooltip.flipBelow }"
+      :style="{ left: `${hoverTooltip.x}px`, top: `${hoverTooltip.y}px` }"
+      role="status"
+      aria-live="off"
+    >
+      <span class="tooltip-dot" :style="{ backgroundColor: hoverTooltip.accent }" />
+      <div class="tooltip-content">
+        <span class="tooltip-title">{{ hoverTooltip.title }}</span>
+        <span v-if="hoverTooltip.badge || hoverTooltip.detail" class="tooltip-meta">
+          <strong v-if="hoverTooltip.badge" class="tooltip-value">{{ hoverTooltip.badge }}</strong>
+          <span v-if="hoverTooltip.detail" class="tooltip-detail">{{ hoverTooltip.detail }}</span>
+        </span>
+      </div>
+    </div>
     <Layers :current-map="maps" @map-change="emit('update:maps', $event)" />
     <div class="skyline-fab">
       <button
@@ -995,6 +1313,74 @@ watch(
   width: 100%;
   height: 100%;
   touch-action: none;
+}
+
+.map-hover-tooltip {
+  position: absolute;
+  z-index: 16;
+  pointer-events: none;
+  transform: translate(-50%, -100%);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 260px;
+  padding: 7px 11px;
+  border-radius: 14px;
+  background: var(--md-surface-container-low);
+  backdrop-filter: blur(16px) saturate(1.4);
+  -webkit-backdrop-filter: blur(16px) saturate(1.4);
+  border: 1px solid var(--md-outline-variant);
+  box-shadow: var(--md-shadow-fab);
+  color: var(--md-on-surface);
+  will-change: left, top;
+
+  &.flip-below {
+    transform: translate(-50%, 0);
+  }
+
+  .tooltip-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+
+  .tooltip-content {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    gap: 1px;
+  }
+
+  .tooltip-title {
+    font-family: var(--font-display);
+    font-size: 12.5px;
+    font-weight: 700;
+    line-height: 1.25;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .tooltip-meta {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 5px;
+    font-size: 11px;
+    line-height: 1.25;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .tooltip-value {
+    font-weight: 700;
+    color: var(--md-on-surface);
+  }
+
+  .tooltip-detail {
+    color: var(--md-on-surface-variant);
+    font-weight: 500;
+  }
 }
 </style>
 

@@ -15,13 +15,16 @@
     "sync:dump": "tsx src/backend/controllers/updater.ts --dump-sql",
     "d1:status": "tsx src/backend/controllers/upload_day.ts --status",
     "d1:upload": "tsx src/backend/controllers/upload_day.ts",
+    "tiles:upload": "tsx src/backend/controllers/upload_tiles.ts",
     "typecheck": "tsc -p tsconfig.backend.json --noEmit && vue-tsc -p tsconfig.frontend.json --noEmit",
     "deploy": "npm run build && wrangler deploy"
   },
   "dependencies": {
+    "@protomaps/basemaps": "^5.7.2",
     "@vueuse/core": "^13.0.0",
     "hono": "^4.13.0",
     "maplibre-gl": "^5.3.0",
+    "pmtiles": "^4.5.0",
     "vue": "^3.5.13"
   },
   "devDependencies": {
