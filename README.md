@@ -200,7 +200,7 @@ npm run deploy
 ```
 > `npm run deploy` only uploads Worker code & static assets — it performs **0 writes to D1**.
 
-### 5. Custom Domain
+### 5. Custom Domain & Bot Protection (WAF Security Rule)
 Configure `"routes"` in `wrangler.jsonc` (with `"custom_domain": true`):
 ```jsonc
 "routes": [
@@ -213,6 +213,16 @@ Configure `"routes"` in `wrangler.jsonc` (with `"custom_domain": true`):
 "preview_urls": false
 ```
 Cloudflare automatically creates the DNS record and provisions HTTPS. *(Note: Cloudflare Free Universal SSL covers single-level subdomains like `bolognawifimap.yourdomain.dev`, not nested subdomains like `a.b.yourdomain.dev`.)*
+
+To protect `/api/*` from bots and scrapers (mirroring Helios's WAF rule), add a **Cloudflare WAF Custom Rule** (**Security → WAF → Custom rules → Action: Block**):
+```text
+(http.host eq "bolognawifimap.valorous.dev" and starts_with(http.request.uri.path, "/api/")) and not (
+  (http.request.uri.path eq "/api/health" and http.request.method eq "GET") or
+  (http.request.uri.path eq "/api/sync" and http.request.method eq "POST") or
+  (http.request.uri.path in {"/api/areas" "/api/metadata" "/api/crowding_attendance" "/api/movements"} and http.request.method eq "GET" and any(http.request.headers["x-bologna-client"][*] eq "web"))
+)
+```
+Also enable **Bot Fight Mode** (`Security → Bots`) and optionally add Cloudflare Free tier's 1 free **Rate Limiting Rule** on `/api/*` (e.g. max 60 requests / 10s per IP). `public/robots.txt` already blocks crawlers from `/api/`.
 
 ---
 

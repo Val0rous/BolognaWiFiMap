@@ -23,10 +23,12 @@
 			"/api/*"
 		]
 	},
-	// Daily cron trigger at 06:00 UTC (07:00 CET / 08:00 CEST) after Bologna OpenData publishes daily updates
+	// Daily cron triggers: 06:00 UTC (after Crowding 05:35 & Attendance 05:01 UTC)
+	// and 09:30 UTC (after Movements 09:01 UTC)
 	"triggers": {
 		"crons": [
-			"0 6 * * *"
+			"0 6 * * *",
+			"30 9 * * *"
 		]
 	},
 	"d1_databases": [

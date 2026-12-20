@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 import maplibregl from "maplibre-gl";
 import type { Feature, FeatureCollection, Point } from "geojson";
 import type {
@@ -45,6 +45,21 @@ const emit = defineEmits<{
   "select-area": [zoneId: string | null];
   "select-movement": [movement: SelectedMovement | null];
 }>();
+
+const accentColorVar = computed(() => {
+  switch (props.view) {
+    case View.Crowding:
+      return "var(--view-crowding)";
+    case View.Attendance:
+      return "var(--view-attendance)";
+    case View.Movements:
+      return "var(--view-movements)";
+    case View.Medians:
+      return "var(--view-medians)";
+    default:
+      return "var(--view-areas)";
+  }
+});
 
 const mapContainer = ref<HTMLDivElement | null>(null);
 const map = shallowRef<maplibregl.Map | null>(null);
@@ -950,6 +965,21 @@ watch(
   <div class="map-shell">
     <div ref="mapContainer" class="map-canvas" />
     <Layers :current-map="maps" @map-change="emit('update:maps', $event)" />
+    <div class="skyline-fab">
+      <button
+        :class="{ active: settings.skyline3d }"
+        :style="
+          settings.skyline3d
+            ? { backgroundColor: accentColorVar, borderColor: accentColorVar }
+            : undefined
+        "
+        :aria-pressed="settings.skyline3d"
+        :title="t('settings.skyline3d')"
+        @click="settings.skyline3d = !settings.skyline3d"
+      >
+        3D
+      </button>
+    </div>
   </div>
 </template>
 

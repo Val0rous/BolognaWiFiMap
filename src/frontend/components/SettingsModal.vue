@@ -2,6 +2,7 @@
 import { onBeforeUnmount, onMounted } from "vue";
 import IconClose from "@/components/icons/IconClose.vue";
 import { settings, type TimelapseSpeed } from "@/utils/settings";
+import { setThemeMode, themeMode, type ThemeMode } from "@/utils/theme";
 import { t } from "@/i18n";
 
 const props = defineProps<{
@@ -13,6 +14,11 @@ const emit = defineEmits<{
 }>();
 
 const speeds: TimelapseSpeed[] = [0.5, 1, 2];
+const themeOptions: { value: ThemeMode; labelKey: "theme.system" | "theme.light" | "theme.dark" }[] = [
+  { value: "system", labelKey: "theme.system" },
+  { value: "light", labelKey: "theme.light" },
+  { value: "dark", labelKey: "theme.dark" },
+];
 
 const onKeydown = (e: KeyboardEvent) => {
   if (e.key === "Escape" && props.open) {
@@ -48,6 +54,27 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
           </div>
 
           <div class="settings-body">
+            <!-- Appearance: Auto / Light / Dark -->
+            <div class="setting-block">
+              <div class="setting-copy">
+                <span class="setting-title">{{ t("theme.label") }}</span>
+                <span class="setting-desc">{{ t("theme.labelDesc") }}</span>
+              </div>
+              <div class="segmented-group" role="radiogroup">
+                <button
+                  v-for="opt in themeOptions"
+                  :key="opt.value"
+                  role="radio"
+                  :aria-checked="themeMode === opt.value"
+                  class="seg-btn"
+                  :class="{ active: themeMode === opt.value }"
+                  @click="setThemeMode(opt.value)"
+                >
+                  {{ t(opt.labelKey) }}
+                </button>
+              </div>
+            </div>
+
             <!-- Data transitions: Raw vs Interpolated -->
             <div class="setting-block">
               <div class="setting-copy">
@@ -75,23 +102,6 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
                 </button>
               </div>
             </div>
-
-            <!-- 3D Living Skyline toggle -->
-            <button
-              type="button"
-              role="switch"
-              :aria-checked="settings.skyline3d"
-              class="setting-row"
-              @click="settings.skyline3d = !settings.skyline3d"
-            >
-              <div class="setting-copy">
-                <span class="setting-title">{{ t("settings.skyline3d") }}</span>
-                <span class="setting-desc">{{ t("settings.skyline3dDesc") }}</span>
-              </div>
-              <span class="m3e-switch" :class="{ checked: settings.skyline3d }">
-                <span class="m3e-thumb" />
-              </span>
-            </button>
 
             <!-- Ambient Animations toggle -->
             <button
@@ -319,7 +329,6 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
   }
 }
 
-// Expressive Material 3 Switch
 .m3e-switch {
   position: relative;
   width: 50px;

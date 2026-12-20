@@ -1,0 +1,308 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted } from "vue";
+import IconClose from "@/components/icons/IconClose.vue";
+import { isDark } from "@/utils/theme";
+import { t } from "@/i18n";
+
+const props = defineProps<{
+  open: boolean;
+}>();
+
+const emit = defineEmits<{
+  close: [];
+}>();
+
+const lightLogo = new URL("@/assets/opendata.png", import.meta.url).href;
+const darkLogo = new URL("@/assets/opendata_bw.png", import.meta.url).href;
+const currentLogo = computed(() => (isDark.value ? darkLogo : lightLogo));
+
+const onKeydown = (e: KeyboardEvent) => {
+  if (e.key === "Escape" && props.open) {
+    emit("close");
+  }
+};
+
+onMounted(() => window.addEventListener("keydown", onKeydown));
+onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
+</script>
+
+<template>
+  <Teleport to="body">
+    <Transition name="od-modal">
+      <div
+        v-if="open"
+        class="od-backdrop"
+        role="dialog"
+        aria-modal="true"
+        :aria-label="t('openData.title')"
+        @click.self="emit('close')"
+      >
+        <div class="od-surface">
+          <div class="sheet-handle-row">
+            <span class="sheet-handle" />
+          </div>
+
+          <div class="od-header">
+            <div class="od-brand">
+              <img :src="currentLogo" :alt="t('app.openDataAlt')" />
+            </div>
+            <button class="close-btn" :aria-label="t('sheet.close')" @click="emit('close')">
+              <IconClose />
+            </button>
+          </div>
+
+          <div class="od-body">
+            <h2>{{ t("openData.title") }}</h2>
+            <p class="od-text">{{ t("openData.intro") }}</p>
+            <p class="od-text">{{ t("openData.bolognaDetail") }}</p>
+
+            <div class="datasets-card">
+              <span class="datasets-title">{{ t("openData.datasetsTitle") }}</span>
+              <ul>
+                <li>
+                  <span class="dot crowding" />
+                  <span>{{ t("openData.datasetCrowding") }}</span>
+                </li>
+                <li>
+                  <span class="dot attendance" />
+                  <span>{{ t("openData.datasetAttendance") }}</span>
+                </li>
+                <li>
+                  <span class="dot movements" />
+                  <span>{{ t("openData.datasetMovements") }}</span>
+                </li>
+              </ul>
+            </div>
+
+            <a
+              class="portal-cta"
+              href="https://opendata.comune.bologna.it"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <span>{{ t("openData.visitPortal") }}</span>
+              <svg width="16" height="16" viewBox="0 -960 960 960" fill="currentColor">
+                <path
+                  d="M200-120q-33 0-56.5-23.5T120-200v-560q0-33 23.5-56.5T200-840h280v80H200v560h560v-280h80v280q0 33-23.5 56.5T760-120H200Zm188-212-56-56 372-372H560v-80h280v280h-80v-144L388-332Z"
+                />
+              </svg>
+            </a>
+          </div>
+        </div>
+      </div>
+    </Transition>
+  </Teleport>
+</template>
+
+<style lang="scss" scoped>
+.od-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: rgba(10, 14, 22, 0.44);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+
+  @media (min-width: 640px) {
+    align-items: center;
+    padding: 24px;
+  }
+}
+
+.od-surface {
+  width: 100%;
+  max-height: 86dvh;
+  display: flex;
+  flex-direction: column;
+  border-radius: 28px 28px 0 0;
+  background: var(--md-surface-container-low);
+  backdrop-filter: blur(24px) saturate(1.4);
+  -webkit-backdrop-filter: blur(24px) saturate(1.4);
+  border: 1px solid var(--md-outline-variant);
+  box-shadow: var(--md-shadow-dock);
+  color: var(--md-on-surface);
+  overflow: hidden;
+  padding-bottom: max(16px, env(safe-area-inset-bottom));
+
+  @media (min-width: 640px) {
+    max-width: 460px;
+    border-radius: 28px;
+    padding-bottom: 20px;
+  }
+}
+
+.sheet-handle-row {
+  display: flex;
+  justify-content: center;
+  padding: 10px 0 2px;
+
+  @media (min-width: 640px) {
+    display: none;
+  }
+
+  .sheet-handle {
+    width: 36px;
+    height: 4px;
+    border-radius: var(--md-shape-pill);
+    background: var(--md-outline-variant);
+  }
+}
+
+.od-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 18px 6px;
+
+  @media (min-width: 640px) {
+    padding-top: 18px;
+  }
+
+  .od-brand img {
+    height: 30px;
+    width: auto;
+    display: block;
+  }
+
+  .close-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    border: none;
+    background: var(--md-surface-container-high);
+    color: var(--md-on-surface);
+    cursor: pointer;
+
+    &:hover {
+      background: var(--md-surface-container-highest);
+    }
+  }
+}
+
+.od-body {
+  padding: 6px 18px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow-y: auto;
+
+  h2 {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: 19px;
+    font-weight: 700;
+  }
+
+  .od-text {
+    margin: 0;
+    font-size: 13.5px;
+    line-height: 1.5;
+    color: var(--md-on-surface-variant);
+  }
+}
+
+.datasets-card {
+  padding: 12px 14px;
+  border-radius: 20px;
+  background: var(--md-surface-container);
+  border: 1px solid var(--md-outline-variant);
+
+  .datasets-title {
+    display: block;
+    font-size: 12px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--md-on-surface);
+    margin-bottom: 8px;
+  }
+
+  ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  li {
+    display: flex;
+    align-items: flex-start;
+    gap: 9px;
+    font-size: 12.5px;
+    line-height: 1.4;
+    color: var(--md-on-surface-variant);
+  }
+
+  .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    margin-top: 5px;
+    flex-shrink: 0;
+
+    &.crowding {
+      background: var(--view-crowding);
+    }
+
+    &.attendance {
+      background: var(--view-attendance);
+    }
+
+    &.movements {
+      background: var(--view-movements);
+    }
+  }
+}
+
+.portal-cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  height: 44px;
+  margin-top: 2px;
+  border-radius: var(--md-shape-pill);
+  background: var(--md-primary);
+  color: var(--md-on-primary);
+  font-size: 14px;
+  font-weight: 700;
+  text-decoration: none;
+  transition: transform 160ms var(--md-spring), filter 160ms ease;
+
+  &:hover {
+    filter: brightness(1.06);
+  }
+
+  &:active {
+    transform: scale(0.97);
+  }
+}
+
+.od-modal-enter-active,
+.od-modal-leave-active {
+  transition: opacity 200ms var(--md-emphasized);
+
+  .od-surface {
+    transition: transform 280ms var(--md-spring), opacity 200ms var(--md-emphasized);
+  }
+}
+
+.od-modal-enter-from,
+.od-modal-leave-to {
+  opacity: 0;
+
+  .od-surface {
+    opacity: 0;
+    transform: translateY(28px) scale(0.97);
+  }
+}
+</style>

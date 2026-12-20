@@ -12,6 +12,7 @@ import MapView from "@/components/Map.vue";
 import BottomDock from "@/components/BottomDock.vue";
 import BottomSheet from "@/components/BottomSheet.vue";
 import SettingsModal from "@/components/SettingsModal.vue";
+import OpenDataModal from "@/components/OpenDataModal.vue";
 import View, { type ViewType } from "@/utils/views";
 import Maps, { type MapsType } from "@/utils/maps";
 import { settings } from "@/utils/settings";
@@ -29,6 +30,7 @@ const DEFAULT_HOUR = 12;
 const view = ref<ViewType>(View.Areas);
 const maps = ref<MapsType>(Maps.Default);
 const isSettingsOpen = ref(false);
+const isOpenDataOpen = ref(false);
 
 // Respect Bologna's daily publish schedule: 2 days ago, or 3 days ago between 00:00 and 06:00 Europe/Rome
 const expectedLatest = getLatestExpectedDate();
@@ -170,7 +172,11 @@ onMounted(async () => {
 </script>
 
 <template>
-  <TopBar :view="view" @open-settings="isSettingsOpen = true" />
+  <TopBar
+    :view="view"
+    @open-settings="isSettingsOpen = true"
+    @open-opendata="isOpenDataOpen = true"
+  />
 
   <main>
     <MapView
@@ -225,5 +231,6 @@ onMounted(async () => {
     />
 
     <SettingsModal :open="isSettingsOpen" @close="isSettingsOpen = false" />
+    <OpenDataModal :open="isOpenDataOpen" @close="isOpenDataOpen = false" />
   </main>
 </template>

@@ -12,12 +12,16 @@ import type {
 } from "@shared/types";
 import { addObjectToKey } from "@/utils/utils";
 
+const API_HEADERS: HeadersInit = {
+  "X-Bologna-Client": "web",
+};
+
 /**
  * Fetch available date ranges from the backend.
  */
 export async function fetchMetadata(): Promise<DateRangeMetadata | null> {
   try {
-    const response = await fetch("/api/metadata");
+    const response = await fetch("/api/metadata", { headers: API_HEADERS });
     const data = (await response.json()) as ApiResponse<DateRangeMetadata>;
     if (data.success) {
       return data.results;
@@ -34,7 +38,7 @@ export async function fetchMetadata(): Promise<DateRangeMetadata | null> {
  */
 export async function fetchAreas(areas: Ref<Area[]>): Promise<void> {
   try {
-    const response = await fetch("/api/areas");
+    const response = await fetch("/api/areas", { headers: API_HEADERS });
     const data = (await response.json()) as ApiResponse<Area[]>;
     if (data.success) {
       areas.value = data.results;
@@ -60,7 +64,8 @@ export async function fetchCrowdingAttendance(
 
   try {
     const response = await fetch(
-      `/api/crowding_attendance?date=${encodeURIComponent(date)}`
+      `/api/crowding_attendance?date=${encodeURIComponent(date)}`,
+      { headers: API_HEADERS }
     );
     const data = (await response.json()) as ApiResponse<CrowdingAttendance>;
     if (data.success) {
@@ -87,7 +92,9 @@ export async function fetchMovements(
   }
 
   try {
-    const response = await fetch(`/api/movements?date=${encodeURIComponent(date)}`);
+    const response = await fetch(`/api/movements?date=${encodeURIComponent(date)}`, {
+      headers: API_HEADERS,
+    });
     const data = (await response.json()) as ApiResponse<MovementsMedians>;
     if (data.success) {
       addObjectToKey(movements, date, data.results.tot_pass);

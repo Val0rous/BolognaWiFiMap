@@ -26,15 +26,19 @@ export const isDark = computed<boolean>(() => {
   return prefersDark.value;
 });
 
-export function cycleThemeMode(): void {
-  const order: ThemeMode[] = ["system", "light", "dark"];
-  const idx = order.indexOf(themeMode.value);
-  themeMode.value = order[(idx + 1) % order.length] ?? "system";
+export function setThemeMode(mode: ThemeMode): void {
+  themeMode.value = mode;
   try {
-    localStorage.setItem(STORAGE_KEY, themeMode.value);
+    localStorage.setItem(STORAGE_KEY, mode);
   } catch {
     // Ignore storage errors
   }
+}
+
+export function cycleThemeMode(): void {
+  const order: ThemeMode[] = ["system", "light", "dark"];
+  const idx = order.indexOf(themeMode.value);
+  setThemeMode(order[(idx + 1) % order.length] ?? "system");
 }
 
 export function initThemeSync(): void {

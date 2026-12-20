@@ -4,9 +4,24 @@ const en = {
     openDataAlt: "Open Data Bologna",
   },
   theme: {
-    system: "Auto theme",
-    light: "Light theme",
-    dark: "Dark theme",
+    label: "Appearance",
+    labelDesc: "Choose light, dark, or match your system preference",
+    system: "Auto",
+    light: "Light",
+    dark: "Dark",
+  },
+  openData: {
+    title: "What is Open Data?",
+    aboutBtn: "About Bologna Open Data",
+    intro:
+      "Open Data is public information published freely by institutions under open licenses, so anyone can access, analyze, verify, and build services on top of it without restrictions.",
+    bolognaDetail:
+      "Every metric on this map comes from Comune di Bologna's public Wi-Fi datasets — anonymous, aggregated hourly measurements of crowding, attendance, and origin-destination pedestrian flows across 81 city areas, updated daily since 2021.",
+    datasetsTitle: "Datasets powering this map",
+    datasetCrowding: "Crowding (Affollamento) — average simultaneous presence per zone",
+    datasetAttendance: "Attendance (Affluenza) — hourly footfall across each coverage area",
+    datasetMovements: "Movements Matrix (Matrice Spostamenti) — hourly transitions & median travel time between zones",
+    visitPortal: "Visit Open Data Bologna",
   },
   views: {
     areas: "Areas",

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import View, { type ViewType } from "@/utils/views";
-import { cycleThemeMode, isDark, themeMode } from "@/utils/theme";
+import { isDark } from "@/utils/theme";
 import { t } from "@/i18n";
 
 const props = defineProps<{
@@ -10,6 +10,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   "open-settings": [];
+  "open-opendata": [];
 }>();
 
 const lightLogo = new URL("@/assets/opendata.png", import.meta.url).href;
@@ -30,12 +31,6 @@ const accentColorVar = computed(() => {
       return "var(--view-areas)";
   }
 });
-
-const themeTitle = computed(() => {
-  if (themeMode.value === "light") return t("theme.light");
-  if (themeMode.value === "dark") return t("theme.dark");
-  return t("theme.system");
-});
 </script>
 
 <template>
@@ -52,6 +47,7 @@ const themeTitle = computed(() => {
     </div>
 
     <div class="topbar-actions">
+      <!-- Settings modal trigger -->
       <button
         class="theme-btn"
         :title="t('settings.open')"
@@ -65,59 +61,15 @@ const themeTitle = computed(() => {
         </svg>
       </button>
 
+      <!-- Open Data Bologna info modal trigger -->
       <button
-        class="theme-btn"
-        :title="themeTitle"
-        :aria-label="themeTitle"
-        @click="cycleThemeMode"
-      >
-        <!-- Sun (Light) -->
-        <svg
-          v-if="themeMode === 'light'"
-          width="19"
-          height="19"
-          viewBox="0 -960 960 960"
-          fill="currentColor"
-        >
-          <path
-            d="M480-360q50 0 85-35t35-85q0-50-35-85t-85-35q-50 0-85 35t-35 85q0 50 35 85t85 35Zm0 80q-83 0-141.5-58.5T280-480q0-83 58.5-141.5T480-680q83 0 141.5 58.5T680-480q0 83-58.5 141.5T480-280ZM200-440H40v-80h160v80Zm720 0H760v-80h160v80ZM440-760v-160h80v160h-80Zm0 720v-160h80v160h-80ZM256-650l-101-97 57-59 96 100-52 56Zm492 496-97-101 53-55 101 97-57 59Zm-98-550 97-101 59 57-100 96-56-52ZM154-212l101-97 55 53-97 101-59-57Z"
-          />
-        </svg>
-        <!-- Moon (Dark) -->
-        <svg
-          v-else-if="themeMode === 'dark'"
-          width="19"
-          height="19"
-          viewBox="0 -960 960 960"
-          fill="currentColor"
-        >
-          <path
-            d="M480-120q-150 0-255-105T120-480q0-150 105-255t255-105q14 0 27.5 1t26.5 3q-41 29-65.5 75.5T444-660q0 90 63 153t153 63q55 0 101-24.5t75-65.5q2 13 3 26.5t1 27.5q0 150-105 255T480-120Z"
-          />
-        </svg>
-        <!-- Contrast / Auto (System) -->
-        <svg
-          v-else
-          width="19"
-          height="19"
-          viewBox="0 -960 960 960"
-          fill="currentColor"
-        >
-          <path
-            d="M480-80q-83 0-156-31.5T197-197q-54-54-85.5-127T80-480q0-83 31.5-156T197-763q54-54 127-85.5T480-880q83 0 156 31.5T763-763q54 54 85.5 127T880-480q0 83-31.5 156T763-197q-54 54-127 85.5T480-80Zm40-83q119-15 199.5-104.5T800-480q0-123-80.5-212.5T520-797v634Z"
-          />
-        </svg>
-      </button>
-
-      <a
         class="opendata-logo"
-        href="https://opendata.comune.bologna.it"
-        target="_blank"
-        rel="noopener noreferrer"
-        :title="t('app.openDataAlt')"
+        :title="t('openData.aboutBtn')"
+        :aria-label="t('openData.aboutBtn')"
+        @click="emit('open-opendata')"
       >
         <img :src="currentLogo" :alt="t('app.openDataAlt')" />
-      </a>
+      </button>
     </div>
   </header>
 </template>
