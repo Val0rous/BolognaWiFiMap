@@ -1,9 +1,13 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted } from "vue";
 import IconClose from "@/components/icons/IconClose.vue";
+import IconMap from "@/components/icons/IconMap.vue";
+import IconCrowding from "@/components/icons/IconCrowding.vue";
+import IconAttendance from "@/components/icons/IconAttendance.vue";
+import IconPassengers from "@/components/icons/IconPassengers.vue";
+import IconMedians from "@/components/icons/IconMedians.vue";
 import IconTime from "@/components/icons/IconTime.vue";
 import IconMovements from "@/components/icons/IconMovements.vue";
-import IconAttendance from "@/components/icons/IconAttendance.vue";
 import { t } from "@/i18n";
 
 const props = defineProps<{
@@ -57,35 +61,45 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
               <span class="card-heading">{{ t("guide.viewsTitle") }}</span>
               <ul class="legend-list">
                 <li>
-                  <span class="swatch areas" />
+                  <span class="view-icon areas" aria-hidden="true">
+                    <IconMap />
+                  </span>
                   <div>
                     <strong>{{ t("views.areas") }}</strong>
                     <span>{{ t("guide.areasDesc") }}</span>
                   </div>
                 </li>
                 <li>
-                  <span class="swatch crowding" />
+                  <span class="view-icon crowding" aria-hidden="true">
+                    <IconCrowding />
+                  </span>
                   <div>
                     <strong>{{ t("views.crowding") }}</strong>
                     <span>{{ t("guide.crowdingDesc") }}</span>
                   </div>
                 </li>
                 <li>
-                  <span class="swatch attendance" />
+                  <span class="view-icon attendance" aria-hidden="true">
+                    <IconAttendance />
+                  </span>
                   <div>
                     <strong>{{ t("views.attendance") }}</strong>
                     <span>{{ t("guide.attendanceDesc") }}</span>
                   </div>
                 </li>
                 <li>
-                  <span class="swatch movements" />
+                  <span class="view-icon movements" aria-hidden="true">
+                    <IconPassengers />
+                  </span>
                   <div>
                     <strong>{{ t("views.movements") }}</strong>
                     <span>{{ t("guide.passengersDesc") }}</span>
                   </div>
                 </li>
                 <li>
-                  <span class="swatch medians" />
+                  <span class="view-icon medians" aria-hidden="true">
+                    <IconMedians />
+                  </span>
                   <div>
                     <strong>{{ t("views.medians") }}</strong>
                     <span>{{ t("guide.mediansDesc") }}</span>
@@ -111,7 +125,11 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
                 </li>
                 <li>
                   <span class="tip-icon" aria-hidden="true">
-                    <IconAttendance />
+                    <svg viewBox="0 -960 960 960" fill="currentColor">
+                      <path
+                        d="M120-120v-80h720v80H120Zm80-160v-320h120v320H200Zm220 0v-520h120v520H420Zm220 0v-220h120v220H640Z"
+                      />
+                    </svg>
                   </span>
                   <span>{{ t("guide.tipInteract") }}</span>
                 </li>
@@ -308,27 +326,40 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
     }
   }
 
-  .swatch {
-    width: 10px;
-    height: 10px;
-    border-radius: 50%;
-    margin-top: 4px;
+  .view-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 10px;
+    margin-top: 1px;
     flex-shrink: 0;
 
+    :deep(svg) {
+      width: 16px;
+      height: 16px;
+    }
+
     &.areas {
-      background: var(--view-areas);
+      background: var(--view-areas-container);
+      color: var(--view-areas-on-container);
     }
     &.crowding {
-      background: var(--view-crowding);
+      background: var(--view-crowding-container);
+      color: var(--view-crowding-on-container);
     }
     &.attendance {
-      background: var(--view-attendance);
+      background: var(--view-attendance-container);
+      color: var(--view-attendance-on-container);
     }
     &.movements {
-      background: var(--view-movements);
+      background: var(--view-movements-container);
+      color: var(--view-movements-on-container);
     }
     &.medians {
-      background: var(--view-medians);
+      background: var(--view-medians-container);
+      color: var(--view-medians-on-container);
     }
   }
 }

@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import View, { type ViewType } from "@/utils/views";
 import { isDark } from "@/utils/theme";
-import { settings } from "@/utils/settings";
+import { isContinuousTime, settings } from "@/utils/settings";
 import { dateHourToEpochMs, epochMsToDateHour } from "@/utils/utils";
 import { intlLocale, t } from "@/i18n";
 import DateTimePickerModal, { type PickerTab } from "./DateTimePickerModal.vue";
@@ -54,7 +54,7 @@ let resizeObserver: ResizeObserver | null = null;
 
 const minEpochMs = computed(() => dateHourToEpochMs(props.minDate, 0, 0));
 const maxEpochMs = computed(() =>
-  dateHourToEpochMs(props.maxDate, 23, settings.dataMode === "interpolated" ? 59 : 0)
+  dateHourToEpochMs(props.maxDate, 23, isContinuousTime.value ? 59 : 0)
 );
 
 const isAtLatest = computed(
@@ -154,7 +154,7 @@ const togglePlayback = () => {
         return;
       }
       commitEpoch(next, true);
-    } else if (settings.dataMode === "interpolated") {
+    } else if (isContinuousTime.value) {
       // Smooth continuous playback: 1 simulated hour every 1.6s at 1x speed
       if (dt < 28) return;
       lastPlayStepMs = now;
@@ -166,7 +166,7 @@ const togglePlayback = () => {
       }
       commitEpoch(next, false);
     } else {
-      // Raw hourly discrete playback: 1 hour every 750ms at 1x speed
+      // Discrete hourly playback: 1 hour every 750ms at 1x speed
       const intervalMs = 750 / speed;
       if (dt < intervalMs) return;
       lastPlayStepMs = now;
@@ -190,7 +190,7 @@ const commitEpoch = (epochMs: number, snapToDay = false) => {
     const dayStart = Math.round(clamped / 86_400_000) * 86_400_000;
     const snapped = clampEpoch(dayStart + props.hour * 3_600_000 + props.minute * 60_000);
     next = epochMsToDateHour(snapped);
-  } else if (settings.dataMode === "interpolated") {
+  } else if (isContinuousTime.value) {
     const roundedMinMs = Math.round(clamped / 60_000) * 60_000;
     next = epochMsToDateHour(clampEpoch(roundedMinMs));
   } else {
@@ -213,16 +213,13 @@ watch([() => props.date, () => props.hour, () => props.minute], ([newDate, newHo
   }
 });
 
-watch(
-  () => settings.dataMode,
-  (newMode) => {
-    if (newMode === "raw" && props.minute !== 0) {
-      emit("update:minute", 0);
-      visualEpochMs.value = dateHourToEpochMs(props.date, props.hour, 0);
-      drawCanvas();
-    }
+watch(isContinuousTime, (continuous) => {
+  if (!continuous && props.minute !== 0) {
+    emit("update:minute", 0);
+    visualEpochMs.value = dateHourToEpochMs(props.date, props.hour, 0);
+    drawCanvas();
   }
-);
+});
 
 watch(
   [mode, isDark, intlLocale, () => props.view, () => props.hourlyActivity, () => props.yearlyActivity],
@@ -267,10 +264,10 @@ const handlePickerDateChange = (newDate: string) => {
 const handlePickerHourChange = (h: number) => {
   cancelFling();
   stopPlayback();
-  const min = settings.dataMode === "interpolated" ? props.minute : 0;
+  const min = isContinuousTime.value ? props.minute : 0;
   visualEpochMs.value = dateHourToEpochMs(props.date, h, min);
   emit("update:hour", h);
-  if (settings.dataMode !== "interpolated" && props.minute !== 0) {
+  if (!isContinuousTime.value && props.minute !== 0) {
     emit("update:minute", 0);
   }
   drawCanvas();
@@ -402,8 +399,8 @@ const onWheel = (e: WheelEvent) => {
   const stepMs =
     mode.value === "Year"
       ? 86_400_000
-      : settings.dataMode === "interpolated"
-        ? 900_000 // 15-minute smooth wheel steps in interpolated mode
+      : isContinuousTime.value
+        ? 600_000 // 10-minute smooth wheel steps in continuous mode (e.g. 17:10..17:50)
         : 3_600_000;
   commitEpoch(
     dateHourToEpochMs(props.date, props.hour, props.minute) + dir * stepMs,

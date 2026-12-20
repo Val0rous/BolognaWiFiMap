@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
+import { isContinuousTime } from "@/utils/settings";
 
 export interface ChartSeries {
   label: string;
@@ -18,6 +19,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   "update:hour": [hour: number];
+  "update:time": [time: { hour: number; minute: number }];
 }>();
 
 const svgRef = ref<SVGSVGElement | null>(null);
@@ -117,24 +119,42 @@ const renderedSeries = computed(() =>
 
 const xTicks = [0, 4, 8, 12, 16, 20, 23];
 
-function hourFromPointer(e: PointerEvent): number {
+function timeFromPointer(e: PointerEvent): { hour: number; minute: number } {
   const svg = svgRef.value;
-  if (!svg) return props.selectedHour;
+  if (!svg) return { hour: props.selectedHour, minute: props.selectedMinute ?? 0 };
   const rect = svg.getBoundingClientRect();
   const relX = ((e.clientX - rect.left) / Math.max(rect.width, 1)) * VB_W;
-  const frac = (relX - PAD_L) / PLOT_W;
-  return Math.max(0, Math.min(23, Math.round(frac * 23)));
+  const frac = Math.max(0, Math.min(1, (relX - PAD_L) / PLOT_W));
+
+  if (isContinuousTime.value) {
+    // Allow scrubbing every minute from 00:00 to 23:59 (e.g. 17:50)
+    const totalMinutes = Math.max(0, Math.min(23 * 60 + 59, Math.round(frac * (23 * 60 + 59))));
+    return {
+      hour: Math.floor(totalMinutes / 60),
+      minute: totalMinutes % 60,
+    };
+  }
+
+  return {
+    hour: Math.max(0, Math.min(23, Math.round(frac * 23))),
+    minute: 0,
+  };
 }
+
+const emitTime = (time: { hour: number; minute: number }) => {
+  emit("update:hour", time.hour);
+  emit("update:time", time);
+};
 
 const onPointerDown = (e: PointerEvent) => {
   isScrubbing = true;
   svgRef.value?.setPointerCapture(e.pointerId);
-  emit("update:hour", hourFromPointer(e));
+  emitTime(timeFromPointer(e));
 };
 
 const onPointerMove = (e: PointerEvent) => {
   if (!isScrubbing) return;
-  emit("update:hour", hourFromPointer(e));
+  emitTime(timeFromPointer(e));
 };
 
 const onPointerUp = (e: PointerEvent) => {

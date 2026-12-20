@@ -1,10 +1,12 @@
-import { reactive, watch } from "vue";
+import { computed, reactive, watch } from "vue";
 
 export type DataDisplayMode = "raw" | "interpolated";
+export type TimeScrubMode = "continuous" | "discrete";
 export type TimelapseSpeed = 0.5 | 1 | 2;
 
 export interface AppSettings {
   dataMode: DataDisplayMode;
+  timeScrubMode: TimeScrubMode;
   skyline3d: boolean;
   ambientAnimations: boolean;
   timelapseSpeed: TimelapseSpeed;
@@ -15,6 +17,7 @@ const STORAGE_KEY = "bologna-wifi-map-settings";
 function loadSettings(): AppSettings {
   const defaults: AppSettings = {
     dataMode: "interpolated",
+    timeScrubMode: "continuous",
     skyline3d: false,
     ambientAnimations: true,
     timelapseSpeed: 1,
@@ -25,6 +28,7 @@ function loadSettings(): AppSettings {
     const parsed = JSON.parse(raw) as Partial<AppSettings>;
     return {
       dataMode: parsed.dataMode === "raw" ? "raw" : "interpolated",
+      timeScrubMode: parsed.timeScrubMode === "discrete" ? "discrete" : "continuous",
       skyline3d: Boolean(parsed.skyline3d),
       ambientAnimations: parsed.ambientAnimations !== false,
       timelapseSpeed:
@@ -38,6 +42,14 @@ function loadSettings(): AppSettings {
 }
 
 export const settings = reactive<AppSettings>(loadSettings());
+
+/**
+ * True only when BOTH Interpolated data transitions AND Continuous time scrubbing are active.
+ * When false (Raw mode OR Discrete hours setting), all time pickers and scrubbers snap strictly to HH:00.
+ */
+export const isContinuousTime = computed(
+  () => settings.dataMode === "interpolated" && settings.timeScrubMode === "continuous"
+);
 
 watch(
   settings,

@@ -128,6 +128,36 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
               </div>
             </div>
 
+            <!-- Time scrubbing: Continuous minutes vs Discrete hours (available when Interpolated) -->
+            <div class="setting-block" :class="{ muted: settings.dataMode !== 'interpolated' }">
+              <div class="setting-copy">
+                <span class="setting-title">{{ t("settings.timeScrub") }}</span>
+                <span class="setting-desc">{{ t("settings.timeScrubDesc") }}</span>
+              </div>
+              <div class="segmented-group" role="radiogroup">
+                <button
+                  role="radio"
+                  :disabled="settings.dataMode !== 'interpolated'"
+                  :aria-checked="settings.dataMode === 'interpolated' && settings.timeScrubMode === 'continuous'"
+                  class="seg-btn"
+                  :class="{ active: settings.dataMode === 'interpolated' && settings.timeScrubMode === 'continuous' }"
+                  @click="settings.timeScrubMode = 'continuous'"
+                >
+                  {{ t("settings.continuous") }}
+                </button>
+                <button
+                  role="radio"
+                  :disabled="settings.dataMode !== 'interpolated'"
+                  :aria-checked="settings.dataMode !== 'interpolated' || settings.timeScrubMode === 'discrete'"
+                  class="seg-btn"
+                  :class="{ active: settings.dataMode !== 'interpolated' || settings.timeScrubMode === 'discrete' }"
+                  @click="settings.timeScrubMode = 'discrete'"
+                >
+                  {{ t("settings.discrete") }}
+                </button>
+              </div>
+            </div>
+
             <!-- Ambient Animations toggle -->
             <button
               type="button"
@@ -287,6 +317,11 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
   display: flex;
   flex-direction: column;
   gap: 10px;
+  transition: opacity 160ms ease;
+
+  &.muted {
+    opacity: 0.56;
+  }
 }
 
 .setting-row {

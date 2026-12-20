@@ -43,6 +43,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   close: [];
   "update:hour": [hour: number];
+  "update:time": [time: { hour: number; minute: number }];
   "update:date": [date: string];
   "update:view": [view: ViewType];
   "update:yearly-slot-mode": [mode: "max" | "hour"];
@@ -514,7 +515,7 @@ const hourLabel = computed(
                 :series="areaChartSeries"
                 :selected-hour="hour"
                 :selected-minute="minute"
-                @update:hour="emit('update:hour', $event)"
+                @update:time="emit('update:time', $event)"
               />
             </div>
 
@@ -667,7 +668,7 @@ const hourLabel = computed(
                 :series="areaFlowChartSeries"
                 :selected-hour="hour"
                 :selected-minute="minute"
-                @update:hour="emit('update:hour', $event)"
+                @update:time="emit('update:time', $event)"
               />
             </div>
 
@@ -797,7 +798,7 @@ const hourLabel = computed(
               :selected-hour="hour"
               :selected-minute="minute"
               :independent-scales="true"
-              @update:hour="emit('update:hour', $event)"
+              @update:time="emit('update:time', $event)"
             />
           </div>
         </div>

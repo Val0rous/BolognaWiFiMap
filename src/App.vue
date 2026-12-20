@@ -18,7 +18,7 @@ import OpenDataModal from "@/components/OpenDataModal.vue";
 import GuideModal from "@/components/GuideModal.vue";
 import View, { type ViewType } from "@/utils/views";
 import Maps, { type MapsType } from "@/utils/maps";
-import { settings } from "@/utils/settings";
+import { isContinuousTime, settings } from "@/utils/settings";
 import { calculateDate, getCurrentTime, getLatestExpectedDate } from "@/utils/utils";
 import {
   fetchAreas,
@@ -45,8 +45,8 @@ const maxCrowdingDate = ref<string | null>(null);
 const maxMovementsDate = ref<string | null>(null);
 const date = ref<string>(expectedLatest);
 
-// Default time & reset target = exact current local time in Interpolated mode (e.g. 17:16), or HH:00 in Raw mode
-const initialTime = getCurrentTime(settings.dataMode === "interpolated");
+// Default time & reset target = exact current local time when Interpolated + Continuous, else HH:00
+const initialTime = getCurrentTime(isContinuousTime.value);
 const latestHour = ref<number>(initialTime.hour);
 const latestMinute = ref<number>(initialTime.minute);
 const hour = ref<number>(initialTime.hour);
@@ -76,7 +76,11 @@ const activeYearStats = computed(
     null
 );
 
-// Merged normalized yearly activity points (epochMs -> 0..1) across all loaded years for the active slot
+// Selection state for M3E Bottom Sheet (declared before activity curves so TimeMachine mirrors Details!)
+const selectedAreaId = ref<string | null>(null);
+const selectedMovement = ref<SelectedMovement | null>(null);
+
+// Merged normalized yearly activity points (epochMs -> 0..1) matching the selected area (or city-wide when none selected)
 const yearlyActivity = computed<{ epochMs: number; value: number }[]>(() => {
   const slot = activeYearlySlot.value;
   const suffix = `:${slot}`;
@@ -86,35 +90,52 @@ const yearlyActivity = computed<{ epochMs: number; value: number }[]>(() => {
     .filter((y) => Number.isInteger(y))
     .sort((a, b) => a - b);
 
+  const selZone = selectedAreaId.value;
   const rawPoints: { epochMs: number; value: number }[] = [];
   let peak = 0;
+
   for (const yr of loadedYears) {
     const payload = yearlyStats.value[`${yr}:${slot}`];
     if (!payload) continue;
-    const series =
-      view.value === View.Attendance
-        ? payload.city.attendance
-        : view.value === View.Movements || view.value === View.Medians
-          ? payload.city.movements
-          : payload.city.crowding;
 
-    for (let i = 0; i < payload.dates.length; i++) {
-      const v = series[i] ?? 0;
-      if (v > peak) peak = v;
-      rawPoints.push({
-        epochMs: Date.parse(`${payload.dates[i]}T12:00:00Z`),
-        value: v,
-      });
+    if (selZone) {
+      const z = payload.zones[selZone];
+      if (!z) continue;
+      for (let i = 0; i < payload.dates.length; i++) {
+        const v =
+          view.value === View.Attendance
+            ? (z.a[i] ?? 0)
+            : view.value === View.Movements || view.value === View.Medians
+              ? (z.in[i] ?? 0) + (z.out[i] ?? 0)
+              : (z.c[i] ?? 0);
+        if (v > peak) peak = v;
+        rawPoints.push({
+          epochMs: Date.parse(`${payload.dates[i]}T12:00:00Z`),
+          value: v,
+        });
+      }
+    } else {
+      const series =
+        view.value === View.Attendance
+          ? payload.city.attendance
+          : view.value === View.Movements || view.value === View.Medians
+            ? payload.city.movements
+            : payload.city.crowding;
+
+      for (let i = 0; i < payload.dates.length; i++) {
+        const v = series[i] ?? 0;
+        if (v > peak) peak = v;
+        rawPoints.push({
+          epochMs: Date.parse(`${payload.dates[i]}T12:00:00Z`),
+          value: v,
+        });
+      }
     }
   }
 
   if (peak <= 0) return [];
   return rawPoints.map((p) => ({ epochMs: p.epochMs, value: p.value / peak }));
 });
-
-// Selection state for M3E Bottom Sheet
-const selectedAreaId = ref<string | null>(null);
-const selectedMovement = ref<SelectedMovement | null>(null);
 
 const loadDateData = async (targetDate: string) => {
   const nextSet = new Set(loadingDates.value);
@@ -209,12 +230,55 @@ const dockSnackbar = computed<DockSnackbar | null>(() => {
   return null;
 });
 
-// Compute normalized 24-hour city-wide activity curve (0..1) for TimeMachine ribbon
+// Compute normalized 24-hour activity curve (0..1) for TimeMachine ribbon,
+// matching the selected Area or Movement in Details (or city-wide when nothing is selected)
 const hourlyActivity = computed<number[]>(() => {
   const totals = new Array<number>(24).fill(0);
   const d = date.value;
+  const selZone = selectedAreaId.value;
+  const selMov = selectedMovement.value;
 
-  if (view.value === View.Crowding || view.value === View.Areas) {
+  if (selMov) {
+    const arr =
+      view.value === View.Medians
+        ? medians.value[d]?.[selMov.fromId]?.[selMov.toId]
+        : movements.value[d]?.[selMov.fromId]?.[selMov.toId];
+    if (arr) {
+      for (let h = 0; h < 24; h++) totals[h] = arr[h] ?? 0;
+    }
+  } else if (selZone) {
+    if (view.value === View.Crowding || view.value === View.Areas) {
+      const arr = crowding.value[d]?.[selZone];
+      if (arr) {
+        for (let h = 0; h < 24; h++) totals[h] = arr[h] ?? 0;
+      }
+    } else if (view.value === View.Attendance) {
+      const arr = attendance.value[d]?.[selZone];
+      if (arr) {
+        for (let h = 0; h < 24; h++) totals[h] = arr[h] ?? 0;
+      }
+    } else if (view.value === View.Movements || view.value === View.Medians) {
+      const daily = movements.value[d];
+      if (daily) {
+        for (const fromId of Object.keys(daily)) {
+          const dests = daily[fromId];
+          if (!dests) continue;
+          if (fromId === selZone) {
+            for (const toId of Object.keys(dests)) {
+              if (toId === fromId) continue;
+              const arr = dests[toId];
+              if (!arr) continue;
+              for (let h = 0; h < 24; h++) totals[h] = (totals[h] ?? 0) + (arr[h] ?? 0);
+            }
+          } else if (dests[selZone]) {
+            const arr = dests[selZone];
+            if (!arr) continue;
+            for (let h = 0; h < 24; h++) totals[h] = (totals[h] ?? 0) + (arr[h] ?? 0);
+          }
+        }
+      }
+    }
+  } else if (view.value === View.Crowding || view.value === View.Areas) {
     const dayMap = crowding.value[d];
     if (dayMap) {
       for (const zoneId of Object.keys(dayMap)) {
@@ -256,7 +320,7 @@ const hourlyActivity = computed<number[]>(() => {
 });
 
 const handleResetToLatest = () => {
-  const nowTime = getCurrentTime(settings.dataMode === "interpolated");
+  const nowTime = getCurrentTime(isContinuousTime.value);
   latestHour.value = nowTime.hour;
   latestMinute.value = nowTime.minute;
   date.value = latestDate.value;
@@ -271,6 +335,11 @@ const handleJumpToDate = (targetDate: string) => {
 const handleHourFromChart = (newHour: number) => {
   hour.value = newHour;
   minute.value = 0;
+};
+
+const handleTimeFromChart = (time: { hour: number; minute: number }) => {
+  hour.value = time.hour;
+  minute.value = isContinuousTime.value ? time.minute : 0;
 };
 
 const handleSelectMovementFromSheet = (movement: SelectedMovement) => {
@@ -323,25 +392,22 @@ watch([activeYear, activeYearlySlot], ([yr, slot]) => {
   }
 });
 
-// Sync latestMinute (and current minute if sitting at "latest") when toggling Raw vs Interpolated
-watch(
-  () => settings.dataMode,
-  (mode) => {
-    const wasAtLatest =
-      date.value === latestDate.value &&
-      hour.value === latestHour.value &&
-      minute.value === latestMinute.value;
-    const nowTime = getCurrentTime(mode === "interpolated");
-    latestHour.value = nowTime.hour;
-    latestMinute.value = nowTime.minute;
-    if (wasAtLatest) {
-      hour.value = nowTime.hour;
-      minute.value = nowTime.minute;
-    } else if (mode === "raw" && minute.value !== 0) {
-      minute.value = 0;
-    }
+// Sync latestMinute (and current minute if sitting at "latest") when toggling Raw/Interpolated or Continuous/Discrete
+watch(isContinuousTime, (continuous) => {
+  const wasAtLatest =
+    date.value === latestDate.value &&
+    hour.value === latestHour.value &&
+    minute.value === latestMinute.value;
+  const nowTime = getCurrentTime(continuous);
+  latestHour.value = nowTime.hour;
+  latestMinute.value = nowTime.minute;
+  if (wasAtLatest) {
+    hour.value = nowTime.hour;
+    minute.value = nowTime.minute;
+  } else if (!continuous && minute.value !== 0) {
+    minute.value = 0;
   }
-);
+});
 
 // Quietly prefetch next day when approaching 23:00 in Interpolated mode for seamless midnight blending
 watch([date, hour, () => settings.dataMode], ([d, h, dataMode]) => {
@@ -430,6 +496,7 @@ onMounted(async () => {
       :yearly-slot-mode="yearlySlotMode"
       @close="clearSelection"
       @update:hour="handleHourFromChart"
+      @update:time="handleTimeFromChart"
       @update:date="date = $event"
       @update:view="view = $event"
       @update:yearly-slot-mode="yearlySlotMode = $event"

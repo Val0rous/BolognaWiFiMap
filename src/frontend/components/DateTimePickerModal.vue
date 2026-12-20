@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import IconClose from "@/components/icons/IconClose.vue";
-import { settings } from "@/utils/settings";
+import { isContinuousTime } from "@/utils/settings";
 import { getCurrentTime } from "@/utils/utils";
 import { intlLocale, t } from "@/i18n";
 
@@ -246,7 +246,7 @@ const minuteOptions = [0, 15, 30, 45];
 
 const selectHour = (h: number) => {
   emit("update:hour", h);
-  if (settings.dataMode !== "interpolated") {
+  if (!isContinuousTime.value) {
     emit("update:minute", 0);
   }
 };
@@ -257,11 +257,16 @@ const stepHour = (delta: number) => {
 };
 
 const selectMinute = (m: number) => {
-  emit("update:minute", m);
+  emit("update:minute", Math.max(0, Math.min(59, Math.round(m))));
+};
+
+const onMinuteRangeInput = (e: Event) => {
+  const val = Number.parseInt((e.target as HTMLInputElement).value, 10);
+  if (Number.isFinite(val)) selectMinute(val);
 };
 
 const jumpToCurrentHour = () => {
-  const nowTime = getCurrentTime(settings.dataMode === "interpolated");
+  const nowTime = getCurrentTime(isContinuousTime.value);
   emit("update:hour", nowTime.hour);
   emit("update:minute", nowTime.minute);
 };
@@ -479,19 +484,33 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
                 </div>
               </div>
 
-              <div v-if="settings.dataMode === 'interpolated'" class="minute-row">
-                <span class="minute-label">{{ t("picker.minutes") }}</span>
-                <div class="minute-chips">
-                  <button
-                    v-for="m in minuteOptions"
-                    :key="m"
-                    class="minute-chip"
-                    :class="{ active: minute === m }"
-                    @click="selectMinute(m)"
-                  >
-                    :{{ String(m).padStart(2, "0") }}
-                  </button>
+              <div v-if="isContinuousTime" class="minute-panel">
+                <div class="minute-row">
+                  <span class="minute-label">
+                    {{ t("picker.minutes") }} · :{{ String(minute).padStart(2, "0") }}
+                  </span>
+                  <div class="minute-chips">
+                    <button
+                      v-for="m in minuteOptions"
+                      :key="m"
+                      class="minute-chip"
+                      :class="{ active: minute === m }"
+                      @click="selectMinute(m)"
+                    >
+                      :{{ String(m).padStart(2, "0") }}
+                    </button>
+                  </div>
                 </div>
+                <input
+                  type="range"
+                  min="0"
+                  max="59"
+                  step="1"
+                  :value="minute"
+                  class="minute-slider"
+                  :aria-label="t('picker.minutes')"
+                  @input="onMinuteRangeInput"
+                />
               </div>
             </template>
           </div>
@@ -1013,20 +1032,27 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
   }
 }
 
+.minute-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 9px 11px;
+  border-radius: 16px;
+  background: var(--md-surface-container);
+  border: 1px solid var(--md-outline-variant);
+}
+
 .minute-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  margin-top: 10px;
-  padding: 8px 10px;
-  border-radius: 16px;
-  background: var(--md-surface-container);
-  border: 1px solid var(--md-outline-variant);
 
   .minute-label {
     font-size: 12px;
     font-weight: 700;
+    font-variant-numeric: tabular-nums;
     color: var(--md-on-surface-variant);
   }
 
@@ -1036,13 +1062,13 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
   }
 
   .minute-chip {
-    height: 30px;
-    padding: 0 11px;
+    height: 28px;
+    padding: 0 10px;
     border-radius: var(--md-shape-pill);
     border: none;
     background: var(--md-surface-container-high);
     color: var(--md-on-surface);
-    font-size: 12px;
+    font-size: 11.5px;
     font-weight: 700;
     font-variant-numeric: tabular-nums;
     cursor: pointer;
@@ -1052,6 +1078,12 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
       color: #ffffff;
     }
   }
+}
+
+.minute-slider {
+  width: 100%;
+  accent-color: var(--picker-accent, var(--md-primary));
+  cursor: pointer;
 }
 
 .dt-footer {
