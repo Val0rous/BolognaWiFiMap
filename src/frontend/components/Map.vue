@@ -1010,7 +1010,6 @@ onMounted(() => {
   });
 
   m.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
-  m.addControl(new maplibregl.AttributionControl({ compact: true }), "top-left");
 
   map.value = m;
 

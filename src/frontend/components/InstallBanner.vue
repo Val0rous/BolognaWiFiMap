@@ -1,19 +1,24 @@
 <script setup lang="ts">
 import IconClose from "@/components/icons/IconClose.vue";
 import {
-  canInstallNative,
   dismissInstallBanner,
-  promptPwaInstall,
+  openInstallModal,
   showInstallBanner,
-  showIosInstallHint,
 } from "@/utils/pwa";
 import { t } from "@/i18n";
+
+const props = withDefaults(
+  defineProps<{
+    suppressed?: boolean;
+  }>(),
+  { suppressed: false }
+);
 </script>
 
 <template>
   <Transition name="install-banner">
     <aside
-      v-if="showInstallBanner"
+      v-if="showInstallBanner && !props.suppressed"
       class="pwa-banner"
       role="region"
       :aria-label="t('pwa.installTitle')"
@@ -22,20 +27,13 @@ import { t } from "@/i18n";
 
       <div class="pwa-copy">
         <span class="pwa-title">{{ t("pwa.installTitle") }}</span>
-        <span v-if="showIosInstallHint" class="pwa-subtitle">
-          {{ t("pwa.iosHint") }}
-        </span>
-        <span v-else class="pwa-subtitle">
+        <span class="pwa-subtitle">
           {{ t("pwa.installDesc") }}
         </span>
       </div>
 
       <div class="pwa-actions">
-        <button
-          v-if="canInstallNative"
-          class="install-btn"
-          @click="promptPwaInstall"
-        >
+        <button class="install-btn" @click="openInstallModal">
           {{ t("pwa.installBtn") }}
         </button>
 

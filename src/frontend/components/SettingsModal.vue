@@ -11,6 +11,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   close: [];
+  "open-about": [];
 }>();
 
 const speeds: TimelapseSpeed[] = [0.5, 1, 2];
@@ -194,6 +195,21 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
                 </button>
               </div>
             </div>
+
+            <!-- About & Credits shortcut -->
+            <button
+              type="button"
+              class="setting-row about-link-row"
+              @click="emit('open-about')"
+            >
+              <div class="setting-copy">
+                <span class="setting-title">{{ t("guide.aboutTitle") }}</span>
+                <span class="setting-desc">{{ t("settings.aboutLinkDesc") }}</span>
+              </div>
+              <svg class="chevron-icon" width="20" height="20" viewBox="0 -960 960 960" fill="currentColor" aria-hidden="true">
+                <path d="M504-480 320-664l56-56 240 240-240 240-56-56 184-184Z" />
+              </svg>
+            </button>
           </div>
         </div>
       </div>
@@ -334,6 +350,11 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
 
   &:hover {
     background: var(--md-surface-container-high);
+  }
+
+  .chevron-icon {
+    flex-shrink: 0;
+    color: var(--md-on-surface-variant);
   }
 }
 

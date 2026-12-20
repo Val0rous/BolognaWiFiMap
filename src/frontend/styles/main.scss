@@ -88,20 +88,3 @@ button {
 .maplibregl-ctrl-bottom-left {
   display: none;
 }
-
-.maplibregl-ctrl-top-left {
-  top: calc(var(--topbar-height) + 12px) !important;
-  left: 12px !important;
-}
-
-.maplibregl-ctrl-attrib {
-  border-radius: 14px !important;
-  background: var(--md-surface-container-low) !important;
-  color: var(--md-on-surface-variant) !important;
-  backdrop-filter: blur(10px);
-  font-size: 11px !important;
-
-  a {
-    color: var(--md-primary) !important;
-  }
-}

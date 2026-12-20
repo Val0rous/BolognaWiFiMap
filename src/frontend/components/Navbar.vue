@@ -32,7 +32,7 @@ const navItems: NavItem[] = [
 </script>
 
 <template>
-  <nav class="m3e-navbar" role="tablist" aria-label="Map views">
+  <nav class="m3e-navbar" role="tablist" :aria-label="t('guide.viewsTitle')">
     <button
       v-for="item in navItems"
       :key="item.view"

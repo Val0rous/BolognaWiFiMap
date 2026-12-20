@@ -473,7 +473,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
                       @click="selectHour(h)"
                     >
                       <span class="hour-num">{{ String(h).padStart(2, "0") }}</span>
-                      <span class="activity-track" aria-hidden="true">
+                      <span v-if="hourlyActivity.length === 24" class="activity-track" aria-hidden="true">
                         <span
                           class="activity-fill"
                           :style="{ width: `${Math.round((hourlyActivity[h] ?? 0) * 100)}%` }"

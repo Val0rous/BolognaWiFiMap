@@ -28,6 +28,8 @@ const it: MessageSchema = {
   },
   guide: {
     title: "Guida a Bologna WiFi Map",
+    tabGuide: "Guida",
+    tabAbout: "Info",
     openBtn: "Info e guida all'uso di Bologna WiFi Map",
     subtitle:
       "Esplora come le persone si radunano e si spostano tra le 81 aree del Wi-Fi pubblico di Bologna, ora per ora dal 2021 a oggi.",
@@ -48,6 +50,28 @@ const it: MessageSchema = {
       "Due archi curvi separano i sensi opposti (A → B e B → A); densità e ritmo dei pacchetti riflettono volume e velocità.",
     tipInteract:
       "Attiva 3D per lo skyline animato oppure tocca un'area o un arco per aprire i grafici interattivi delle 24 ore.",
+    aboutTitle: "Info e Crediti",
+    aboutStory:
+      "Nato nel 2025 come mia tesi di laurea triennale in Informatica e Ingegneria del Software, poi modernizzato in un gemello digitale urbano open-source e self-hosted — pensato per permettere alle persone di conoscere meglio i ritmi, i flussi e la mobilità della propria città.",
+    statZonesValue: "81",
+    statZonesLabel: "Aree Wi-Fi",
+    statArchiveValue: "2021+",
+    statArchiveLabel: "Archivio orario",
+    statSyncValue: "Ogni giorno",
+    statSyncLabel: "Sync automatico",
+    archTitle: "Sotto il cofano",
+    archMapsTitle: "Mappe 3D interattive",
+    archMapsDesc:
+      "MapLibre GL JS con tile vettoriali PMTiles self-hosted, rilievo 3D e ortofoto Emilia-Romagna a 20 cm/px.",
+    archStackTitle: "Architettura Edge & Open-Source",
+    archStackDesc:
+      "Sviluppato con Vue 3, TypeScript, Hono su Cloudflare Workers, D1 SQLite e R2 con sincronizzazione giornaliera automatica.",
+    archPrivacyTitle: "Privacy al primo posto",
+    archPrivacyDesc:
+      "Zero pubblicità, zero tracciamento e zero cookie — i giorni visitati e i grafici restano salvati solo sul tuo dispositivo.",
+    sourceCode: "Codice sorgente",
+    followGithub: "Seguimi su GitHub",
+    attributionsLabel: "Attribuzioni Mappa e Dati",
     gotIt: "Capito",
   },
   views: {
@@ -94,6 +118,7 @@ const it: MessageSchema = {
     ambientAnimations: "Animazioni ambientali",
     ambientAnimationsDesc: "Bagliore affollamento, onde di affluenza e pacchetti sugli spostamenti",
     timelapseSpeed: "Velocità timelapse",
+    aboutLinkDesc: "Storia, codice sorgente e attribuzioni",
   },
   picker: {
     dateTab: "Data",
@@ -158,6 +183,25 @@ const it: MessageSchema = {
     iosHint: "Tocca Condividi, poi 'Aggiungi alla schermata Home'",
     installBtn: "Installa",
     dismiss: "Chiudi",
+    modalTitle: "Installa Bologna WiFi Map",
+    modalSubtitle:
+      "Aggiungi l'app al tuo dispositivo per esplorare il gemello digitale di Bologna in modo più fluido e veloce.",
+    benefitsTitle: "Perché installarla?",
+    benefitFullscreenTitle: "Esperienza a schermo intero",
+    benefitFullscreenDesc: "Si apre direttamente dalla schermata Home o dal Dock senza barra del browser.",
+    benefitCacheTitle: "Avvio istantaneo e meno dati mobili",
+    benefitCacheDesc: "Si apre in un attimo e ricorda i giorni visitati e i grafici annuali, risparmiando traffico e restando fluida anche con poca rete.",
+    benefitUpdatesTitle: "Sempre aggiornata",
+    benefitUpdatesDesc: "Aggiornamenti automatici in background senza store né reinstallazioni manuali.",
+    optionsTitle: "Modalità di installazione",
+    pwaOptionTitle: "Web App (PWA)",
+    pwaOptionBadge: "Consigliata",
+    pwaOptionDesc: "Installazione istantanea con un tocco tramite il browser.",
+    pwaInstallCta: "Installa Web App",
+    iosStep1: "Tocca il pulsante Condividi nella barra di Safari",
+    iosStep2: "Scorri e seleziona 'Aggiungi alla schermata Home'",
+    genericBrowserHint: "Apri il menu del browser e seleziona 'Installa app' o 'Aggiungi al Dock'.",
+    maybeLater: "Magari più tardi",
   },
   popup: {
     value: "Valore",

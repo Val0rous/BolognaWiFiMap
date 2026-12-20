@@ -17,6 +17,7 @@ import SettingsModal from "@/components/SettingsModal.vue";
 import OpenDataModal from "@/components/OpenDataModal.vue";
 import GuideModal from "@/components/GuideModal.vue";
 import InstallBanner from "@/components/InstallBanner.vue";
+import InstallModal from "@/components/InstallModal.vue";
 import View, { type ViewType } from "@/utils/views";
 import Maps, { type MapsType } from "@/utils/maps";
 import { isContinuousTime, settings } from "@/utils/settings";
@@ -37,10 +38,39 @@ const view = ref<ViewType>(View.Areas);
 watchEffect(() => {
   document.documentElement.dataset["view"] = view.value.toLowerCase();
 });
+const GUIDE_SEEN_KEY = "bwfm-guide-seen";
+const hasSeenGuide = (): boolean => {
+  try {
+    return localStorage.getItem(GUIDE_SEEN_KEY) === "1";
+  } catch {
+    return false;
+  }
+};
+
 const maps = ref<MapsType>(Maps.Default);
 const isSettingsOpen = ref(false);
 const isOpenDataOpen = ref(false);
-const isGuideOpen = ref(false);
+const isGuideOpen = ref(!hasSeenGuide());
+const guideInitialTab = ref<"guide" | "about">("guide");
+
+const openGuideModal = (tab: "guide" | "about" = "guide") => {
+  guideInitialTab.value = tab;
+  isGuideOpen.value = true;
+};
+
+const handleOpenAboutFromSettings = () => {
+  isSettingsOpen.value = false;
+  openGuideModal("about");
+};
+
+const handleCloseGuide = () => {
+  isGuideOpen.value = false;
+  try {
+    localStorage.setItem(GUIDE_SEEN_KEY, "1");
+  } catch {
+    // Ignore storage errors
+  }
+};
 
 // Respect Bologna's daily publish schedule: 3 days ago, or 4 days ago before daily updates publish (<10:00 UTC)
 const expectedLatest = getLatestExpectedDate();
@@ -86,8 +116,10 @@ const activeYearStats = computed(
 const selectedAreaId = ref<string | null>(null);
 const selectedMovement = ref<SelectedMovement | null>(null);
 
-// Merged normalized yearly activity points (epochMs -> 0..1) matching the selected area (or city-wide when none selected)
+// Merged normalized yearly activity points (epochMs -> 0..1) matching the selected area (or city-wide when none selected).
+// Returns [] in Areas mode (static coverage zones have no temporal metric curve).
 const yearlyActivity = computed<{ epochMs: number; value: number }[]>(() => {
+  if (view.value === View.Areas) return [];
   const slot = activeYearlySlot.value;
   const suffix = `:${slot}`;
   const loadedYears = Object.keys(yearlyStats.value)
@@ -237,8 +269,10 @@ const dockSnackbar = computed<DockSnackbar | null>(() => {
 });
 
 // Compute normalized 24-hour activity curve (0..1) for TimeMachine ribbon,
-// matching the selected Area or Movement in Details (or city-wide when nothing is selected)
+// matching the selected Area or Movement in Details (or city-wide when nothing is selected).
+// Returns [] in Areas mode (static coverage polygons have no time-series metric).
 const hourlyActivity = computed<number[]>(() => {
+  if (view.value === View.Areas) return [];
   const totals = new Array<number>(24).fill(0);
   const d = date.value;
   const selZone = selectedAreaId.value;
@@ -253,7 +287,7 @@ const hourlyActivity = computed<number[]>(() => {
       for (let h = 0; h < 24; h++) totals[h] = arr[h] ?? 0;
     }
   } else if (selZone) {
-    if (view.value === View.Crowding || view.value === View.Areas) {
+    if (view.value === View.Crowding) {
       const arr = crowding.value[d]?.[selZone];
       if (arr) {
         for (let h = 0; h < 24; h++) totals[h] = arr[h] ?? 0;
@@ -284,7 +318,7 @@ const hourlyActivity = computed<number[]>(() => {
         }
       }
     }
-  } else if (view.value === View.Crowding || view.value === View.Areas) {
+  } else if (view.value === View.Crowding) {
     const dayMap = crowding.value[d];
     if (dayMap) {
       for (const zoneId of Object.keys(dayMap)) {
@@ -462,12 +496,12 @@ onMounted(async () => {
 <template>
   <TopBar
     :view="view"
-    @open-guide="isGuideOpen = true"
+    @open-guide="openGuideModal('guide')"
     @open-settings="isSettingsOpen = true"
     @open-opendata="isOpenDataOpen = true"
   />
 
-  <InstallBanner />
+  <InstallBanner :suppressed="isGuideOpen || isSettingsOpen || isOpenDataOpen" />
 
   <main>
     <MapView
@@ -533,8 +567,17 @@ onMounted(async () => {
       @jump-date="handleJumpToDate"
     />
 
-    <SettingsModal :open="isSettingsOpen" @close="isSettingsOpen = false" />
+    <SettingsModal
+      :open="isSettingsOpen"
+      @close="isSettingsOpen = false"
+      @open-about="handleOpenAboutFromSettings"
+    />
     <OpenDataModal :open="isOpenDataOpen" @close="isOpenDataOpen = false" />
-    <GuideModal :open="isGuideOpen" @close="isGuideOpen = false" />
+    <GuideModal
+      :open="isGuideOpen"
+      :initial-tab="guideInitialTab"
+      @close="handleCloseGuide"
+    />
+    <InstallModal />
   </main>
 </template>

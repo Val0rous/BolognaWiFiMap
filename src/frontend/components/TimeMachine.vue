@@ -683,8 +683,8 @@ function drawCanvas() {
         ctx.lineWidth = 1.75;
         ctx.stroke();
       }
-    } else {
-      // Fallback: centered luminous daylight band while yearly stats are loading
+    } else if (props.view !== View.Areas) {
+      // Fallback: centered luminous daylight band while yearly stats are loading (omitted in static Areas view)
       const stepDays = 3;
       const stepMs = stepDays * 86_400_000;
       const anchorStart = Math.floor(startMs / stepMs) * stepMs;

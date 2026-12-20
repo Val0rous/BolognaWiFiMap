@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
+import BrandMark from "@/components/BrandMark.vue";
 import View, { type ViewType } from "@/utils/views";
 import { isDark } from "@/utils/theme";
 import { canShowInstallButton, triggerInstallAction } from "@/utils/pwa";
@@ -33,21 +34,6 @@ const headerTitle = computed(() => {
       return t("app.title");
   }
 });
-
-const accentColorVar = computed(() => {
-  switch (props.view) {
-    case View.Crowding:
-      return "var(--view-crowding)";
-    case View.Attendance:
-      return "var(--view-attendance)";
-    case View.Movements:
-      return "var(--view-movements)";
-    case View.Medians:
-      return "var(--view-medians)";
-    default:
-      return "var(--view-areas)";
-  }
-});
 </script>
 
 <template>
@@ -58,13 +44,7 @@ const accentColorVar = computed(() => {
       :aria-label="t('guide.openBtn')"
       @click="emit('open-guide')"
     >
-      <span
-        class="brand-dot"
-        :style="{
-          backgroundColor: accentColorVar,
-          boxShadow: `0 0 0 4px color-mix(in srgb, ${accentColorVar} 22%, transparent)`,
-        }"
-      />
+      <BrandMark :size="26" />
       <span class="brand-title">{{ headerTitle }}</span>
     </button>
 

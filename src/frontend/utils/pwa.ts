@@ -7,11 +7,14 @@ interface BeforeInstallPromptEvent extends Event {
 
 const DISMISS_KEY = "bwfm-pwa-banner-dismissed-at";
 const DISMISS_COOLDOWN_MS = 14 * 24 * 60 * 60 * 1000; // 14 days
+const ENGAGEMENT_DELAY_MS = 45_000; // Wait 45s of active browsing before nudging with the banner
 
 const deferredPrompt = ref<BeforeInstallPromptEvent | null>(null);
 const isStandalone = ref(false);
 const isIosSafari = ref(false);
 const isDismissed = ref(false);
+const hasEngagedLongEnough = ref(false);
+export const isInstallModalOpen = ref(false);
 
 function checkStandalone(): boolean {
   if (typeof window === "undefined") return false;
@@ -47,10 +50,6 @@ export const showIosInstallHint = computed(
   () => isIosSafari.value && !isStandalone.value && !deferredPrompt.value
 );
 
-export const showInstallBanner = computed(
-  () => !isStandalone.value && !isDismissed.value && (canInstallNative.value || showIosInstallHint.value)
-);
-
 /**
  * Visible persistently in the TopBar whenever the user is in a regular browser tab
  * and the app can be installed (Android/Desktop native prompt OR iOS Safari Add to Home Screen).
@@ -58,6 +57,27 @@ export const showInstallBanner = computed(
 export const canShowInstallButton = computed(
   () => !isStandalone.value && (canInstallNative.value || showIosInstallHint.value)
 );
+
+/**
+ * Floating mild-nudge banner shown only AFTER the user has actively browsed for ~45s,
+ * is not already installed, hasn't dismissed within 14 days, and isn't already viewing InstallModal.
+ */
+export const showInstallBanner = computed(
+  () =>
+    hasEngagedLongEnough.value &&
+    !isStandalone.value &&
+    !isDismissed.value &&
+    !isInstallModalOpen.value &&
+    (canInstallNative.value || showIosInstallHint.value)
+);
+
+export function openInstallModal(): void {
+  isInstallModalOpen.value = true;
+}
+
+export function closeInstallModal(): void {
+  isInstallModalOpen.value = false;
+}
 
 export function dismissInstallBanner(): void {
   isDismissed.value = true;
@@ -68,13 +88,9 @@ export function dismissInstallBanner(): void {
   }
 }
 
-export async function triggerInstallAction(): Promise<void> {
-  if (canInstallNative.value) {
-    await promptPwaInstall();
-    return;
-  }
-  // iOS Safari: re-open the install instructions banner even if dismissed previously
-  isDismissed.value = false;
+export function triggerInstallAction(): void {
+  // Always show our M3E Install dialog/bottom sheet explaining benefits first
+  openInstallModal();
 }
 
 export async function promptPwaInstall(): Promise<boolean> {
@@ -86,6 +102,7 @@ export async function promptPwaInstall(): Promise<boolean> {
     deferredPrompt.value = null;
     if (outcome === "accepted") {
       isStandalone.value = true;
+      isInstallModalOpen.value = false;
       return true;
     }
     dismissInstallBanner();
@@ -102,6 +119,23 @@ export function initPwaInstall(): void {
   isIosSafari.value = checkIosSafari();
   isDismissed.value = checkDismissed();
 
+  // Track ~45s of active foreground usage before showing the polite install banner
+  if (!isStandalone.value && !isDismissed.value) {
+    let accumulatedMs = 0;
+    let lastTick = Date.now();
+    const timer = window.setInterval(() => {
+      const now = Date.now();
+      if (!document.hidden) {
+        accumulatedMs += now - lastTick;
+      }
+      lastTick = now;
+      if (accumulatedMs >= ENGAGEMENT_DELAY_MS) {
+        hasEngagedLongEnough.value = true;
+        window.clearInterval(timer);
+      }
+    }, 3_000);
+  }
+
   window.addEventListener("beforeinstallprompt", (e) => {
     e.preventDefault();
     deferredPrompt.value = e as BeforeInstallPromptEvent;
@@ -110,6 +144,7 @@ export function initPwaInstall(): void {
   window.addEventListener("appinstalled", () => {
     deferredPrompt.value = null;
     isStandalone.value = true;
+    isInstallModalOpen.value = false;
   });
 
   // Register Service Worker only in production so Vite HMR in local dev stays untouched

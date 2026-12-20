@@ -25,6 +25,8 @@ const en = {
   },
   guide: {
     title: "Bologna WiFi Map Guide",
+    tabGuide: "Guide",
+    tabAbout: "About",
     openBtn: "About & how to use Bologna WiFi Map",
     subtitle:
       "Explore how crowds gather and move across 81 Bologna public Wi-Fi zones, hour by hour from 2021 to today.",
@@ -41,6 +43,28 @@ const en = {
       "Twin curved arcs separate opposite directions (A → B vs B → A); packet density and pace reflect volume and speed.",
     tipInteract:
       "Tap 3D for the living skyline, or click any area/arc to open 24h charts you can scrub directly.",
+    aboutTitle: "About & Credits",
+    aboutStory:
+      "Originally created in 2025 as my BSc thesis in Computer Science & Software Engineering, and modernized into an open-source, self-hosted urban digital twin — built to help people better understand the pulse, rhythms, and mobility of their own city.",
+    statZonesValue: "81",
+    statZonesLabel: "Wi-Fi zones",
+    statArchiveValue: "2021+",
+    statArchiveLabel: "Hourly archive",
+    statSyncValue: "Daily",
+    statSyncLabel: "Auto updates",
+    archTitle: "Under the Hood",
+    archMapsTitle: "Interactive 3D Maps",
+    archMapsDesc:
+      "MapLibre GL JS powered by self-hosted PMTiles vectors, 3D terrain relief, and 20 cm/px Emilia-Romagna aerial imagery.",
+    archStackTitle: "Edge & Open-Source Stack",
+    archStackDesc:
+      "Built with Vue 3, TypeScript, Hono on Cloudflare Workers, D1 SQLite, and R2 storage with daily automated sync.",
+    archPrivacyTitle: "Privacy-first",
+    archPrivacyDesc:
+      "Zero ads, zero analytics, and zero cookies — visited days and charts are cached strictly on your device.",
+    sourceCode: "Source code",
+    followGithub: "Follow me on GitHub",
+    attributionsLabel: "Map & Data Attributions",
     gotIt: "Got it",
   },
   views: {
@@ -87,6 +111,7 @@ const en = {
     ambientAnimations: "Ambient animations",
     ambientAnimationsDesc: "Crowding glow, attendance ripples, and directional movement packets",
     timelapseSpeed: "Timelapse speed",
+    aboutLinkDesc: "Story, source code & map attributions",
   },
   picker: {
     dateTab: "Date",
@@ -151,6 +176,25 @@ const en = {
     iosHint: "Tap Share, then 'Add to Home Screen'",
     installBtn: "Install",
     dismiss: "Dismiss",
+    modalTitle: "Install Bologna WiFi Map",
+    modalSubtitle:
+      "Add the app to your device for a smoother, faster way to explore Bologna's live urban twin.",
+    benefitsTitle: "Why install?",
+    benefitFullscreenTitle: "Full-screen native feel",
+    benefitFullscreenDesc: "Launches straight from your home screen or dock with no browser bars.",
+    benefitCacheTitle: "Instant startup & less mobile data",
+    benefitCacheDesc: "Opens in a snap and remembers visited days and yearly charts, saving data and staying smooth even on slow connections.",
+    benefitUpdatesTitle: "Always up to date",
+    benefitUpdatesDesc: "Automatic background updates with zero app-store friction or manual re-installs.",
+    optionsTitle: "Install option",
+    pwaOptionTitle: "Web App (PWA)",
+    pwaOptionBadge: "Recommended",
+    pwaOptionDesc: "Instant one-tap install powered by your browser.",
+    pwaInstallCta: "Install Web App",
+    iosStep1: "Tap the Share button in Safari's toolbar",
+    iosStep2: "Scroll down and choose 'Add to Home Screen'",
+    genericBrowserHint: "Open your browser menu and select 'Install App' or 'Add to Dock'.",
+    maybeLater: "Maybe later",
   },
   popup: {
     value: "Value",

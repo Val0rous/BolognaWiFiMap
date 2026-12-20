@@ -34,9 +34,9 @@
     user-select: none;
     border: none;
     background: transparent;
-    padding: 6px 10px 6px 6px;
+    padding: 6px 11px 6px 6px;
     margin-left: -6px;
-    border-radius: var(--md-shape-pill);
+    border-radius: 14px;
     cursor: pointer;
     transition: background-color 160ms ease, transform 160ms var(--md-spring);
 
@@ -46,15 +46,6 @@
 
     &:active {
       transform: scale(0.97);
-    }
-
-    .brand-dot {
-      width: 10px;
-      height: 10px;
-      border-radius: 50%;
-      flex-shrink: 0;
-      transition: background-color 260ms var(--md-emphasized),
-        box-shadow 260ms var(--md-emphasized);
     }
 
     .brand-title {
