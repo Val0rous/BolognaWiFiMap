@@ -286,8 +286,12 @@ Yearly daily-max & discrete per-hour summaries (`yearly/YYYY/{max,00..23}.json`,
    npx wrangler r2 bucket create bologna-stats --location=weur
    ```
    *(Binding `STATS` is already configured in `wrangler.jsonc`; answer `n` if Wrangler asks to connect remote in local dev.)*
-2. **Build & upload all 6 yearly JSON files from your local SQLite DB:**
+2. **Build & upload all 150 yearly JSON slices (`6 years × 25 slices`) from your local SQLite DB:**
    ```bash
+   # Optional local-only build first:
+   npm run stats:build
+
+   # Build & upload in parallel to private R2 bucket `bologna-stats`:
    npm run stats:upload
    ```
 3. **Add `"/api/yearly"` to your existing WAF Custom Rule** (shown in step 6 above) and run `npm run deploy`.
@@ -311,6 +315,7 @@ To upload remaining historical days (2021–2025) automatically at `01:15 UTC` e
 | `/api/areas` | `GET`, `POST` | All 81 zones with centroids & polygon coordinates | 1h browser / 24h edge (`GET`) |
 | `/api/crowding_attendance` | `GET ?date=`, `POST {date}` | Hourly crowding & attendance per zone for `YYYY-MM-DD` | 24h / 7d edge for historical dates (`>3d` old); 5m / 30m recent |
 | `/api/movements` | `GET ?date=`, `POST {date}` | Hourly `tot_pass` & `percentile_50` OD matrix for `YYYY-MM-DD` | 24h / 7d edge for historical dates (`>3d` old); 5m / 30m recent |
+| `/api/yearly` | `GET ?year=&slot=` | Precompiled yearly daily-max (`max`) or discrete hourly (`00`..`23`) rollups from private R2 `bologna-stats` | 1h / 7d edge for past years; 30m / 12h current year |
 | `/api/sync` | `POST` | Manual incremental sync (requires `Authorization: Bearer <SYNC_API_TOKEN>`) | No cache |
 
 Frontend data is also cached in-memory per browser session keyed by date, so scrubbing hours or switching views makes **0 additional API calls**.

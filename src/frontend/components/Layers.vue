@@ -6,8 +6,8 @@ import Maps, { type MapsType } from "@/utils/maps";
 import { isDark } from "@/utils/theme";
 import { t } from "@/i18n";
 
-import streetsLight from "./icons/streets_light.svg";
-import streetsDark from "./icons/streets_dark.svg";
+import streetsLight from "./icons/streets_96.png";
+import streetsDark from "./icons/streets_dark_96.png";
 import satelliteLight from "./icons/satellite_96.png";
 import satelliteDark from "./icons/satellite_dark_96.png";
 import terrainLight from "./icons/terrain_96.png";
