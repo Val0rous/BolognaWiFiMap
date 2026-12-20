@@ -53,7 +53,7 @@ const props = withDefaults(
 <style lang="scss" scoped>
 .pwa-banner {
   position: fixed;
-  top: calc(var(--topbar-height) + 12px);
+  top: calc(var(--topbar-height) + env(safe-area-inset-top) + 12px);
   left: 50%;
   transform: translateX(-50%);
   z-index: 26;

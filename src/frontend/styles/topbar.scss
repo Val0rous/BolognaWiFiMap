@@ -1,6 +1,6 @@
 .m3e-topbar {
   position: fixed;
-  top: 10px;
+  top: calc(10px + env(safe-area-inset-top));
   left: 12px;
   right: 12px;
   height: var(--topbar-height);

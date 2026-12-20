@@ -122,13 +122,8 @@ const snackbarAccent = computed(() => {
   bottom: 0;
   z-index: 20;
   pointer-events: none;
-  background: linear-gradient(
-    to bottom,
-    transparent 0%,
-    color-mix(in srgb, var(--md-scrim) 68%, transparent) 58%,
-    var(--md-scrim) 100%
-  );
-  padding: 16px 12px max(10px, env(safe-area-inset-bottom));
+  background: none;
+  padding: 12px 12px max(10px, env(safe-area-inset-bottom));
 
   @media (min-width: 768px) {
     background: none;

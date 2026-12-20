@@ -7,11 +7,23 @@
     <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <meta content="width=device-width, initial-scale=1.0, viewport-fit=cover" name="viewport" />
-    <meta name="theme-color" content="#f8f9fc" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#111318" media="(prefers-color-scheme: dark)" />
+    <meta name="application-name" content="Bologna WiFi Map" />
+    <meta id="theme-color-meta" name="theme-color" content="#f8f9fc" />
+    <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="apple-mobile-web-app-title" content="Bologna WiFi" />
+    <meta name="apple-mobile-web-app-title" content="Bologna WiFi Map" />
+    <script>
+      (function () {
+        try {
+          var mode = localStorage.getItem("bologna-wifi-map-theme");
+          var dark = mode === "dark" || (mode !== "light" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+          var meta = document.getElementById("theme-color-meta");
+          if (meta) meta.setAttribute("content", dark ? "#111318" : "#f8f9fc");
+          document.documentElement.dataset.theme = dark ? "dark" : "light";
+        } catch (e) {}
+      })();
+    </script>
     <meta
       name="description"
       content="Explore crowding, attendance, and pedestrian movements across 81 Bologna public Wi-Fi zones from 2021 to today."

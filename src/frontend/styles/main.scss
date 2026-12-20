@@ -44,7 +44,7 @@ button {
 // MapLibre GL custom M3E styling for navigation controls & attribution
 // Aligned on the exact same vertical axis (right: 12px, width: 42px) as .layers-fab
 .maplibregl-ctrl-top-right {
-  top: calc(var(--topbar-height) + 70px) !important;
+  top: calc(var(--topbar-height) + env(safe-area-inset-top) + 70px) !important;
   right: 12px !important;
 
   .maplibregl-ctrl {

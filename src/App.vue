@@ -22,6 +22,8 @@ import LegalModal, { type LegalTab } from "@/components/LegalModal.vue";
 import View, { type ViewType } from "@/utils/views";
 import Maps, { type MapsType } from "@/utils/maps";
 import { isContinuousTime, settings } from "@/utils/settings";
+import { isBottomSheetSurfaceActive } from "@/utils/theme";
+import { isInstallModalOpen } from "@/utils/pwa";
 import { calculateDate, getCurrentTime, getLatestExpectedDate } from "@/utils/utils";
 import {
   fetchAreas,
@@ -188,6 +190,17 @@ const selectedMovement = ref<SelectedMovement | null>(null);
 const hasSelection = computed(
   () => selectedAreaId.value !== null || selectedMovement.value !== null
 );
+
+// Keep Android gesture nav pill / system bar matched to open bottom sheets & modals
+watchEffect(() => {
+  isBottomSheetSurfaceActive.value =
+    hasSelection.value ||
+    isSettingsOpen.value ||
+    isOpenDataOpen.value ||
+    isGuideOpen.value ||
+    isLegalOpen.value ||
+    isInstallModalOpen.value;
+});
 
 // Merged normalized yearly activity points (epochMs -> 0..1) matching the selected area (or city-wide when none selected).
 // Returns [] in Areas mode (static coverage zones have no temporal metric curve).

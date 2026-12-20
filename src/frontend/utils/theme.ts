@@ -18,6 +18,7 @@ function loadInitialMode(): ThemeMode {
 }
 
 export const themeMode = ref<ThemeMode>(loadInitialMode());
+export const isBottomSheetSurfaceActive = ref<boolean>(false);
 const prefersDark = usePreferredDark();
 
 export const isDark = computed<boolean>(() => {
@@ -44,16 +45,30 @@ export function cycleThemeMode(): void {
 export function initThemeSync(): void {
   watchEffect(() => {
     const dark = isDark.value;
+    const sheetOpen = isBottomSheetSurfaceActive.value;
     document.documentElement.dataset["theme"] = dark ? "dark" : "light";
     document.documentElement.style.colorScheme = dark ? "dark" : "light";
 
-    // Sync PWA browser / status bar theme-color dynamically on theme toggle
-    let meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]:not([media])');
+    // Match Android system bars / gesture navigation pill seamlessly:
+    // - When a bottom sheet/modal is open: exact bottom sheet surface color
+    // - Otherwise: clean app canvas tone (lets Android edge-to-edge keep the pill area immersive, never red)
+    const barColor = sheetOpen
+      ? dark
+        ? "#181b22"
+        : "#f8f9fd"
+      : dark
+        ? "#111318"
+        : "#f8f9fc";
+
+    let meta =
+      document.getElementById("theme-color-meta") as HTMLMetaElement | null ??
+      document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
     if (!meta) {
       meta = document.createElement("meta");
+      meta.id = "theme-color-meta";
       meta.name = "theme-color";
       document.head.appendChild(meta);
     }
-    meta.content = dark ? "#111318" : "#f8f9fc";
+    meta.content = barColor;
   });
 }

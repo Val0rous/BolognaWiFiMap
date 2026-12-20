@@ -8,7 +8,7 @@
  * - Hashed Vite assets (`/assets/*`), app icons, fonts, and Protomaps glyphs/sprites: Cache-first / stale-while-revalidate
  */
 
-const SHELL_CACHE = "bwfm-shell-v3";
+const SHELL_CACHE = "bwfm-shell-v4";
 const PRECACHE_URLS = [
   "/",
   "/manifest.webmanifest",

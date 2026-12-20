@@ -1,12 +1,14 @@
 {
+  "id": "/",
   "name": "Bologna WiFi Map",
-  "short_name": "Bologna WiFi",
+  "short_name": "Bologna WiFi Map",
   "description": "Interactive map of crowding, attendance, and pedestrian flows across Bologna's 81 public Wi-Fi zones.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
   "background_color": "#111318",
-  "theme_color": "#A6192E",
+  "theme_color": "#181b22",
   "orientation": "any",
   "categories": ["maps", "navigation", "utilities"],
   "icons": [
