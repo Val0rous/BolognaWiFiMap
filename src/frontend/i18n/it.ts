@@ -2,7 +2,7 @@ import type { MessageSchema } from "./en";
 
 const it: MessageSchema = {
   app: {
-    title: "Bologna WiFi Map",
+    title: "Bologna Wi-Fi Map",
     openDataAlt: "Open Data Bologna",
   },
   theme: {
@@ -20,17 +20,17 @@ const it: MessageSchema = {
     bolognaDetail:
       "Ogni metrica su questa mappa proviene dai dataset del Wi-Fi pubblico del Comune di Bologna: rilevazioni orarie anonime e aggregate su affollamento, affluenza e flussi pedonali origine-destinazione in 81 aree cittadine, aggiornate ogni giorno dal 2021.",
     datasetsTitle: "Dataset che alimentano la mappa",
-    datasetCrowding: "Affollamento — presenza media simultanea per area",
-    datasetAttendance: "Affluenza — passaggi orari in ciascuna zona di copertura",
+    datasetCrowding: "Affollamento: presenza media simultanea per area",
+    datasetAttendance: "Affluenza: passaggi orari in ciascuna zona di copertura",
     datasetMovements:
-      "Matrice Spostamenti — transiti orari e tempo mediano di percorrenza tra aree",
+      "Matrice Spostamenti: transiti orari e tempo mediano di percorrenza tra aree",
     visitPortal: "Visita Open Data Bologna",
   },
   guide: {
-    title: "Guida a Bologna WiFi Map",
+    title: "Guida a Bologna Wi-Fi Map",
     tabGuide: "Guida",
     tabAbout: "Info",
-    openBtn: "Info e guida all'uso di Bologna WiFi Map",
+    openBtn: "Info e guida all'uso di Bologna Wi-Fi Map",
     subtitle:
       "Esplora come le persone si radunano e si spostano tra le 81 aree del Wi-Fi pubblico di Bologna, ora per ora dal 2021 a oggi.",
     viewsTitle: "Viste della mappa",
@@ -52,7 +52,7 @@ const it: MessageSchema = {
       "Attiva 3D per lo skyline animato oppure tocca un'area o un arco per aprire i grafici interattivi delle 24 ore.",
     aboutTitle: "Info e Crediti",
     aboutStory:
-      "Nato nel 2025 come mia tesi di laurea triennale in Informatica e Ingegneria del Software, poi modernizzato in un gemello digitale urbano a codice pubblico e self-hosted — pensato per permettere alle persone di conoscere meglio i ritmi, i flussi e la mobilità della propria città.",
+      "Nato nel 2025 come mia tesi di laurea triennale in Informatica e Ingegneria del Software, poi modernizzato in un gemello digitale urbano a codice pubblico e self-hosted, pensato per permettere alle persone di conoscere meglio i ritmi, i flussi e la mobilità della propria città.",
     statZonesValue: "81",
     statZonesLabel: "Aree Wi-Fi",
     statArchiveValue: "2021+",
@@ -68,7 +68,7 @@ const it: MessageSchema = {
       "Sviluppato con Vue 3, TypeScript, Hono su Cloudflare Workers, D1 SQLite e R2 con sincronizzazione giornaliera automatica.",
     archPrivacyTitle: "Privacy al primo posto",
     archPrivacyDesc:
-      "Zero pubblicità, zero tracciamento e zero cookie — i giorni visitati e i grafici restano salvati solo sul tuo dispositivo.",
+      "Zero pubblicità, zero tracciamento e zero cookie. I giorni visitati e i grafici restano salvati solo sul tuo dispositivo.",
     sourceCode: "Codice sorgente",
     followGithub: "Seguimi su GitHub",
     attributionsLabel: "Attribuzioni Mappa e Dati",
@@ -90,6 +90,8 @@ const it: MessageSchema = {
     default: "Strade",
     satellite: "Satellite",
     terrain: "Rilievo",
+    compassHint: "Trascina per ruotare, clicca per tornare a Nord",
+    resetNorth: "Allinea a Nord",
   },
   timeMachine: {
     day: "Giorno",
@@ -114,6 +116,12 @@ const it: MessageSchema = {
     timeScrubDesc: "Scorri ogni minuto (es. 17:50) con interpolazione, oppure resta su ore discrete",
     continuous: "Continuo",
     discrete: "Ore discrete",
+    movementStyle: "Tracciati spostamenti",
+    movementStyleDesc:
+      "Aggrega i flussi sulle vere strade di Bologna, mostra il percorso su strada al tocco o usa gli archi classici",
+    modeArteries: "Strade",
+    modeHybrid: "Ibrido",
+    modeArcs: "Archi",
     skyline3d: "Skyline 3D animato",
     skyline3dDesc: "Estrude verticalmente le aree Wi-Fi in base all'attività in tutte e 4 le viste",
     ambientAnimations: "Animazioni ambientali",
@@ -164,6 +172,8 @@ const it: MessageSchema = {
     inflow: "Entrata",
     outflow: "Uscita",
     distance: "Distanza",
+    streetDistance: "Su strada",
+    directDistance: "In linea d'aria",
     avgSpeed: "Velocità stim.",
     fromBadge: "DA",
     toBadge: "A",
@@ -177,7 +187,7 @@ const it: MessageSchema = {
     noData: "Nessun dato di {metric} registrato per il {date}",
     notPublishedYet: "I dati di {metric} per il {date} non sono ancora stati pubblicati",
     jumpToLatest: "Vai agli ultimi",
-    fetchError: "Impossibile caricare i dati del {date} — controlla la connessione",
+    fetchError: "Impossibile caricare i dati del {date}. Controlla la connessione.",
     retry: "Riprova",
   },
   loading: {
@@ -193,7 +203,7 @@ const it: MessageSchema = {
     privacyUpdated: "Ultimo aggiornamento: dicembre 2026",
     privacyZeroTitle: "Zero tracciamento, zero cookie",
     privacyZeroBody:
-      "Bologna WiFi Map non utilizza cookie, account utente, SDK pubblicitari né analytics di terze parti. Nessun profilo personale o cronologia di navigazione viene raccolto o venduto.",
+      "Bologna Wi-Fi Map non utilizza cookie, account utente, SDK pubblicitari né analytics di terze parti. Nessun profilo personale o cronologia di navigazione viene raccolto o venduto.",
     privacyLocalTitle: "Solo memoria locale sul dispositivo",
     privacyLocalBody:
       "Le tue preferenze (tema, lingua, animazioni) sono salvate in localStorage, mentre i giorni visitati e i grafici restano in Cache Storage solo per velocizzare il caricamento. Questi dati non lasciano mai il tuo dispositivo.",
@@ -219,7 +229,7 @@ const it: MessageSchema = {
     openGithubIssues: "Apri GitHub Issues",
     thanksTitle: "Ringraziamenti",
     thanksIntro:
-      "Bologna WiFi Map non sarebbe stato possibile senza gli Open Data pubblici e le straordinarie community open-source della cartografia e del web.",
+      "Bologna Wi-Fi Map non sarebbe stato possibile senza gli Open Data pubblici e le straordinarie community open-source della cartografia e del web.",
     thanksOpenDataTitle: "Open Data pubblici",
     thanksOpenDataBody:
       "Grazie al team Open Data del Comune di Bologna per mantenere dal 2021 dataset pubblici e leggibili sul Wi-Fi cittadino, e al Geoportale della Regione Emilia-Romagna e AGEA per le ortofoto ad alta risoluzione a 20 cm/px.",
@@ -232,12 +242,12 @@ const it: MessageSchema = {
     thanksClose: "Chiudi",
   },
   pwa: {
-    installTitle: "Installa Bologna WiFi Map",
+    installTitle: "Installa Bologna Wi-Fi Map",
     installDesc: "App a schermo intero con dati storici in cache",
     iosHint: "Tocca Condividi, poi 'Aggiungi alla schermata Home'",
     installBtn: "Installa",
     dismiss: "Chiudi",
-    modalTitle: "Installa Bologna WiFi Map",
+    modalTitle: "Installa Bologna Wi-Fi Map",
     modalSubtitle:
       "Aggiungi l'app al tuo dispositivo per esplorare il gemello digitale di Bologna in modo più fluido e veloce.",
     benefitsTitle: "Perché installarla?",
@@ -248,10 +258,10 @@ const it: MessageSchema = {
     benefitUpdatesTitle: "Sempre aggiornata",
     benefitUpdatesDesc: "Aggiornamenti automatici in background senza store né reinstallazioni manuali.",
     optionsTitle: "Modalità di installazione",
-    pwaOptionTitle: "Bologna WiFi Map",
+    pwaOptionTitle: "Bologna Wi-Fi Map",
     pwaOptionBadge: "Consigliata",
     pwaOptionDesc: "Installazione istantanea con un tocco tramite il browser.",
-    pwaInstallCta: "Installa Bologna WiFi Map",
+    pwaInstallCta: "Installa Bologna Wi-Fi Map",
     iosStep1: "Tocca il pulsante Condividi nella barra di Safari",
     iosStep2: "Scorri e seleziona 'Aggiungi alla schermata Home'",
     genericBrowserHint: "Apri il menu del browser e seleziona 'Installa app' o 'Aggiungi al Dock'.",
@@ -263,6 +273,9 @@ const it: MessageSchema = {
     to: "A",
     movements: "Passaggi",
     medianMovements: "Tempo mediano",
+    corridorFlow: "flusso su strada",
+    unnamedStreet: "Percorso pedonale",
+    topFlow: "Flusso principale",
     noData: "Nessun dato",
   },
 };

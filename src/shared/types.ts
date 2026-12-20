@@ -108,6 +108,14 @@ export interface YearlyZoneSeries {
   out: number[];
 }
 
+/** Per-pair daily movement rollup arrays for one calendar year & slot (index-aligned with `dates`). */
+export interface YearlyPairSeries {
+  /** Passengers (daily total for "max" slot, or exact discrete hour count for "00".."23") */
+  p: number[];
+  /** Median travel time in seconds (weighted daily average for "max" slot, or exact discrete hour for "00".."23") */
+  m: number[];
+}
+
 /** Precomputed yearly rollup JSON stored in private R2 bucket `bologna-stats` (`yearly/YYYY/{slot}.json`). */
 export interface YearlyStatsPayload {
   year: number;
@@ -123,6 +131,8 @@ export interface YearlyStatsPayload {
   };
   /** Per-zone daily series keyed by zone_id */
   zones: Record<string, YearlyZoneSeries>;
+  /** Per-directed-pair daily series keyed by `${zone_id_from}|${zone_id_to}` (only active pairs included) */
+  pairs?: Record<string, YearlyPairSeries>;
 }
 
 /** In-memory cache keyed by `${year}:${slot}` (e.g. "2026:max", "2026:17"). */

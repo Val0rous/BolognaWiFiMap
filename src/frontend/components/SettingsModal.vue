@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted } from "vue";
 import IconClose from "@/components/icons/IconClose.vue";
-import { settings, type TimelapseSpeed } from "@/utils/settings";
+import { settings, type MovementPathMode, type TimelapseSpeed } from "@/utils/settings";
 import { setThemeMode, themeMode, type ThemeMode } from "@/utils/theme";
 import { currentLocale, setLocale, t, type Locale } from "@/i18n";
 
@@ -15,6 +15,14 @@ const emit = defineEmits<{
 }>();
 
 const speeds: TimelapseSpeed[] = [0.5, 1, 2];
+const movementPathOptions: {
+  value: MovementPathMode;
+  labelKey: "settings.modeArteries" | "settings.modeHybrid" | "settings.modeArcs";
+}[] = [
+  { value: "arteries", labelKey: "settings.modeArteries" },
+  { value: "hybrid", labelKey: "settings.modeHybrid" },
+  { value: "arcs", labelKey: "settings.modeArcs" },
+];
 const localeOptions: { value: Locale; label: string }[] = [
   { value: "en", label: "English" },
   { value: "it", label: "Italiano" },
@@ -155,6 +163,27 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
                   @click="settings.timeScrubMode = 'discrete'"
                 >
                   {{ t("settings.discrete") }}
+                </button>
+              </div>
+            </div>
+
+            <!-- Movement path rendering: Street Arteries / Hybrid / Classic Arcs -->
+            <div class="setting-block">
+              <div class="setting-copy">
+                <span class="setting-title">{{ t("settings.movementStyle") }}</span>
+                <span class="setting-desc">{{ t("settings.movementStyleDesc") }}</span>
+              </div>
+              <div class="segmented-group" role="radiogroup">
+                <button
+                  v-for="opt in movementPathOptions"
+                  :key="opt.value"
+                  role="radio"
+                  :aria-checked="settings.movementPathMode === opt.value"
+                  class="seg-btn"
+                  :class="{ active: settings.movementPathMode === opt.value }"
+                  @click="settings.movementPathMode = opt.value"
+                >
+                  {{ t(opt.labelKey) }}
                 </button>
               </div>
             </div>

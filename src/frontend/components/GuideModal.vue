@@ -501,7 +501,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
 
   li {
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     gap: 10px;
 
     div {
@@ -529,7 +529,6 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
     width: 28px;
     height: 28px;
     border-radius: 10px;
-    margin-top: 1px;
     flex-shrink: 0;
 
     :deep(svg) {
@@ -573,7 +572,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
 
   li {
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     gap: 10px;
   }
 
@@ -587,7 +586,6 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
     background: var(--md-primary-container);
     color: var(--md-on-primary-container);
     flex-shrink: 0;
-    margin-top: 1px;
 
     :deep(svg) {
       width: 16px;
@@ -639,7 +637,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
 
   li {
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     gap: 10px;
   }
 
@@ -653,7 +651,6 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
     background: var(--md-primary-container);
     color: var(--md-on-primary-container);
     flex-shrink: 0;
-    margin-top: 1px;
 
     :deep(svg) {
       width: 16px;

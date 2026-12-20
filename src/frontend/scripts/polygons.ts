@@ -8,8 +8,20 @@ import type {
 } from "@shared/types";
 import mapOptionsFactory, { movementNetFlowOptionsFactory } from "@/scripts/mapOptionsFactory";
 import View, { type ViewType } from "@/utils/views";
+import type { MovementPathMode } from "@/utils/settings";
 import maxValues from "@/utils/maxValues.json";
-import { calculateDate, haversineDistanceMeters, sampleHourlyValue } from "@/utils/utils";
+import {
+  calculateDate,
+  haversineDistanceMeters,
+  sampleHourlyMedian,
+  sampleHourlyValue,
+} from "@/utils/utils";
+import {
+  getStreetRoute,
+  getStreetRoutePolyline,
+  type ResolvedStreetPolyline,
+  type StreetRoutesBundle,
+} from "@/scripts/streetRoutes";
 
 export interface AreaFeatureProps {
   zone_id: string;
@@ -37,6 +49,8 @@ export interface MovementFeatureProps {
   to_id: string;
   from_name: string;
   to_name: string;
+  street_name: string;
+  is_corridor: boolean;
   color: string;
   weight: number;
   value: number;
@@ -54,6 +68,7 @@ export interface ActiveMovementArc {
   arcKey: string;
   from: [number, number];
   to: [number, number];
+  polyline?: ResolvedStreetPolyline;
   color: string;
   weight: number;
   passengers: number;
@@ -99,6 +114,45 @@ function buildCurvedLine(
     coords.push(evaluateQuadraticArc(from, to, i / steps));
   }
   return coords;
+}
+
+/**
+ * Anchor a street polyline cleanly to the exact polygon centroids [fromCoord, ..., toCoord]
+ * so the selected path and its animated packets start/end dead-center on the FROM/TO dots.
+ */
+function anchorPolylineToCentroids(
+  polyline: ResolvedStreetPolyline | null,
+  fromCoord: [number, number],
+  toCoord: [number, number]
+): ResolvedStreetPolyline | null {
+  if (!polyline || polyline.coords.length < 2) return null;
+  const coords: [number, number][] = [];
+  const first = polyline.coords[0]!;
+  const last = polyline.coords[polyline.coords.length - 1]!;
+
+  if (Math.hypot(first[0] - fromCoord[0], first[1] - fromCoord[1]) > 1e-5) {
+    coords.push(fromCoord);
+  }
+  for (const pt of polyline.coords) coords.push(pt);
+  if (Math.hypot(last[0] - toCoord[0], last[1] - toCoord[1]) > 1e-5) {
+    coords.push(toCoord);
+  }
+
+  const cumDist: number[] = [0];
+  let totalDist = 0;
+  for (let i = 1; i < coords.length; i++) {
+    const p0 = coords[i - 1]!;
+    const p1 = coords[i]!;
+    totalDist += Math.hypot(p1[0] - p0[0], p1[1] - p0[1]);
+    cumDist.push(totalDist);
+  }
+  if (totalDist <= 0) return polyline;
+  return {
+    coords,
+    cumDist,
+    totalDist,
+    distMeters: polyline.distMeters,
+  };
 }
 
 /**
@@ -296,6 +350,8 @@ export function buildMovementsGeoJson(params: {
   medians: MediansByDate;
   selectedMovement: SelectedMovement | null;
   hoveredArcKey: string | null;
+  pathMode?: MovementPathMode;
+  streetRoutes?: StreetRoutesBundle | null;
 }): {
   geoJson: FeatureCollection<LineString, MovementFeatureProps>;
   arcs: ActiveMovementArc[];
@@ -311,6 +367,8 @@ export function buildMovementsGeoJson(params: {
     medians,
     selectedMovement,
     hoveredArcKey,
+    pathMode = "arcs",
+    streetRoutes = null,
   } = params;
 
   if (view !== View.Movements && view !== View.Medians) {
@@ -333,6 +391,287 @@ export function buildMovementsGeoJson(params: {
   const features: Feature<LineString, MovementFeatureProps>[] = [];
   const arcs: ActiveMovementArc[] = [];
   const hasSelection = selectedMovement !== null;
+  const effectiveMode: MovementPathMode = streetRoutes ? pathMode : "arcs";
+
+  // --- STREET ARTERIES MODE: aggregate all active flows onto Bologna's real street segments ---
+  if (effectiveMode === "arteries" && streetRoutes) {
+    interface CorridorBucket {
+      passengers: number;
+      weightedMedianSum: number;
+      medianWeight: number;
+      topFromId: string;
+      topToId: string;
+      topFromName: string;
+      topToName: string;
+      topScore: number;
+    }
+
+    const buckets = new Map<number, CorridorBucket>();
+    const packetCandidates: ActiveMovementArc[] = [];
+    let selectedEntry: {
+      fromId: string;
+      toId: string;
+      fromArea: Area;
+      toArea: Area;
+      value: number;
+      passengers: number;
+      medianSeconds: number;
+    } | null = null;
+
+    for (const fromId of Object.keys(dailyMap)) {
+      const fromArea = areaById.get(fromId);
+      const destinations = dailyMap[fromId];
+      if (!fromArea || !destinations) continue;
+
+      for (const toId of Object.keys(destinations)) {
+        if (fromId === toId) continue;
+        const toArea = areaById.get(toId);
+        const hourly = destinations[toId];
+        if (!toArea || !hourly) continue;
+
+        const nextH0 = nextDailyMap?.[fromId]?.[toId]?.[0];
+        const value = sampleHourlyValue(
+          hourly,
+          hour,
+          minute,
+          interpolated,
+          nextH0,
+          view === View.Medians
+        );
+        const isSelected =
+          selectedMovement?.fromId === fromId && selectedMovement?.toId === toId;
+        if ((!Number.isFinite(value) || value <= 0.5) && !isSelected) continue;
+
+        const passSeries = movements[date]?.[fromId]?.[toId];
+        const medSeries = medians[date]?.[fromId]?.[toId];
+        const rawPass = sampleHourlyValue(
+          passSeries,
+          hour,
+          minute,
+          interpolated,
+          nextDate ? movements[nextDate]?.[fromId]?.[toId]?.[0] : undefined
+        );
+        const rawMed = sampleHourlyMedian(
+          medSeries,
+          hour,
+          minute,
+          interpolated,
+          nextDate ? medians[nextDate]?.[fromId]?.[toId]?.[0] : undefined
+        );
+        const passengers = Number.isFinite(rawPass) && rawPass > 0 ? rawPass : value > 0 ? value : 0;
+        const medianSeconds = Number.isFinite(rawMed) && rawMed > 0 ? rawMed : 0;
+
+        if (isSelected) {
+          selectedEntry = {
+            fromId,
+            toId,
+            fromArea,
+            toArea,
+            value: Number.isFinite(value) && value > 0 ? value : 0,
+            passengers,
+            medianSeconds,
+          };
+        }
+
+        if (!Number.isFinite(value) || value <= 0.5) continue;
+
+        const route = getStreetRoute(fromId, toId, streetRoutes);
+        if (!route) continue;
+
+        for (const signed of route.signedSegs) {
+          const segIdx = Math.abs(signed) - 1;
+          let b = buckets.get(segIdx);
+          if (!b) {
+            b = {
+              passengers: 0,
+              weightedMedianSum: 0,
+              medianWeight: 0,
+              topFromId: fromId,
+              topToId: toId,
+              topFromName: fromArea.zone_name,
+              topToName: toArea.zone_name,
+              topScore: -1,
+            };
+            buckets.set(segIdx, b);
+          }
+          b.passengers += passengers;
+          if (medianSeconds > 0) {
+            const w = Math.max(1, passengers);
+            b.weightedMedianSum += medianSeconds * w;
+            b.medianWeight += w;
+          }
+          const score = view === View.Medians ? medianSeconds : passengers;
+          if (score > b.topScore) {
+            b.topScore = score;
+            b.topFromId = fromId;
+            b.topToId = toId;
+            b.topFromName = fromArea.zone_name;
+            b.topToName = toArea.zone_name;
+          }
+        }
+
+        if (!hasSelection) {
+          const polyline = getStreetRoutePolyline(fromId, toId, streetRoutes);
+          if (polyline) {
+            const opts = mapOptionsFactory(view, value, true);
+            packetCandidates.push({
+              arcKey: `${fromId}::${toId}`,
+              from: [fromArea.longitude, fromArea.latitude],
+              to: [toArea.longitude, toArea.latitude],
+              polyline,
+              color: opts.color,
+              weight: opts.weight,
+              passengers,
+              medianSeconds,
+              distanceMeters: polyline.distMeters,
+              selected: false,
+              dimmed: false,
+            });
+          }
+        }
+      }
+    }
+
+    // Also handle a selected movement whose value is 0 at the current hour
+    if (selectedMovement && !selectedEntry) {
+      const fromArea = areaById.get(selectedMovement.fromId);
+      const toArea = areaById.get(selectedMovement.toId);
+      if (fromArea && toArea) {
+        selectedEntry = {
+          fromId: selectedMovement.fromId,
+          toId: selectedMovement.toId,
+          fromArea,
+          toArea,
+          value: 0,
+          passengers: 0,
+          medianSeconds: 0,
+        };
+      }
+    }
+
+    // Scale corridor passenger totals cleanly against citywide corridor peak
+    let peakCorridorPass = maxValues.Movements * 1.4;
+    for (const b of buckets.values()) {
+      if (b.passengers > peakCorridorPass) peakCorridorPass = b.passengers;
+    }
+
+    for (const [segIdx, b] of buckets.entries()) {
+      const seg = streetRoutes.segments[segIdx];
+      if (!seg || seg.c.length < 2) continue;
+
+      const avgMed = b.medianWeight > 0 ? b.weightedMedianSum / b.medianWeight : 0;
+      const metricVal = view === View.Medians ? avgMed : b.passengers;
+      if (metricVal <= 0.5) continue;
+
+      const scaledVal =
+        view === View.Medians
+          ? avgMed
+          : (b.passengers / peakCorridorPass) * maxValues.Movements;
+      const opts = mapOptionsFactory(view, scaledVal, true);
+      const arcKey = `seg:${segIdx}`;
+      const isHovered = hoveredArcKey === arcKey;
+
+      features.push({
+        type: "Feature",
+        properties: {
+          arc_key: arcKey,
+          from_id: b.topFromId,
+          to_id: b.topToId,
+          from_name: b.topFromName,
+          to_name: b.topToName,
+          street_name: seg.n,
+          is_corridor: true,
+          color: opts.color,
+          weight: Math.min(7.5, Math.max(2.2, opts.weight * 1.05)),
+          value: Math.round(metricVal),
+          selected: false,
+          dimmed: hasSelection,
+          hovered: isHovered,
+        },
+        geometry: {
+          type: "LineString",
+          coordinates: seg.c,
+        },
+      });
+    }
+
+    // Render highlighted shortest street path + continuous packets for the selected O-D flow
+    if (selectedEntry) {
+      const { fromId, toId, fromArea, toArea, value, passengers, medianSeconds } = selectedEntry;
+      const fromCoord: [number, number] = [fromArea.longitude, fromArea.latitude];
+      const toCoord: [number, number] = [toArea.longitude, toArea.latitude];
+      const polyline = anchorPolylineToCentroids(
+        getStreetRoutePolyline(fromId, toId, streetRoutes),
+        fromCoord,
+        toCoord
+      );
+      const opts = mapOptionsFactory(view, value > 0 ? value : 1, true);
+      const arcKey = `${fromId}::${toId}`;
+
+      features.push({
+        type: "Feature",
+        properties: {
+          arc_key: arcKey,
+          from_id: fromId,
+          to_id: toId,
+          from_name: fromArea.zone_name,
+          to_name: toArea.zone_name,
+          street_name: "",
+          is_corridor: false,
+          color: opts.color,
+          weight: Math.max(3.6, opts.weight),
+          value,
+          selected: true,
+          dimmed: false,
+          hovered: hoveredArcKey === arcKey,
+        },
+        geometry: {
+          type: "LineString",
+          coordinates: polyline ? polyline.coords : buildCurvedLine(fromCoord, toCoord),
+        },
+      });
+
+      if (passengers > 0 || value > 0) {
+        arcs.push({
+          arcKey,
+          from: fromCoord,
+          to: toCoord,
+          polyline: polyline ?? undefined,
+          color: opts.color,
+          weight: Math.max(3.6, opts.weight),
+          passengers: passengers > 0 ? passengers : value,
+          medianSeconds,
+          distanceMeters:
+            polyline?.distMeters ??
+            haversineDistanceMeters(
+              fromArea.latitude,
+              fromArea.longitude,
+              toArea.latitude,
+              toArea.longitude
+            ),
+          selected: true,
+          dimmed: false,
+        });
+      }
+    } else {
+      // Unselected arteries overview: smooth journey packets along top 32 busiest street routes
+      packetCandidates.sort((a, b) => b.passengers - a.passengers);
+      for (const cand of packetCandidates.slice(0, 32)) {
+        arcs.push(cand);
+      }
+    }
+
+    features.sort((a, b) => {
+      const score = (p: MovementFeatureProps) =>
+        p.selected ? 3 : p.hovered ? 2 : p.dimmed ? 0 : 1 + p.weight * 0.01;
+      return score(a.properties) - score(b.properties);
+    });
+
+    return { geoJson: { type: "FeatureCollection", features }, arcs };
+  }
+
+  // --- HYBRID & CLASSIC ARCS MODES ---
+  let renderedSelected = false;
 
   for (const fromId of Object.keys(dailyMap)) {
     const fromArea = areaById.get(fromId);
@@ -346,13 +685,23 @@ export function buildMovementsGeoJson(params: {
       if (!toArea || !hourly) continue;
 
       const nextH0 = nextDailyMap?.[fromId]?.[toId]?.[0];
-      const value = sampleHourlyValue(hourly, hour, minute, interpolated, nextH0);
-      if (!Number.isFinite(value) || value <= 0.5) continue;
-
-      const arcKey = `${fromId}::${toId}`;
-      const opts = mapOptionsFactory(view, value, true);
+      const value = sampleHourlyValue(
+        hourly,
+        hour,
+        minute,
+        interpolated,
+        nextH0,
+        view === View.Medians
+      );
       const isSelected =
         selectedMovement?.fromId === fromId && selectedMovement?.toId === toId;
+      if ((!Number.isFinite(value) || value <= 0.5) && !isSelected) continue;
+
+      if (isSelected) renderedSelected = true;
+
+      const arcKey = `${fromId}::${toId}`;
+      const safeVal = Number.isFinite(value) && value > 0 ? value : 1;
+      const opts = mapOptionsFactory(view, safeVal, true);
       const isHovered = hoveredArcKey === arcKey;
       const isDimmed = hasSelection && !isSelected;
 
@@ -368,19 +717,32 @@ export function buildMovementsGeoJson(params: {
         interpolated,
         nextDate ? movements[nextDate]?.[fromId]?.[toId]?.[0] : undefined
       );
-      const medianSeconds = sampleHourlyValue(
+      const medianSeconds = sampleHourlyMedian(
         medSeries,
         hour,
         minute,
         interpolated,
         nextDate ? medians[nextDate]?.[fromId]?.[toId]?.[0] : undefined
       );
-      const distanceMeters = haversineDistanceMeters(
-        fromArea.latitude,
-        fromArea.longitude,
-        toArea.latitude,
-        toArea.longitude
-      );
+
+      // In Hybrid mode, the selected flow snaps onto Bologna's real shortest street route!
+      const useStreetForFlow = effectiveMode === "hybrid" && isSelected && streetRoutes !== null;
+      const polyline = useStreetForFlow
+        ? anchorPolylineToCentroids(
+            getStreetRoutePolyline(fromId, toId, streetRoutes),
+            fromCoord,
+            toCoord
+          )
+        : null;
+
+      const distanceMeters =
+        polyline?.distMeters ??
+        haversineDistanceMeters(
+          fromArea.latitude,
+          fromArea.longitude,
+          toArea.latitude,
+          toArea.longitude
+        );
 
       features.push({
         type: "Feature",
@@ -390,30 +752,73 @@ export function buildMovementsGeoJson(params: {
           to_id: toId,
           from_name: fromArea.zone_name,
           to_name: toArea.zone_name,
+          street_name: "",
+          is_corridor: false,
           color: opts.color,
-          weight: opts.weight,
-          value,
+          weight: isSelected ? Math.max(3.4, opts.weight) : opts.weight,
+          value: Number.isFinite(value) ? value : 0,
           selected: isSelected,
           dimmed: isDimmed,
           hovered: isHovered,
         },
         geometry: {
           type: "LineString",
-          coordinates: buildCurvedLine(fromCoord, toCoord),
+          coordinates: polyline ? polyline.coords : buildCurvedLine(fromCoord, toCoord),
         },
       });
 
-      arcs.push({
-        arcKey,
-        from: fromCoord,
-        to: toCoord,
-        color: opts.color,
-        weight: opts.weight,
-        passengers: Number.isFinite(passengers) ? passengers : value,
-        medianSeconds: Number.isFinite(medianSeconds) ? medianSeconds : 0,
-        distanceMeters,
-        selected: isSelected,
-        dimmed: isDimmed,
+      if (Number.isFinite(value) && value > 0.5) {
+        arcs.push({
+          arcKey,
+          from: fromCoord,
+          to: toCoord,
+          polyline: polyline ?? undefined,
+          color: opts.color,
+          weight: opts.weight,
+          passengers: Number.isFinite(passengers) ? passengers : value,
+          medianSeconds: Number.isFinite(medianSeconds) ? medianSeconds : 0,
+          distanceMeters,
+          selected: isSelected,
+          dimmed: isDimmed,
+        });
+      }
+    }
+  }
+
+  // Keep selected street path visible in Hybrid mode even if current hour has 0 trips
+  if (effectiveMode === "hybrid" && selectedMovement && !renderedSelected && streetRoutes) {
+    const fromArea = areaById.get(selectedMovement.fromId);
+    const toArea = areaById.get(selectedMovement.toId);
+    if (fromArea && toArea) {
+      const fromCoord: [number, number] = [fromArea.longitude, fromArea.latitude];
+      const toCoord: [number, number] = [toArea.longitude, toArea.latitude];
+      const polyline = anchorPolylineToCentroids(
+        getStreetRoutePolyline(selectedMovement.fromId, selectedMovement.toId, streetRoutes),
+        fromCoord,
+        toCoord
+      );
+      const opts = mapOptionsFactory(view, 1, true);
+      features.push({
+        type: "Feature",
+        properties: {
+          arc_key: `${selectedMovement.fromId}::${selectedMovement.toId}`,
+          from_id: selectedMovement.fromId,
+          to_id: selectedMovement.toId,
+          from_name: fromArea.zone_name,
+          to_name: toArea.zone_name,
+          street_name: "",
+          is_corridor: false,
+          color: opts.color,
+          weight: 3.4,
+          value: 0,
+          selected: true,
+          dimmed: false,
+          hovered: false,
+        },
+        geometry: {
+          type: "LineString",
+          coordinates: polyline ? polyline.coords : buildCurvedLine(fromCoord, toCoord),
+        },
       });
     }
   }

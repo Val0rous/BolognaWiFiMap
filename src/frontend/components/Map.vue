@@ -10,6 +10,7 @@ import type {
   MovementsByDate,
 } from "@shared/types";
 import Layers from "@/components/Layers.vue";
+import MapCompass from "@/components/MapCompass.vue";
 import View, { type ViewType } from "@/utils/views";
 import Maps, { type MapsType } from "@/utils/maps";
 import { isDark } from "@/utils/theme";
@@ -25,8 +26,15 @@ import {
   type SelectedMovement,
 } from "@/scripts/polygons";
 import {
+  evaluatePolyline,
+  getStreetRoutePolyline,
+  loadStreetRoutes,
+  streetRoutes,
+} from "@/scripts/streetRoutes";
+import {
   calculateDate,
   formatDurationSeconds,
+  sampleHourlyMedian,
   sampleHourlyValue,
 } from "@/utils/utils";
 import { t } from "@/i18n";
@@ -69,13 +77,32 @@ const accentColorVar = computed(() => {
 
 const mapContainer = ref<HTMLDivElement | null>(null);
 const map = shallowRef<maplibregl.Map | null>(null);
+const mapBearing = ref<number>(0);
+const mapPitch = ref<number>(settings.skyline3d ? 48 : 0);
+
+const handleCompassRotate = (nextBearing: number) => {
+  map.value?.setBearing(nextBearing);
+};
+
+const handleResetNorth = () => {
+  map.value?.easeTo({ bearing: 0, duration: 420 });
+};
 let hoveredAreaId: string | number | null = null;
 let hoveredArcKey: string | null = null;
 let layersReady = false;
 
 type HoverTarget =
   | { kind: "area"; zoneId: string; x: number; y: number }
-  | { kind: "movement"; fromId: string; toId: string; x: number; y: number };
+  | { kind: "movement"; fromId: string; toId: string; x: number; y: number }
+  | {
+      kind: "corridor";
+      streetName: string;
+      fromId: string;
+      toId: string;
+      value: number;
+      x: number;
+      y: number;
+    };
 
 const hoverTarget = ref<HoverTarget | null>(null);
 
@@ -94,6 +121,32 @@ const hoverTooltip = computed(() => {
   const flipBelow = target.y < 120;
   const clampedY = flipBelow ? target.y + 18 : target.y - 14;
 
+  if (target.kind === "corridor") {
+    const fromName = areaById.value.get(target.fromId)?.zone_name ?? target.fromId;
+    const toName = areaById.value.get(target.toId)?.zone_name ?? target.toId;
+    const streetTitle = target.streetName || t("popup.unnamedStreet");
+    const badge =
+      props.view === View.Medians
+        ? target.value > 0
+          ? formatDurationSeconds(target.value)
+          : t("sheet.noData")
+        : `${target.value}`;
+    const detail =
+      props.view === View.Medians
+        ? `${fromName} → ${toName}`
+        : `${t("popup.corridorFlow")} · ${fromName} → ${toName}`;
+
+    return {
+      title: streetTitle,
+      badge,
+      detail,
+      accent: props.view === View.Medians ? "var(--view-medians)" : "var(--view-movements)",
+      x: clampedX,
+      y: clampedY,
+      flipBelow,
+    };
+  }
+
   if (target.kind === "movement") {
     const fromName = areaById.value.get(target.fromId)?.zone_name ?? target.fromId;
     const toName = areaById.value.get(target.toId)?.zone_name ?? target.toId;
@@ -104,7 +157,7 @@ const hoverTooltip = computed(() => {
       interpolated,
       nextDate ? props.movements[nextDate]?.[target.fromId]?.[target.toId]?.[0] : undefined
     );
-    const medVal = sampleHourlyValue(
+    const medVal = sampleHourlyMedian(
       props.medians[props.date]?.[target.fromId]?.[target.toId],
       props.hour,
       props.minute,
@@ -259,12 +312,15 @@ function clearEndpointMarkers() {
   toMarker = null;
 }
 
+type EndpointPlacement = "top" | "bottom" | "left" | "right";
+
 function createEndpointBadgeElement(
   role: "from" | "to",
-  zoneName: string
+  zoneName: string,
+  placement: EndpointPlacement
 ): HTMLDivElement {
   const wrap = document.createElement("div");
-  wrap.className = `endpoint-marker endpoint-${role}`;
+  wrap.className = `endpoint-marker endpoint-${role} place-${placement}`;
 
   const dot = document.createElement("span");
   dot.className = "endpoint-dot";
@@ -297,15 +353,29 @@ function syncEndpointMarkers() {
   const toArea = props.areas.find((a) => a.zone_id === mov.toId);
   if (!fromArea || !toArea) return;
 
+  // Position FROM and TO label pills away from each other around their polygon-centered dots
+  const dLat = fromArea.latitude - toArea.latitude;
+  const dLon = (fromArea.longitude - toArea.longitude) * Math.cos((fromArea.latitude * Math.PI) / 180);
+  let fromPlace: EndpointPlacement;
+  let toPlace: EndpointPlacement;
+
+  if (Math.abs(dLat) >= Math.abs(dLon) * 0.4) {
+    fromPlace = dLat >= 0 ? "top" : "bottom";
+    toPlace = dLat >= 0 ? "bottom" : "top";
+  } else {
+    fromPlace = dLon <= 0 ? "left" : "right";
+    toPlace = dLon <= 0 ? "right" : "left";
+  }
+
   fromMarker = new maplibregl.Marker({
-    element: createEndpointBadgeElement("from", fromArea.zone_name),
+    element: createEndpointBadgeElement("from", fromArea.zone_name, fromPlace),
     anchor: "center",
   })
     .setLngLat([fromArea.longitude, fromArea.latitude])
     .addTo(m);
 
   toMarker = new maplibregl.Marker({
-    element: createEndpointBadgeElement("to", toArea.zone_name),
+    element: createEndpointBadgeElement("to", toArea.zone_name, toPlace),
     anchor: "center",
   })
     .setLngLat([toArea.longitude, toArea.latitude])
@@ -407,7 +477,14 @@ function startAmbientLoop() {
 
         for (let k = 0; k < count; k++) {
           const tParam = (phase + k / count) % 1;
-          const coord = evaluateQuadraticArc(arc.from, arc.to, tParam);
+          const coord = arc.polyline
+            ? evaluatePolyline(
+                arc.polyline.coords,
+                arc.polyline.cumDist,
+                arc.polyline.totalDist,
+                tParam
+              )
+            : evaluateQuadraticArc(arc.from, arc.to, tParam);
           const edgeFade = Math.min(tParam / 0.1, (1 - tParam) / 0.1, 1);
           const opacity = (arc.dimmed ? 0.22 : 0.92) * edgeFade;
 
@@ -568,6 +645,8 @@ function syncGeoJsonSources() {
       medians: props.medians,
       selectedMovement: props.selectedMovement,
       hoveredArcKey,
+      pathMode: settings.movementPathMode,
+      streetRoutes: streetRoutes.value,
     });
     movementsSource.setData(builtMov.geoJson);
     activeArcs = builtMov.arcs;
@@ -949,11 +1028,39 @@ function getFitPadding(kind: "area" | "movement"): maplibregl.PaddingOptions {
   };
 }
 
+let savedCamera: { center: [number, number]; zoom: number } | null = null;
+
+function captureCameraBeforeFocus() {
+  const m = map.value;
+  if (!m || savedCamera !== null) return;
+  const c = m.getCenter();
+  savedCamera = { center: [c.lng, c.lat], zoom: m.getZoom() };
+}
+
+function restorePreviousCamera() {
+  const m = map.value;
+  if (!m || !savedCamera) {
+    savedCamera = null;
+    return;
+  }
+  const target = savedCamera;
+  savedCamera = null;
+  m.easeTo({
+    center: target.center,
+    zoom: target.zoom,
+    duration: 500,
+  });
+}
+
+defineExpose({ restorePreviousCamera });
+
 function scheduleFitArea(zoneId: string) {
+  captureCameraBeforeFocus();
   void nextTick(() => fitAreaBounds(zoneId));
 }
 
 function scheduleFitMovement(fromId: string, toId: string) {
+  captureCameraBeforeFocus();
   void nextTick(() => fitMovementBounds(fromId, toId));
 }
 
@@ -971,14 +1078,16 @@ function fitAreaBounds(zoneId: string) {
   const sw = bounds.getSouthWest();
   const approxArea = Math.abs((ne.lat - sw.lat) * (ne.lng - sw.lng));
 
-  let maxZoom = 15;
-  if (approxArea < 0.000001) maxZoom = 18;
-  else if (approxArea < 0.00001) maxZoom = 16.5;
+  // Balanced neighborhood-preserving zoom caps (avoids over-zooming tiny zones to z18)
+  let maxZoom = 15.0;
+  if (approxArea < 0.0000015) maxZoom = 16.6;
+  else if (approxArea < 0.000015) maxZoom = 15.8;
 
   m.fitBounds(bounds, {
     padding: getFitPadding("area"),
+    bearing: m.getBearing(),
     maxZoom,
-    duration: 550,
+    duration: 500,
   });
 }
 
@@ -993,10 +1102,20 @@ function fitMovementBounds(fromId: string, toId: string) {
     .extend([fromArea.longitude, fromArea.latitude])
     .extend([toArea.longitude, toArea.latitude]);
 
+  if (settings.movementPathMode !== "arcs" && streetRoutes.value) {
+    const polyline = getStreetRoutePolyline(fromId, toId, streetRoutes.value);
+    if (polyline) {
+      for (const pt of polyline.coords) {
+        bounds.extend(pt);
+      }
+    }
+  }
+
   m.fitBounds(bounds, {
     padding: getFitPadding("movement"),
-    maxZoom: 16,
-    duration: 550,
+    bearing: m.getBearing(),
+    maxZoom: 16.0,
+    duration: 500,
   });
 }
 
@@ -1017,12 +1136,24 @@ onMounted(() => {
     ],
     scrollZoom: true,
     doubleClickZoom: true,
+    dragRotate: true,
+    pitchWithRotate: true,
     touchZoomRotate: true,
     touchPitch: true,
+    maxPitch: 68,
     attributionControl: false,
   });
 
+  m.touchZoomRotate.enableRotation();
   m.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
+
+  const syncCameraOrientation = () => {
+    mapBearing.value = m.getBearing();
+    mapPitch.value = m.getPitch();
+  };
+  m.on("rotate", syncCameraOrientation);
+  m.on("pitch", syncCameraOrientation);
+  m.on("moveend", syncCameraOrientation);
 
   map.value = m;
 
@@ -1118,17 +1249,30 @@ onMounted(() => {
         const key = String(hit.properties["arc_key"] ?? "");
         const fromId = String(hit.properties["from_id"] ?? "");
         const toId = String(hit.properties["to_id"] ?? "");
+        const isCorridor = Boolean(hit.properties["is_corridor"]);
         if (key && fromId && toId) {
           m.getCanvas().style.cursor = "pointer";
           setHoveredArea(null);
           setHoveredArc(key);
-          hoverTarget.value = {
-            kind: "movement",
-            fromId,
-            toId,
-            x: e.point.x,
-            y: e.point.y,
-          };
+          if (isCorridor) {
+            hoverTarget.value = {
+              kind: "corridor",
+              streetName: String(hit.properties["street_name"] ?? ""),
+              fromId,
+              toId,
+              value: Number(hit.properties["value"] ?? 0),
+              x: e.point.x,
+              y: e.point.y,
+            };
+          } else {
+            hoverTarget.value = {
+              kind: "movement",
+              fromId,
+              toId,
+              x: e.point.x,
+              y: e.point.y,
+            };
+          }
           return;
         }
       }
@@ -1168,9 +1312,12 @@ onMounted(() => {
         const fromId = String(hit.properties["from_id"] ?? "");
         const toId = String(hit.properties["to_id"] ?? "");
         if (fromId && toId) {
+          const sameMov =
+            props.selectedMovement?.fromId === fromId &&
+            props.selectedMovement?.toId === toId;
           emit("select-area", null);
           emit("select-movement", { fromId, toId });
-          scheduleFitMovement(fromId, toId);
+          if (sameMov) scheduleFitMovement(fromId, toId);
           return;
         }
       }
@@ -1178,12 +1325,15 @@ onMounted(() => {
 
     const zoneId = findAreaAtPoint(e.point);
     if (zoneId) {
+      const sameArea = props.selectedAreaId === zoneId;
       emit("select-movement", null);
       emit("select-area", zoneId);
-      scheduleFitArea(zoneId);
+      if (sameArea) scheduleFitArea(zoneId);
       return;
     }
 
+    // Dismissing by tapping empty map leaves the user at their current camera position
+    savedCamera = null;
     emit("select-area", null);
     emit("select-movement", null);
   });
@@ -1241,7 +1391,18 @@ watch(
   }
 );
 
-// React to data, view, date, hour, minute, dataMode, or selection changes
+// Lazy-load Bologna OSM street routes whenever needed (Street Arteries / Hybrid views)
+watch(
+  [() => props.view, () => settings.movementPathMode],
+  ([v, mode]) => {
+    if (mode !== "arcs" && (v === View.Movements || v === View.Medians)) {
+      void loadStreetRoutes();
+    }
+  },
+  { immediate: true }
+);
+
+// React to data, view, date, hour, minute, dataMode, pathMode, streetRoutes, or selection changes
 watch(
   [
     () => props.areas,
@@ -1250,6 +1411,8 @@ watch(
     () => props.hour,
     () => props.minute,
     () => settings.dataMode,
+    () => settings.movementPathMode,
+    () => streetRoutes.value,
     () => props.crowding,
     () => props.attendance,
     () => props.movements,
@@ -1328,6 +1491,13 @@ watch(
         </svg>
       </button>
     </div>
+    <MapCompass
+      :bearing="mapBearing"
+      :pitch="mapPitch"
+      :has-install-below-3d="canShowInstallButton"
+      @rotate="handleCompassRotate"
+      @reset-north="handleResetNorth"
+    />
   </div>
 </template>
 
@@ -1416,23 +1586,28 @@ watch(
 
 <style lang="scss">
 // MapLibre HTML endpoint badges for selected movement FROM -> TO
+// Zero-sized wrapper anchored at the exact polygon centroid so the dot is dead-center
+// and the label pill floats neatly around it without shifting the dot off-center.
 .endpoint-marker {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+  position: relative;
+  width: 0;
+  height: 0;
   pointer-events: none;
-  transform: translateY(-2px);
 
   .endpoint-dot {
-    width: 12px;
-    height: 12px;
+    position: absolute;
+    left: 0;
+    top: 0;
+    transform: translate(-50%, -50%);
+    width: 13px;
+    height: 13px;
     border-radius: 50%;
-    flex-shrink: 0;
     border: 2.5px solid #ffffff;
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
   }
 
   .endpoint-pill {
+    position: absolute;
     display: inline-flex;
     align-items: center;
     gap: 5px;
@@ -1448,6 +1623,30 @@ watch(
     font-weight: 600;
     color: var(--md-on-surface);
     white-space: nowrap;
+  }
+
+  &.place-top .endpoint-pill {
+    left: 0;
+    bottom: 12px;
+    transform: translateX(-50%);
+  }
+
+  &.place-bottom .endpoint-pill {
+    left: 0;
+    top: 12px;
+    transform: translateX(-50%);
+  }
+
+  &.place-left .endpoint-pill {
+    right: 12px;
+    top: 0;
+    transform: translateY(-50%);
+  }
+
+  &.place-right .endpoint-pill {
+    left: 12px;
+    top: 0;
+    transform: translateY(-50%);
   }
 
   .endpoint-tag {

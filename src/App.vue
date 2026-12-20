@@ -185,6 +185,7 @@ const isAppLoading = computed(
 );
 
 // Selection state for M3E Bottom Sheet (declared before activity curves so TimeMachine mirrors Details!)
+const mapViewRef = ref<InstanceType<typeof MapView> | null>(null);
 const selectedAreaId = ref<string | null>(null);
 const selectedMovement = ref<SelectedMovement | null>(null);
 const hasSelection = computed(
@@ -215,6 +216,7 @@ const yearlyActivity = computed<{ epochMs: number; value: number }[]>(() => {
     .sort((a, b) => a - b);
 
   const selZone = selectedAreaId.value;
+  const selMov = selectedMovement.value;
   const rawPoints: { epochMs: number; value: number }[] = [];
   let peak = 0;
 
@@ -222,7 +224,18 @@ const yearlyActivity = computed<{ epochMs: number; value: number }[]>(() => {
     const payload = yearlyStats.value[`${yr}:${slot}`];
     if (!payload) continue;
 
-    if (selZone) {
+    if (selMov && payload.pairs) {
+      const p = payload.pairs[`${selMov.fromId}|${selMov.toId}`];
+      if (!p) continue;
+      for (let i = 0; i < payload.dates.length; i++) {
+        const v = view.value === View.Medians ? (p.m[i] ?? 0) : (p.p[i] ?? 0);
+        if (v > peak) peak = v;
+        rawPoints.push({
+          epochMs: Date.parse(`${payload.dates[i]}T12:00:00Z`),
+          value: v,
+        });
+      }
+    } else if (selZone) {
       const z = payload.zones[selZone];
       if (!z) continue;
       for (let i = 0; i < payload.dates.length; i++) {
@@ -520,6 +533,7 @@ const handleSelectAreaFromSheet = (zoneId: string) => {
 const clearSelection = () => {
   selectedAreaId.value = null;
   selectedMovement.value = null;
+  mapViewRef.value?.restorePreviousCamera();
 };
 
 // Fetch data automatically when user scrubs to a new date (debounced slightly for smooth fling)
@@ -639,6 +653,7 @@ onBeforeUnmount(() => {
 
   <main>
     <MapView
+      ref="mapViewRef"
       :view="view"
       :maps="maps"
       :date="date"

@@ -6,7 +6,7 @@
  * repeat Cloudflare Worker, D1, and R2 calls across reloads and sessions.
  */
 
-const CACHE_NAME = "bwfm-api-v1";
+const CACHE_NAME = "bwfm-api-v2";
 const CACHED_AT_HEADER = "X-BWFM-Cached-At";
 const TTL_MS_HEADER = "X-BWFM-Ttl-Ms";
 const MAX_CACHE_ENTRIES = 220;

@@ -20,6 +20,7 @@
     "tiles:upload": "tsx --tsconfig tsconfig.backend.json src/backend/controllers/upload_tiles.ts",
     "stats:build": "tsx --tsconfig tsconfig.backend.json src/backend/controllers/build_yearly_stats.ts",
     "stats:upload": "tsx --tsconfig tsconfig.backend.json src/backend/controllers/build_yearly_stats.ts --upload",
+    "routes:build": "tsx --tsconfig tsconfig.backend.json src/backend/controllers/build_street_routes.ts",
     "typecheck": "tsc -p tsconfig.backend.json --noEmit && vue-tsc -p tsconfig.frontend.json --noEmit",
     "deploy": "npm run build && wrangler deploy"
   },

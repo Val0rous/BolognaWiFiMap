@@ -8,10 +8,9 @@
  * - Hashed Vite assets (`/assets/*`), app icons, fonts, and Protomaps glyphs/sprites: Cache-first / stale-while-revalidate
  */
 
-const SHELL_CACHE = "bwfm-shell-v4";
+const SHELL_CACHE = "bwfm-shell-v6";
 const PRECACHE_URLS = [
   "/",
-  "/manifest.webmanifest",
   "/icons/favicon.svg",
   "/icons/icon.svg",
   "/icons/icon-192.png",
@@ -70,11 +69,14 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
+  // Never cache-first the web manifest — always fetch fresh so title/theme_color updates apply immediately
+  if (url.pathname === "/manifest.webmanifest") return;
+
   const isSameOriginAsset =
     url.origin === self.location.origin &&
     (url.pathname.startsWith("/assets/") ||
       url.pathname.startsWith("/icons/") ||
-      url.pathname === "/manifest.webmanifest");
+      url.pathname.startsWith("/data/"));
 
   const isExternalFontOrSprite =
     url.hostname === "fonts.googleapis.com" ||

@@ -1,4 +1,4 @@
-# Bologna WiFi Map
+# Bologna Wi-Fi Map
 
 Interactive geospatial data visualization of **Comune di Bologna's public Wi-Fi open data** (crowding, attendance, and origin-destination pedestrian movements across 81 city zones from 2021 to present).
 
@@ -362,6 +362,7 @@ Standalone static HTML pages are generated automatically during `npm run build` 
 | `npm run tiles:upload` | Yes (Remote R2) | Upload local `data/tiles/*.pmtiles` to R2 (`bologna-tiles/bologna/`) |
 | `npm run stats:build` | No (Local) | Build precompiled `data/stats/yearly/YYYY.json` rollups from local SQLite |
 | `npm run stats:upload` | Yes (Remote R2) | Build & upload yearly JSON rollups to private R2 bucket `bologna-stats` |
+| `npm run routes:build` | No (Local + OSM) | Precompute shortest Bologna OSM street routes (`public/data/street-routes.json`) for Street Arteries & Hybrid O-D modes |
 
 ---
 

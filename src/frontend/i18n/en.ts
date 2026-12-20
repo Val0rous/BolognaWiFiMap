@@ -1,6 +1,6 @@
 const en = {
   app: {
-    title: "Bologna WiFi Map",
+    title: "Bologna Wi-Fi Map",
     openDataAlt: "Open Data Bologna",
   },
   theme: {
@@ -16,23 +16,23 @@ const en = {
     intro:
       "Open Data is public information published freely by institutions under open licenses, so anyone can access, analyze, verify, and build services on top of it without restrictions.",
     bolognaDetail:
-      "Every metric on this map comes from Comune di Bologna's public Wi-Fi datasets — anonymous, aggregated hourly measurements of crowding, attendance, and origin-destination pedestrian flows across 81 city areas, updated daily since 2021.",
+      "Every metric on this map comes from Comune di Bologna's public Wi-Fi datasets: anonymous, aggregated hourly measurements of crowding, attendance, and origin-destination pedestrian flows across 81 city areas, updated daily since 2021.",
     datasetsTitle: "Datasets powering this map",
-    datasetCrowding: "Crowding (Affollamento) — average simultaneous presence per zone",
-    datasetAttendance: "Attendance (Affluenza) — hourly footfall across each coverage area",
-    datasetMovements: "Movements Matrix (Matrice Spostamenti) — hourly transitions & median travel time between zones",
+    datasetCrowding: "Crowding (Affollamento): average simultaneous presence per zone",
+    datasetAttendance: "Attendance (Affluenza): hourly footfall across each coverage area",
+    datasetMovements: "Movements Matrix (Matrice Spostamenti): hourly transitions & median travel time between zones",
     visitPortal: "Visit Open Data Bologna",
   },
   guide: {
-    title: "Bologna WiFi Map Guide",
+    title: "Bologna Wi-Fi Map Guide",
     tabGuide: "Guide",
     tabAbout: "About",
-    openBtn: "About & how to use Bologna WiFi Map",
+    openBtn: "About & how to use Bologna Wi-Fi Map",
     subtitle:
       "Explore how crowds gather and move across 81 Bologna public Wi-Fi zones, hour by hour from 2021 to today.",
     viewsTitle: "Map Views",
     areasDesc: "All 81 Wi-Fi coverage zones. Tap any polygon to inspect its daily profile.",
-    crowdingDesc: "Simultaneous density per zone — brighter orange and a warm glow mark the busiest spots.",
+    crowdingDesc: "Simultaneous density per zone. Brighter orange and a warm glow mark the busiest spots.",
     attendanceDesc: "Hourly footfall passing through each zone, accented by expanding ripple rings.",
     passengersDesc: "Hourly trips between zones. Darker zones are filling up; lighter zones are emptying out.",
     mediansDesc: "Median travel time between zones. Tap an arc to see Haversine distance and estimated speed.",
@@ -45,7 +45,7 @@ const en = {
       "Tap 3D for the living skyline, or click any area/arc to open 24h charts you can scrub directly.",
     aboutTitle: "About & Credits",
     aboutStory:
-      "Originally created in 2025 as my BSc thesis in Computer Science & Software Engineering, and modernized into a source-available, self-hosted urban digital twin — built to help people better understand the pulse, rhythms, and mobility of their own city.",
+      "Originally created in 2025 as my BSc thesis in Computer Science & Software Engineering, and modernized into a source-available, self-hosted urban digital twin to help people better understand the pulse, rhythms, and mobility of their own city.",
     statZonesValue: "81",
     statZonesLabel: "Wi-Fi zones",
     statArchiveValue: "2021+",
@@ -61,7 +61,7 @@ const en = {
       "Built with Vue 3, TypeScript, Hono on Cloudflare Workers, D1 SQLite, and R2 storage with daily automated sync.",
     archPrivacyTitle: "Privacy-first",
     archPrivacyDesc:
-      "Zero ads, zero analytics, and zero cookies — visited days and charts are cached strictly on your device.",
+      "Zero ads, zero analytics, and zero cookies. Visited days and charts are cached strictly on your device.",
     sourceCode: "Source code",
     followGithub: "Follow me on GitHub",
     attributionsLabel: "Map & Data Attributions",
@@ -83,6 +83,8 @@ const en = {
     default: "Streets",
     satellite: "Satellite",
     terrain: "Terrain",
+    compassHint: "Drag to rotate, click to reset North",
+    resetNorth: "Reset North",
   },
   timeMachine: {
     day: "Day",
@@ -107,6 +109,12 @@ const en = {
     timeScrubDesc: "Scroll every minute (e.g. 17:50) when interpolated, or snap to discrete hours",
     continuous: "Continuous",
     discrete: "Discrete hours",
+    movementStyle: "Movement paths",
+    movementStyleDesc:
+      "Aggregate flows onto real Bologna streets, show street path on click, or use classic arcs",
+    modeArteries: "Streets",
+    modeHybrid: "Hybrid",
+    modeArcs: "Arcs",
     skyline3d: "3D Living Skyline",
     skyline3dDesc: "Extrude Wi-Fi zones vertically based on activity across all 4 data views",
     ambientAnimations: "Ambient animations",
@@ -157,6 +165,8 @@ const en = {
     inflow: "In",
     outflow: "Out",
     distance: "Distance",
+    streetDistance: "Street distance",
+    directDistance: "Direct distance",
     avgSpeed: "Est. speed",
     fromBadge: "FROM",
     toBadge: "TO",
@@ -170,7 +180,7 @@ const en = {
     noData: "No {metric} data recorded for {date}",
     notPublishedYet: "{metric} data for {date} hasn't been published yet",
     jumpToLatest: "Jump to latest",
-    fetchError: "Couldn't load data for {date} — check your connection",
+    fetchError: "Couldn't load data for {date}. Check your connection.",
     retry: "Retry",
   },
   loading: {
@@ -186,7 +196,7 @@ const en = {
     privacyUpdated: "Last updated: December 2026",
     privacyZeroTitle: "Zero tracking, zero cookies",
     privacyZeroBody:
-      "Bologna WiFi Map does not use cookies, user accounts, advertising SDKs, or third-party analytics. No personal profile or browsing history is ever collected or sold.",
+      "Bologna Wi-Fi Map does not use cookies, user accounts, advertising SDKs, or third-party analytics. No personal profile or browsing history is ever collected or sold.",
     privacyLocalTitle: "On-device storage only",
     privacyLocalBody:
       "Your preferences (theme, language, animation settings) are saved in browser localStorage, and previously visited dates and charts are cached in browser Cache Storage purely for faster loads. This data never leaves your device.",
@@ -212,7 +222,7 @@ const en = {
     openGithubIssues: "Open GitHub Issues",
     thanksTitle: "Thank You & Acknowledgements",
     thanksIntro:
-      "Bologna WiFi Map wouldn't exist without open public data and the extraordinary open-source mapping and web communities.",
+      "Bologna Wi-Fi Map wouldn't exist without open public data and the extraordinary open-source mapping and web communities.",
     thanksOpenDataTitle: "Public Open Data",
     thanksOpenDataBody:
       "Thank you to Comune di Bologna's Open Data team for maintaining public, machine-readable urban Wi-Fi datasets since 2021, and to Regione Emilia-Romagna Geoportale & AGEA for high-resolution 20 cm/px aerial orthophotos.",
@@ -225,12 +235,12 @@ const en = {
     thanksClose: "Close",
   },
   pwa: {
-    installTitle: "Install Bologna WiFi Map",
+    installTitle: "Install Bologna Wi-Fi Map",
     installDesc: "Full-screen app with cached historical data",
     iosHint: "Tap Share, then 'Add to Home Screen'",
     installBtn: "Install",
     dismiss: "Dismiss",
-    modalTitle: "Install Bologna WiFi Map",
+    modalTitle: "Install Bologna Wi-Fi Map",
     modalSubtitle:
       "Add the app to your device for a smoother, faster way to explore Bologna's live urban twin.",
     benefitsTitle: "Why install?",
@@ -241,10 +251,10 @@ const en = {
     benefitUpdatesTitle: "Always up to date",
     benefitUpdatesDesc: "Automatic background updates with zero app-store friction or manual re-installs.",
     optionsTitle: "Install option",
-    pwaOptionTitle: "Bologna WiFi Map",
+    pwaOptionTitle: "Bologna Wi-Fi Map",
     pwaOptionBadge: "Recommended",
     pwaOptionDesc: "Instant one-tap install powered by your browser.",
-    pwaInstallCta: "Install Bologna WiFi Map",
+    pwaInstallCta: "Install Bologna Wi-Fi Map",
     iosStep1: "Tap the Share button in Safari's toolbar",
     iosStep2: "Scroll down and choose 'Add to Home Screen'",
     genericBrowserHint: "Open your browser menu and select 'Install App' or 'Add to Dock'.",
@@ -256,6 +266,9 @@ const en = {
     to: "To",
     movements: "Passengers",
     medianMovements: "Median time",
+    corridorFlow: "corridor flow",
+    unnamedStreet: "Pedestrian corridor",
+    topFlow: "Top flow",
     noData: "No data",
   },
 } as const;

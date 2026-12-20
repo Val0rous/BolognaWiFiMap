@@ -44,19 +44,22 @@ yearlyRoute.get("/", async (c) => {
     : "public, max-age=1800, s-maxage=43200";
 
   try {
-    // 1. Primary path: read precompiled slice JSON straight from private R2 `bologna-stats` (0 D1 reads)
+    // 1. Primary path: read precompiled slice JSON straight from private R2 `bologna-stats` (0 D1 reads).
+    // Automatically fall through & refresh if a legacy pre-v2 slice is missing per-pair `pairs` data.
     if (c.env.STATS) {
       const obj = await c.env.STATS.get(yearlyStatsR2Key(year, slot));
       if (obj) {
         const rawJson = await obj.text();
-        return new Response(`{"success":true,"results":${rawJson}}`, {
-          status: 200,
-          headers: {
-            "Content-Type": "application/json; charset=utf-8",
-            "Cache-Control": cacheHeader,
-            "X-Stats-Source": "r2",
-          },
-        });
+        if (rawJson.includes('"pairs":')) {
+          return new Response(`{"success":true,"results":${rawJson}}`, {
+            status: 200,
+            headers: {
+              "Content-Type": "application/json; charset=utf-8",
+              "Cache-Control": cacheHeader,
+              "X-Stats-Source": "r2",
+            },
+          });
+        }
       }
     }
 

@@ -6,14 +6,19 @@ export interface YearlySeries {
   label: string;
   values: number[];
   color: string;
+  formatValue?: (val: number) => string;
 }
 
-const props = defineProps<{
-  year: number;
-  dates: string[];
-  series: YearlySeries[];
-  selectedDate: string;
-}>();
+const props = withDefaults(
+  defineProps<{
+    year: number;
+    dates: string[];
+    series: YearlySeries[];
+    selectedDate: string;
+    independentScales?: boolean;
+  }>(),
+  { independentScales: false }
+);
 
 const emit = defineEmits<{
   "update:date": [date: string];
@@ -110,16 +115,25 @@ const activeX = computed(() => {
 });
 
 const renderedSeries = computed(() => {
-  const maxVal = sharedMax.value;
+  const shared = sharedMax.value;
   return props.series.map((s, idx) => {
-    const paths = buildPolylinePath(s.values, maxVal);
+    let seriesMax = shared;
+    if (props.independentScales) {
+      let localMax = 0;
+      for (const v of s.values) {
+        if (v > localMax) localMax = v;
+      }
+      seriesMax = localMax || 1;
+    }
+    const paths = buildPolylinePath(s.values, seriesMax);
     const activeVal = activeIndex.value >= 0 ? (s.values[activeIndex.value] ?? 0) : 0;
-    const activeY = PAD_T + PLOT_H - (Math.max(0, activeVal) / maxVal) * PLOT_H;
+    const activeY = PAD_T + PLOT_H - (Math.max(0, activeVal) / seriesMax) * PLOT_H;
     return {
       id: `yr-grad-${idx}-${s.label.replace(/\s+/g, "")}`,
       ...s,
       paths,
       activeVal,
+      formattedVal: s.formatValue ? s.formatValue(activeVal) : activeVal.toLocaleString(),
       activeY,
     };
   });
@@ -268,7 +282,7 @@ const onPointerUp = (e: PointerEvent) => {
       <div v-for="s in renderedSeries" :key="s.label" class="legend-item">
         <span class="legend-dot" :style="{ backgroundColor: s.color }" />
         <span class="legend-label">{{ s.label }}</span>
-        <strong class="legend-value">{{ s.activeVal.toLocaleString() }}</strong>
+        <strong class="legend-value">{{ s.formattedVal }}</strong>
       </div>
     </div>
   </div>

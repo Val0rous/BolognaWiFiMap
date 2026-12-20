@@ -89,9 +89,9 @@ function renderCards(page: StaticLegalPage, msg: MessageSchema): string {
 }
 
 function pageTitle(page: StaticLegalPage, msg: MessageSchema): string {
-  if (page === "privacy") return `${msg.legal.privacyTitle} — ${msg.app.title}`;
-  if (page === "terms") return `${msg.legal.termsTitle} — ${msg.app.title}`;
-  return `${msg.legal.thanksTitle} — ${msg.app.title}`;
+  if (page === "privacy") return `${msg.legal.privacyTitle} | ${msg.app.title}`;
+  if (page === "terms") return `${msg.legal.termsTitle} | ${msg.app.title}`;
+  return `${msg.legal.thanksTitle} | ${msg.app.title}`;
 }
 
 function pageDescription(page: StaticLegalPage, msg: MessageSchema): string {

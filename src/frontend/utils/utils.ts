@@ -110,13 +110,18 @@ export function epochMsToDateHour(epochMs: number): {
 /**
  * Sample an hourly 24-element series either raw (exact integer hour) or linearly interpolated
  * between `hour` and `hour + 1` (or `nextDayHour0` when crossing 23:xx -> 00:00).
+ *
+ * When `treatZeroAsMissing` is true (used for intensive metrics like median travel time where
+ * `0` means "No data" rather than 0 seconds), never linearly ramp toward/from `0` — otherwise
+ * interpolated durations near a no-data hour approach 0s and speed shoots to infinity!
  */
 export function sampleHourlyValue(
   series: readonly number[] | undefined,
   hour: number,
   minute: number,
   interpolated: boolean,
-  nextDayHour0?: number
+  nextDayHour0?: number,
+  treatZeroAsMissing = false
 ): number {
   if (!series) return NaN;
   const v0 = series[hour];
@@ -125,7 +130,26 @@ export function sampleHourlyValue(
 
   const frac = Math.max(0, Math.min(1, minute / 60));
   const v1 = hour < 23 ? (series[hour + 1] ?? v0) : (nextDayHour0 ?? v0);
+
+  if (treatZeroAsMissing && (v0 <= 0 || v1 <= 0)) {
+    if (v0 <= 0 && v1 <= 0) return 0;
+    return frac < 0.5 ? v0 : v1;
+  }
+
   return v0 + (v1 - v0) * frac;
+}
+
+/**
+ * Sample an hourly median-time series without ever interpolating toward `0` ("No data").
+ */
+export function sampleHourlyMedian(
+  series: readonly number[] | undefined,
+  hour: number,
+  minute: number,
+  interpolated: boolean,
+  nextDayHour0?: number
+): number {
+  return sampleHourlyValue(series, hour, minute, interpolated, nextDayHour0, true);
 }
 
 /**

@@ -2,11 +2,13 @@ import { computed, reactive, watch } from "vue";
 
 export type DataDisplayMode = "raw" | "interpolated";
 export type TimeScrubMode = "continuous" | "discrete";
+export type MovementPathMode = "arteries" | "hybrid" | "arcs";
 export type TimelapseSpeed = 0.5 | 1 | 2;
 
 export interface AppSettings {
   dataMode: DataDisplayMode;
   timeScrubMode: TimeScrubMode;
+  movementPathMode: MovementPathMode;
   skyline3d: boolean;
   ambientAnimations: boolean;
   timelapseSpeed: TimelapseSpeed;
@@ -18,6 +20,7 @@ function loadSettings(): AppSettings {
   const defaults: AppSettings = {
     dataMode: "interpolated",
     timeScrubMode: "continuous",
+    movementPathMode: "arteries",
     skyline3d: false,
     ambientAnimations: true,
     timelapseSpeed: 1,
@@ -29,6 +32,10 @@ function loadSettings(): AppSettings {
     return {
       dataMode: parsed.dataMode === "raw" ? "raw" : "interpolated",
       timeScrubMode: parsed.timeScrubMode === "discrete" ? "discrete" : "continuous",
+      movementPathMode:
+        parsed.movementPathMode === "hybrid" || parsed.movementPathMode === "arcs"
+          ? parsed.movementPathMode
+          : "arteries",
       skyline3d: Boolean(parsed.skyline3d),
       ambientAnimations: parsed.ambientAnimations !== false,
       timelapseSpeed:

@@ -185,7 +185,7 @@ export async function fetchYearlyStats(
 
   const url = `/api/yearly?year=${year}&slot=${encodeURIComponent(slot)}`;
   const cached = await readCachedJson<YearlyStatsPayload>(url);
-  if (cached) {
+  if (cached && cached.pairs !== undefined) {
     cache.value = {
       ...cache.value,
       [key]: cached,

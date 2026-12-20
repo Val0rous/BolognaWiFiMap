@@ -1,5 +1,6 @@
 import type { SqlAdapter } from "@backend/utils/DatabaseHelper";
 import type {
+  YearlyPairSeries,
   YearlyStatsPayload,
   YearlyStatsSlot,
   YearlyZoneSeries,
@@ -22,7 +23,6 @@ export function isValidYearlySlot(value: string): value is YearlyStatsSlot {
 
 const MAX_CROWDING_EXPR = `MAX(${HOUR_SLOTS.map((h) => `avg_crowding_${h}`).join(", ")})`;
 const MAX_ATTENDANCE_EXPR = `MAX(${HOUR_SLOTS.map((h) => `avg_attendance_${h}`).join(", ")})`;
-const SUM_PASS_EXPR = HOUR_SLOTS.map((h) => `tot_pass_${h}`).join(" + ");
 
 interface SlotCrowdingRow {
   date: string;
@@ -31,14 +31,9 @@ interface SlotCrowdingRow {
   val_a: number;
 }
 
-interface SlotFlowRow {
-  date: string;
-  zone_id: string;
-  val_pass: number;
-}
-
 /**
  * Computes compact precomputed yearly rollups for all 25 slots (`max` + discrete hours `00`..`23`)
+ * including per-zone series and per-directed-pair movement/median series,
  * for storage in the private `bologna-stats` R2 bucket (`yearly/YYYY/{slot}.json`).
  */
 export class YearlyStatsModel {
@@ -54,9 +49,18 @@ export class YearlyStatsModel {
 
     const cExpr = slot === "max" ? MAX_CROWDING_EXPR : `avg_crowding_${slot}`;
     const aExpr = slot === "max" ? MAX_ATTENDANCE_EXPR : `avg_attendance_${slot}`;
-    const passExpr = slot === "max" ? SUM_PASS_EXPR : `tot_pass_${slot}`;
+    const movCols =
+      slot === "max"
+        ? [
+            "date",
+            "zone_id_from",
+            "zone_id_to",
+            ...HOUR_SLOTS.map((h) => `tot_pass_${h}`),
+            ...HOUR_SLOTS.map((h) => `percentile_50_${h}`),
+          ].join(", ")
+        : `date, zone_id_from, zone_id_to, tot_pass_${slot} AS val_p, percentile_50_${slot} AS val_m`;
 
-    const [caRows, outflowRows, inflowRows] = await Promise.all([
+    const [caRows, movRows] = await Promise.all([
       this.db.all<SlotCrowdingRow>(
         `SELECT date, zone_id, ${cExpr} AS val_c, ${aExpr} AS val_a
          FROM crowding_attendance
@@ -64,18 +68,10 @@ export class YearlyStatsModel {
          ORDER BY date ASC, zone_id ASC`,
         [startDate, endDate]
       ),
-      this.db.all<SlotFlowRow>(
-        `SELECT date, zone_id_from AS zone_id, SUM(${passExpr}) AS val_pass
+      this.db.all<Record<string, unknown>>(
+        `SELECT ${movCols}
          FROM movements
-         WHERE date BETWEEN ? AND ? AND zone_id_from != zone_id_to
-         GROUP BY date, zone_id_from`,
-        [startDate, endDate]
-      ),
-      this.db.all<SlotFlowRow>(
-        `SELECT date, zone_id_to AS zone_id, SUM(${passExpr}) AS val_pass
-         FROM movements
-         WHERE date BETWEEN ? AND ? AND zone_id_from != zone_id_to
-         GROUP BY date, zone_id_to`,
+         WHERE date BETWEEN ? AND ? AND zone_id_from != zone_id_to`,
         [startDate, endDate]
       ),
     ]);
@@ -87,13 +83,10 @@ export class YearlyStatsModel {
       dateSet.add(r.date);
       zoneSet.add(r.zone_id);
     }
-    for (const r of outflowRows) {
-      dateSet.add(r.date);
-      zoneSet.add(r.zone_id);
-    }
-    for (const r of inflowRows) {
-      dateSet.add(r.date);
-      zoneSet.add(r.zone_id);
+    for (const r of movRows) {
+      dateSet.add(String(r.date));
+      zoneSet.add(String(r.zone_id_from));
+      zoneSet.add(String(r.zone_id_to));
     }
 
     const dates = Array.from(dateSet).sort();
@@ -127,21 +120,54 @@ export class YearlyStatsModel {
       cityAttendance[idx] = (cityAttendance[idx] ?? 0) + va;
     }
 
-    for (const r of outflowRows) {
-      const idx = dateIndex.get(r.date);
-      const z = zones[r.zone_id];
-      if (idx === undefined || !z) continue;
-      const vp = Math.max(0, Math.round(Number(r.val_pass) || 0));
-      z.out[idx] = vp;
-      cityMovements[idx] = (cityMovements[idx] ?? 0) + vp;
-    }
+    const pairs: Record<string, YearlyPairSeries> = {};
 
-    for (const r of inflowRows) {
-      const idx = dateIndex.get(r.date);
-      const z = zones[r.zone_id];
-      if (idx === undefined || !z) continue;
-      const vp = Math.max(0, Math.round(Number(r.val_pass) || 0));
-      z.in[idx] = vp;
+    for (const r of movRows) {
+      const idx = dateIndex.get(String(r.date));
+      const fromId = String(r.zone_id_from);
+      const toId = String(r.zone_id_to);
+      if (idx === undefined) continue;
+
+      let pass = 0;
+      let med = 0;
+
+      if (slot === "max") {
+        let weightedMedSum = 0;
+        let medWeight = 0;
+        for (const h of HOUR_SLOTS) {
+          const vp = Math.max(0, Math.round(Number(r[`tot_pass_${h}`]) || 0));
+          const vm = Math.max(0, Math.round(Number(r[`percentile_50_${h}`]) || 0));
+          pass += vp;
+          if (vm > 0) {
+            const w = Math.max(1, vp);
+            weightedMedSum += vm * w;
+            medWeight += w;
+          }
+        }
+        med = medWeight > 0 ? Math.round(weightedMedSum / medWeight) : 0;
+      } else {
+        pass = Math.max(0, Math.round(Number(r.val_p) || 0));
+        med = Math.max(0, Math.round(Number(r.val_m) || 0));
+      }
+
+      if (pass > 0) {
+        const zFrom = zones[fromId];
+        const zTo = zones[toId];
+        if (zFrom) zFrom.out[idx] = (zFrom.out[idx] ?? 0) + pass;
+        if (zTo) zTo.in[idx] = (zTo.in[idx] ?? 0) + pass;
+        cityMovements[idx] = (cityMovements[idx] ?? 0) + pass;
+      }
+
+      if (pass > 0 || med > 0) {
+        const pairKey = `${fromId}|${toId}`;
+        let ps = pairs[pairKey];
+        if (!ps) {
+          ps = { p: new Array<number>(n).fill(0), m: new Array<number>(n).fill(0) };
+          pairs[pairKey] = ps;
+        }
+        ps.p[idx] = pass;
+        ps.m[idx] = med;
+      }
     }
 
     return {
@@ -155,6 +181,7 @@ export class YearlyStatsModel {
         movements: cityMovements,
       },
       zones,
+      pairs,
     };
   }
 
@@ -166,7 +193,6 @@ export class YearlyStatsModel {
     const startDate = `${year}-01-01`;
     const endDate = `${year}-12-31`;
 
-    const sumCols = HOUR_SLOTS.map((h) => `SUM(tot_pass_${h}) AS p_${h}`).join(", ");
     const caCols = [
       "date",
       "zone_id",
@@ -174,23 +200,23 @@ export class YearlyStatsModel {
       ...HOUR_SLOTS.map((h) => `avg_attendance_${h}`),
     ].join(", ");
 
-    const [caRows, outflowRows, inflowRows] = await Promise.all([
+    const movCols = [
+      "date",
+      "zone_id_from",
+      "zone_id_to",
+      ...HOUR_SLOTS.map((h) => `tot_pass_${h}`),
+      ...HOUR_SLOTS.map((h) => `percentile_50_${h}`),
+    ].join(", ");
+
+    const [caRows, movRows] = await Promise.all([
       this.db.all<Record<string, unknown>>(
         `SELECT ${caCols} FROM crowding_attendance WHERE date BETWEEN ? AND ?`,
         [startDate, endDate]
       ),
       this.db.all<Record<string, unknown>>(
-        `SELECT date, zone_id_from AS zone_id, ${sumCols}
+        `SELECT ${movCols}
          FROM movements
-         WHERE date BETWEEN ? AND ? AND zone_id_from != zone_id_to
-         GROUP BY date, zone_id_from`,
-        [startDate, endDate]
-      ),
-      this.db.all<Record<string, unknown>>(
-        `SELECT date, zone_id_to AS zone_id, ${sumCols}
-         FROM movements
-         WHERE date BETWEEN ? AND ? AND zone_id_from != zone_id_to
-         GROUP BY date, zone_id_to`,
+         WHERE date BETWEEN ? AND ? AND zone_id_from != zone_id_to`,
         [startDate, endDate]
       ),
     ]);
@@ -202,13 +228,10 @@ export class YearlyStatsModel {
       dateSet.add(String(r.date));
       zoneSet.add(String(r.zone_id));
     }
-    for (const r of outflowRows) {
+    for (const r of movRows) {
       dateSet.add(String(r.date));
-      zoneSet.add(String(r.zone_id));
-    }
-    for (const r of inflowRows) {
-      dateSet.add(String(r.date));
-      zoneSet.add(String(r.zone_id));
+      zoneSet.add(String(r.zone_id_from));
+      zoneSet.add(String(r.zone_id_to));
     }
 
     const dates = Array.from(dateSet).sort();
@@ -241,6 +264,7 @@ export class YearlyStatsModel {
           movements: new Array<number>(n).fill(0),
         },
         zones,
+        pairs: {},
       };
     }
 
@@ -278,42 +302,67 @@ export class YearlyStatsModel {
       maxPayload.city.attendance[idx] = (maxPayload.city.attendance[idx] ?? 0) + maxA;
     }
 
-    for (const r of outflowRows) {
+    for (const r of movRows) {
       const idx = dateIndex.get(String(r.date));
-      const zoneId = String(r.zone_id);
+      const fromId = String(r.zone_id_from);
+      const toId = String(r.zone_id_to);
       if (idx === undefined) continue;
 
-      let totalOut = 0;
+      const pairKey = `${fromId}|${toId}`;
+      let totalPass = 0;
+      let weightedMedSum = 0;
+      let medWeight = 0;
+
       for (const h of HOUR_SLOTS) {
-        const vp = Math.max(0, Math.round(Number(r[`p_${h}`]) || 0));
-        totalOut += vp;
+        const vp = Math.max(0, Math.round(Number(r[`tot_pass_${h}`]) || 0));
+        const vm = Math.max(0, Math.round(Number(r[`percentile_50_${h}`]) || 0));
+        totalPass += vp;
+        if (vm > 0) {
+          const w = Math.max(1, vp);
+          weightedMedSum += vm * w;
+          medWeight += w;
+        }
+
         const hp = result[h];
-        const hz = hp.zones[zoneId];
-        if (hz) hz.out[idx] = vp;
-        hp.city.movements[idx] = (hp.city.movements[idx] ?? 0) + vp;
+        if (vp > 0) {
+          const hzFrom = hp.zones[fromId];
+          const hzTo = hp.zones[toId];
+          if (hzFrom) hzFrom.out[idx] = (hzFrom.out[idx] ?? 0) + vp;
+          if (hzTo) hzTo.in[idx] = (hzTo.in[idx] ?? 0) + vp;
+          hp.city.movements[idx] = (hp.city.movements[idx] ?? 0) + vp;
+        }
+
+        if (vp > 0 || vm > 0) {
+          const hpPairs = hp.pairs!;
+          let ps = hpPairs[pairKey];
+          if (!ps) {
+            ps = { p: new Array<number>(n).fill(0), m: new Array<number>(n).fill(0) };
+            hpPairs[pairKey] = ps;
+          }
+          ps.p[idx] = vp;
+          ps.m[idx] = vm;
+        }
       }
 
-      const mz = maxPayload.zones[zoneId];
-      if (mz) mz.out[idx] = totalOut;
-      maxPayload.city.movements[idx] = (maxPayload.city.movements[idx] ?? 0) + totalOut;
-    }
-
-    for (const r of inflowRows) {
-      const idx = dateIndex.get(String(r.date));
-      const zoneId = String(r.zone_id);
-      if (idx === undefined) continue;
-
-      let totalIn = 0;
-      for (const h of HOUR_SLOTS) {
-        const vp = Math.max(0, Math.round(Number(r[`p_${h}`]) || 0));
-        totalIn += vp;
-        const hp = result[h];
-        const hz = hp.zones[zoneId];
-        if (hz) hz.in[idx] = vp;
+      if (totalPass > 0) {
+        const mzFrom = maxPayload.zones[fromId];
+        const mzTo = maxPayload.zones[toId];
+        if (mzFrom) mzFrom.out[idx] = (mzFrom.out[idx] ?? 0) + totalPass;
+        if (mzTo) mzTo.in[idx] = (mzTo.in[idx] ?? 0) + totalPass;
+        maxPayload.city.movements[idx] = (maxPayload.city.movements[idx] ?? 0) + totalPass;
       }
 
-      const mz = maxPayload.zones[zoneId];
-      if (mz) mz.in[idx] = totalIn;
+      const avgMed = medWeight > 0 ? Math.round(weightedMedSum / medWeight) : 0;
+      if (totalPass > 0 || avgMed > 0) {
+        const mpPairs = maxPayload.pairs!;
+        let ps = mpPairs[pairKey];
+        if (!ps) {
+          ps = { p: new Array<number>(n).fill(0), m: new Array<number>(n).fill(0) };
+          mpPairs[pairKey] = ps;
+        }
+        ps.p[idx] = totalPass;
+        ps.m[idx] = avgMed;
+      }
     }
 
     return result;

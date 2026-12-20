@@ -19,9 +19,10 @@ import {
   formatDistanceMeters,
   formatDurationSeconds,
   formatSpeedKmh,
-  haversineDistanceMeters,
+  sampleHourlyMedian,
   sampleHourlyValue,
 } from "@/utils/utils";
+import { getMovementDistanceMeters, streetRoutes } from "@/scripts/streetRoutes";
 import { t } from "@/i18n";
 
 const props = withDefaults(
@@ -221,6 +222,38 @@ const areaYearlyFlowSeries = computed<YearlySeries[]>(() => {
   ];
 });
 
+const selectedMovementYearly = computed(() => {
+  if (!props.selectedMovement || !props.yearlyStats) return null;
+  const key = `${props.selectedMovement.fromId}|${props.selectedMovement.toId}`;
+  const existing = props.yearlyStats.pairs?.[key];
+  if (existing) return existing;
+  // Keep Day|Year toggle stable even at quiet discrete hours (e.g. 03:00) where this pair had 0 trips
+  const n = props.yearlyStats.dates.length;
+  return n > 0 ? { p: new Array<number>(n).fill(0), m: new Array<number>(n).fill(0) } : null;
+});
+
+const hasMovementYearlyData = computed(() =>
+  Boolean(props.yearlyStats && props.yearlyStats.dates.length > 0)
+);
+
+const movementYearlySeries = computed<YearlySeries[]>(() => {
+  const p = selectedMovementYearly.value;
+  if (!p) return [];
+  return [
+    {
+      label: t("sheet.passengers"),
+      values: p.p,
+      color: isDark.value ? "#B39DDB" : "#673AB7",
+    },
+    {
+      label: t("sheet.medianTime"),
+      values: p.m,
+      color: isDark.value ? "#CE93D8" : "#9C27B0",
+      formatValue: (v: number) => (v > 0 ? formatDurationSeconds(v) : t("sheet.noData")),
+    },
+  ];
+});
+
 const isInterpolated = computed(() => settings.dataMode === "interpolated");
 
 // Current hourly (or interpolated) inflow/outflow/net flow for the selected area
@@ -292,15 +325,22 @@ const movementMedians = computed<number[]>(() => {
 const passengersStats = computed(() => computeStats(movementPassengers.value));
 const mediansStats = computed(() => computeStats(movementMedians.value));
 
-const movementDistanceMeters = computed<number>(() => {
-  if (!fromArea.value || !toArea.value) return 0;
-  return haversineDistanceMeters(
+const movementDistanceInfo = computed<{ meters: number; isStreet: boolean }>(() => {
+  if (!fromArea.value || !toArea.value) return { meters: 0, isStreet: false };
+  // Touch streetRoutes.value so distance reactively upgrades once street-routes.json loads
+  void streetRoutes.value;
+  return getMovementDistanceMeters(
+    fromArea.value.zone_id,
+    toArea.value.zone_id,
     fromArea.value.latitude,
     fromArea.value.longitude,
     toArea.value.latitude,
-    toArea.value.longitude
+    toArea.value.longitude,
+    settings.movementPathMode !== "arcs"
   );
 });
+
+const movementDistanceMeters = computed<number>(() => movementDistanceInfo.value.meters);
 
 const currentAreaCrowding = computed(() => {
   const v = sampleHourlyValue(areaCrowding.value, props.hour, props.minute, isInterpolated.value);
@@ -323,7 +363,7 @@ const currentMovementPassengers = computed(() => {
 });
 
 const currentMovementMedian = computed(() => {
-  const v = sampleHourlyValue(
+  const v = sampleHourlyMedian(
     movementMedians.value,
     props.hour,
     props.minute,
@@ -728,11 +768,19 @@ const hourLabel = computed(
         <div class="sheet-header">
           <div class="sheet-title-wrap">
             <h2 class="sheet-title movement-title">
-              <span class="endpoint-chip from">{{ t("sheet.fromBadge") }}</span>
-              <span>{{ fromArea?.zone_name ?? selectedMovement.fromId }}</span>
-              <span class="arrow">→</span>
-              <span class="endpoint-chip to">{{ t("sheet.toBadge") }}</span>
-              <span>{{ toArea?.zone_name ?? selectedMovement.toId }}</span>
+              <span class="route-endpoint">
+                <span class="endpoint-chip from">{{ t("sheet.fromBadge") }}</span>
+                <span class="endpoint-text">{{ fromArea?.zone_name ?? selectedMovement.fromId }}</span>
+              </span>
+              <span class="route-arrow-row" aria-hidden="true">
+                <svg width="13" height="13" viewBox="0 -960 960 960" fill="currentColor">
+                  <path d="M440-800v487L216-537l-56 57 320 320 320-320-56-57-224 224v-487h-80Z" />
+                </svg>
+              </span>
+              <span class="route-endpoint">
+                <span class="endpoint-chip to">{{ t("sheet.toBadge") }}</span>
+                <span class="endpoint-text">{{ toArea?.zone_name ?? selectedMovement.toId }}</span>
+              </span>
             </h2>
             <span class="sheet-subtitle">{{ date }} · {{ hourLabel }}</span>
           </div>
@@ -799,7 +847,11 @@ const hourLabel = computed(
 
           <div v-if="movementDistanceMeters > 0" class="flow-strip">
             <span class="flow-title">
-              {{ t("sheet.distance") }}:
+              {{
+                movementDistanceInfo.isStreet
+                  ? t("sheet.streetDistance")
+                  : t("sheet.directDistance")
+              }}:
               <strong>{{ formatDistanceMeters(movementDistanceMeters) }}</strong>
             </span>
             <span class="flow-pills">
@@ -810,10 +862,80 @@ const hourLabel = computed(
 
           <div class="chart-card">
             <div class="chart-header">
-              <span class="section-label">{{ t("sheet.hourlyProfile") }}</span>
-              <span class="section-hint">{{ t("sheet.tapHourHint") }}</span>
+              <div class="chart-heading-col">
+                <span class="section-label">
+                  {{
+                    chartScope === "year"
+                      ? `${t("sheet.yearlyFlow")} · ${activeYear}`
+                      : t("sheet.hourlyProfile")
+                  }}
+                </span>
+                <span class="section-hint">
+                  {{ chartScope === "year" ? t("sheet.tapDateHint") : t("sheet.tapHourHint") }}
+                </span>
+              </div>
+              <div v-if="hasMovementYearlyData || loadingYearly" class="scope-toggle" role="tablist">
+                <button
+                  role="tab"
+                  :aria-selected="chartScope === 'day'"
+                  class="scope-btn"
+                  :class="{ active: chartScope === 'day' }"
+                  @click="chartScope = 'day'"
+                >
+                  {{ t("sheet.chartDay") }}
+                </button>
+                <button
+                  role="tab"
+                  :aria-selected="chartScope === 'year'"
+                  class="scope-btn"
+                  :class="{ active: chartScope === 'year' }"
+                  @click="chartScope = 'year'"
+                >
+                  {{ t("sheet.chartYear") }}
+                </button>
+              </div>
             </div>
+            <div v-if="chartScope === 'year' && hasMovementYearlyData" class="slot-filter-row">
+              <div class="slot-toggle" role="radiogroup">
+                <button
+                  role="radio"
+                  :aria-checked="yearlySlotMode === 'max'"
+                  class="slot-btn"
+                  :class="{ active: yearlySlotMode === 'max' }"
+                  @click="emit('update:yearly-slot-mode', 'max')"
+                >
+                  {{ t("sheet.yearlyMax") }}
+                </button>
+                <button
+                  role="radio"
+                  :aria-checked="yearlySlotMode === 'hour'"
+                  class="slot-btn"
+                  :class="{ active: yearlySlotMode === 'hour' }"
+                  @click="emit('update:yearly-slot-mode', 'hour')"
+                >
+                  {{ discreteHourLabel }}
+                </button>
+              </div>
+            </div>
+            <div
+              v-if="chartScope === 'year' && loadingYearly && !yearlyStats"
+              class="chart-skeleton"
+              role="status"
+              aria-live="polite"
+            >
+              <span>{{ t("loading.chartLoading") }}</span>
+            </div>
+            <YearlyChart
+              v-else-if="chartScope === 'year' && hasMovementYearlyData && yearlyStats"
+              :year="yearlyStats.year"
+              :dates="yearlyStats.dates"
+              :series="movementYearlySeries"
+              :selected-date="date"
+              :independent-scales="true"
+              @update:date="emit('update:date', $event)"
+            />
             <MetricChart
+              v-else
               :series="movementChartSeries"
               :selected-hour="hour"
               :selected-minute="minute"
@@ -977,23 +1099,46 @@ const hourLabel = computed(
 
   &.movement-title {
     display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 5px;
-    font-size: 15px;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    font-size: 14.5px;
 
-    .arrow {
+    .route-endpoint {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      min-width: 0;
+      width: 100%;
+    }
+
+    .endpoint-text {
+      min-width: 0;
+      line-height: 1.25;
+      color: var(--md-on-surface);
+    }
+
+    .route-arrow-row {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 40px;
+      height: 14px;
       color: var(--view-movements);
-      font-weight: 700;
     }
 
     .endpoint-chip {
-      padding: 1px 6px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 40px;
+      padding: 2px 6px;
       border-radius: var(--md-shape-pill);
       font-size: 9.5px;
       font-weight: 800;
       letter-spacing: 0.04em;
       color: #ffffff;
+      flex-shrink: 0;
 
       &.from {
         background: #16a34a;

@@ -238,7 +238,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
 
   li {
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     gap: 9px;
     font-size: 12.5px;
     line-height: 1.4;
@@ -249,7 +249,6 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
     width: 8px;
     height: 8px;
     border-radius: 50%;
-    margin-top: 5px;
     flex-shrink: 0;
 
     &.crowding {
