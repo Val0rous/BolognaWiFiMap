@@ -24,6 +24,7 @@ import {
 } from "@/utils/utils";
 import { getMovementDistanceMeters, streetRoutes } from "@/scripts/streetRoutes";
 import { t } from "@/i18n";
+import { useSwipeDismiss } from "@/utils/useSwipeDismiss";
 
 const props = withDefaults(
   defineProps<{
@@ -57,8 +58,24 @@ const emit = defineEmits<{
 }>();
 
 const chartScope = ref<"day" | "year">("day");
+const { swipeStyle, swipeListeners } = useSwipeDismiss(() => emit("close"), ".sheet-body", 960);
 const activeYear = computed(() => Number.parseInt(props.date.slice(0, 4), 10) || 2026);
 const discreteHourLabel = computed(() => `${String(props.hour).padStart(2, "0")}:00`);
+const HOURS = Array.from({ length: 24 }, (_, i) => i);
+
+function stepYearlyHour(delta: number) {
+  const next = (props.hour + delta + 24) % 24;
+  emit("update:hour", next);
+}
+
+function handleYearlyHourSelect(e: Event) {
+  const target = e.target as HTMLSelectElement | null;
+  if (!target) return;
+  const parsed = Number.parseInt(target.value, 10);
+  if (Number.isFinite(parsed) && parsed >= 0 && parsed <= 23) {
+    emit("update:hour", parsed);
+  }
+}
 
 const isOpen = computed(() => props.selectedAreaId !== null || props.selectedMovement !== null);
 const isMovementView = computed(
@@ -404,7 +421,7 @@ const hourLabel = computed(
 
 <template>
   <Transition name="sheet-slide">
-    <aside v-if="isOpen" class="m3e-sheet" aria-live="polite">
+    <aside v-if="isOpen" class="m3e-sheet" aria-live="polite" :style="swipeStyle" v-on="swipeListeners">
       <div class="sheet-handle-row">
         <span class="sheet-handle" />
       </div>
@@ -535,11 +552,48 @@ const hourLabel = computed(
                   >
                     {{ t("sheet.yearlyMax") }}
                   </button>
-                  <button
+                  <div
+                    v-if="yearlySlotMode === 'hour'"
+                    class="slot-hour-control active"
                     role="radio"
-                    :aria-checked="yearlySlotMode === 'hour'"
+                    aria-checked="true"
+                  >
+                    <button
+                      type="button"
+                      class="slot-hour-step mobile-only-hour"
+                      aria-label="-1h"
+                      @click.stop="stepYearlyHour(-1)"
+                    >
+                      ‹
+                    </button>
+                    <span class="slot-hour-select-wrap">
+                      <span class="slot-hour-label">{{ discreteHourLabel }}</span>
+                      <span class="slot-hour-caret mobile-only-hour" aria-hidden="true">▾</span>
+                      <select
+                        class="slot-hour-select mobile-only-hour"
+                        :value="hour"
+                        :aria-label="t('picker.timeTab')"
+                        @change="handleYearlyHourSelect"
+                      >
+                        <option v-for="h in HOURS" :key="h" :value="h">
+                          {{ String(h).padStart(2, "0") }}:00
+                        </option>
+                      </select>
+                    </span>
+                    <button
+                      type="button"
+                      class="slot-hour-step mobile-only-hour"
+                      aria-label="+1h"
+                      @click.stop="stepYearlyHour(1)"
+                    >
+                      ›
+                    </button>
+                  </div>
+                  <button
+                    v-else
+                    role="radio"
+                    aria-checked="false"
                     class="slot-btn"
-                    :class="{ active: yearlySlotMode === 'hour' }"
                     @click="emit('update:yearly-slot-mode', 'hour')"
                   >
                     {{ discreteHourLabel }}
@@ -696,11 +750,48 @@ const hourLabel = computed(
                   >
                     {{ t("sheet.yearlyMax") }}
                   </button>
-                  <button
+                  <div
+                    v-if="yearlySlotMode === 'hour'"
+                    class="slot-hour-control active"
                     role="radio"
-                    :aria-checked="yearlySlotMode === 'hour'"
+                    aria-checked="true"
+                  >
+                    <button
+                      type="button"
+                      class="slot-hour-step mobile-only-hour"
+                      aria-label="-1h"
+                      @click.stop="stepYearlyHour(-1)"
+                    >
+                      ‹
+                    </button>
+                    <span class="slot-hour-select-wrap">
+                      <span class="slot-hour-label">{{ discreteHourLabel }}</span>
+                      <span class="slot-hour-caret mobile-only-hour" aria-hidden="true">▾</span>
+                      <select
+                        class="slot-hour-select mobile-only-hour"
+                        :value="hour"
+                        :aria-label="t('picker.timeTab')"
+                        @change="handleYearlyHourSelect"
+                      >
+                        <option v-for="h in HOURS" :key="h" :value="h">
+                          {{ String(h).padStart(2, "0") }}:00
+                        </option>
+                      </select>
+                    </span>
+                    <button
+                      type="button"
+                      class="slot-hour-step mobile-only-hour"
+                      aria-label="+1h"
+                      @click.stop="stepYearlyHour(1)"
+                    >
+                      ›
+                    </button>
+                  </div>
+                  <button
+                    v-else
+                    role="radio"
+                    aria-checked="false"
                     class="slot-btn"
-                    :class="{ active: yearlySlotMode === 'hour' }"
                     @click="emit('update:yearly-slot-mode', 'hour')"
                   >
                     {{ discreteHourLabel }}
@@ -906,11 +997,48 @@ const hourLabel = computed(
                 >
                   {{ t("sheet.yearlyMax") }}
                 </button>
-                <button
+                <div
+                  v-if="yearlySlotMode === 'hour'"
+                  class="slot-hour-control active"
                   role="radio"
-                  :aria-checked="yearlySlotMode === 'hour'"
+                  aria-checked="true"
+                >
+                  <button
+                    type="button"
+                    class="slot-hour-step mobile-only-hour"
+                    aria-label="-1h"
+                    @click.stop="stepYearlyHour(-1)"
+                  >
+                    ‹
+                  </button>
+                  <span class="slot-hour-select-wrap">
+                    <span class="slot-hour-label">{{ discreteHourLabel }}</span>
+                    <span class="slot-hour-caret mobile-only-hour" aria-hidden="true">▾</span>
+                    <select
+                      class="slot-hour-select mobile-only-hour"
+                      :value="hour"
+                      :aria-label="t('picker.timeTab')"
+                      @change="handleYearlyHourSelect"
+                    >
+                      <option v-for="h in HOURS" :key="h" :value="h">
+                        {{ String(h).padStart(2, "0") }}:00
+                      </option>
+                    </select>
+                  </span>
+                  <button
+                    type="button"
+                    class="slot-hour-step mobile-only-hour"
+                    aria-label="+1h"
+                    @click.stop="stepYearlyHour(1)"
+                  >
+                    ›
+                  </button>
+                </div>
+                <button
+                  v-else
+                  role="radio"
+                  aria-checked="false"
                   class="slot-btn"
-                  :class="{ active: yearlySlotMode === 'hour' }"
                   @click="emit('update:yearly-slot-mode', 'hour')"
                 >
                   {{ discreteHourLabel }}
@@ -1122,7 +1250,7 @@ const hourLabel = computed(
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      width: 40px;
+      width: 44px;
       height: 14px;
       color: var(--view-movements);
     }
@@ -1131,11 +1259,14 @@ const hourLabel = computed(
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      min-width: 40px;
-      padding: 2px 6px;
+      box-sizing: border-box;
+      width: 44px;
+      height: 21px;
+      padding: 0 5px;
       border-radius: var(--md-shape-pill);
       font-size: 9.5px;
       font-weight: 800;
+      line-height: 1;
       letter-spacing: 0.04em;
       color: #ffffff;
       flex-shrink: 0;
@@ -1414,6 +1545,79 @@ const hourLabel = computed(
     &.active {
       background: var(--md-secondary-container);
       color: var(--md-on-secondary-container);
+    }
+  }
+
+  .slot-hour-control {
+    display: inline-flex;
+    align-items: center;
+    height: 22px;
+    border-radius: var(--md-shape-pill);
+    background: var(--md-secondary-container);
+    color: var(--md-on-secondary-container);
+    font-size: 10.5px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    padding: 0 2px;
+
+    @media (min-width: 960px) {
+      padding: 0 9px;
+    }
+  }
+
+  .slot-hour-step {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    background: transparent;
+    color: inherit;
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 1;
+    cursor: pointer;
+
+    &:active {
+      background: color-mix(in srgb, currentColor 14%, transparent);
+    }
+  }
+
+  .slot-hour-select-wrap {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 0 3px;
+    height: 100%;
+
+    @media (min-width: 960px) {
+      padding: 0;
+    }
+  }
+
+  .slot-hour-caret {
+    font-size: 9px;
+    opacity: 0.78;
+    line-height: 1;
+  }
+
+  .slot-hour-select {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+    cursor: pointer;
+    font-size: 16px; // Prevents iOS Safari auto-zoom on focus
+  }
+
+  .mobile-only-hour {
+    @media (min-width: 960px) {
+      display: none;
     }
   }
 }

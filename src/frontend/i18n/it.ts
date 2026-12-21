@@ -77,7 +77,7 @@ const it: MessageSchema = {
     sourceCode: "Codice sorgente",
     followGithub: "Seguimi su GitHub",
     attributionsLabel: "Attribuzioni Mappa e Dati",
-    copyrightLine: "© 2025–2026 Francesco Valentini · Tutti i diritti riservati",
+    copyrightLine: "v2.0 · © 2025–2026 Francesco Valentini · Tutti i diritti riservati",
     gotIt: "Capito",
   },
   views: {

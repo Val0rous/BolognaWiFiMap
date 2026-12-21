@@ -3,6 +3,7 @@ import { onBeforeUnmount, onMounted, ref, watch } from "vue";
 import BrandMark from "@/components/BrandMark.vue";
 import IconClose from "@/components/icons/IconClose.vue";
 import { t } from "@/i18n";
+import { useSwipeDismiss } from "@/utils/useSwipeDismiss";
 
 export type LegalTab = "privacy" | "terms" | "thanks";
 
@@ -17,6 +18,7 @@ const emit = defineEmits<{
 }>();
 
 const bodyRef = ref<HTMLElement | null>(null);
+const { swipeStyle, swipeListeners } = useSwipeDismiss(() => emit("close"), ".legal-body", 640);
 
 watch(
   () => props.tab,
@@ -46,7 +48,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
         :aria-label="t('legal.title')"
         @click.self="emit('close')"
       >
-        <div class="legal-surface">
+        <div class="legal-surface" :style="swipeStyle" v-on="swipeListeners">
           <div class="sheet-handle-row">
             <span class="sheet-handle" />
           </div>

@@ -1,0 +1,181 @@
+import SwiftUI
+import BolognaShared
+
+struct ContentView: View {
+    @Environment(\.colorScheme) private var systemScheme
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    let bridge: StoreBridge
+
+    @State private var bearing: Double = 0
+    @State private var resetNorthToken: Int = 0
+    @State private var zoomInToken: Int = 0
+    @State private var zoomOutToken: Int = 0
+    @State private var requestedBearing: Double? = nil
+    @State private var requestedBearingToken: Int = 0
+
+    private var isDark: Bool {
+        switch bridge.state.settings.theme {
+        case .light: return false
+        case .dark: return true
+        default: return systemScheme == .dark
+        }
+    }
+
+    /// True on macOS (Designed for iPad / Apple Silicon) and iPad regular-width windows -> uses Web Desktop layout!
+    private var isDesktopLayout: Bool {
+        ProcessInfo.processInfo.isiOSAppOnMac || horizontalSizeClass == .regular
+    }
+
+    var body: some View {
+        let state = bridge.state
+        let store = bridge.store
+        let accent = ViewTheme.accent(for: state.view, dark: isDark)
+
+        ZStack {
+            // Full-bleed edge-to-edge native MapLibre surface (Metal GPU)
+            BolognaMapView(
+                state: state,
+                isDark: isDark,
+                isDesktopLayout: isDesktopLayout,
+                resetNorthToken: resetNorthToken,
+                zoomInToken: zoomInToken,
+                zoomOutToken: zoomOutToken,
+                requestedBearing: requestedBearing,
+                requestedBearingToken: requestedBearingToken,
+                onBearingChanged: { bearing = $0 },
+                onSelectArea: { store.selectArea(zoneId: $0) },
+                onSelectMovement: { from, to in store.selectMovement(fromId: from, toId: to) }
+            )
+            .ignoresSafeArea()
+
+            // Top bar + right floating control rail + bottom dock
+            VStack {
+                TopBarView(
+                    state: state,
+                    isDark: isDark,
+                    isDesktopLayout: isDesktopLayout,
+                    onOpenGuide: { store.openGuide(tab: .guide) },
+                    onOpenSettings: { store.openSettings() },
+                    onOpenOpenData: { store.openOpenData() }
+                )
+                .padding(.top, isDesktopLayout ? 14 : 6)
+
+                HStack {
+                    Spacer()
+                    LayerControlsView(
+                        state: state,
+                        isDark: isDark,
+                        isDesktopLayout: isDesktopLayout,
+                        bearing: bearing,
+                        onToggleLayerPicker: { store.toggleLayerPicker() },
+                        onCloseLayerPicker: { store.closeLayerPicker() },
+                        onSelectMapStyle: { store.setMapStyle(style: $0) },
+                        onZoomIn: { zoomInToken += 1 },
+                        onZoomOut: { zoomOutToken += 1 },
+                        onToggle3d: { store.toggle3d() },
+                        onResetNorth: { resetNorthToken += 1 }
+                    )
+                }
+                .padding(.top, 8)
+                .padding(.trailing, isDesktopLayout ? 18 : 12)
+
+                Spacer()
+
+                BottomDockView(
+                    state: state,
+                    isDark: isDark,
+                    isDesktopLayout: isDesktopLayout,
+                    onSelectView: { store.setView(view: $0) },
+                    onOpenDateTimePicker: { tab in store.openDateTimePicker(initialTab: tab) },
+                    onCommitDateTime: { d, h, m in store.setDateTime(date: d, hour: h, minute: m) },
+                    onResetLatest: { store.resetToLatestNow() },
+                    onTogglePlay: { store.togglePlay() },
+                    onToggleChartRange: { store.setChartRange(range: $0) },
+                    onRetry: { store.retryLoad() }
+                )
+                .frame(maxWidth: isDesktopLayout ? 620 : .infinity)
+                .padding(.bottom, isDesktopLayout ? 12 : 0)
+            }
+
+            // Desktop / macOS / iPad: Google Earth-style draggable 3D compass in bottom-right corner
+            if isDesktopLayout {
+                VStack {
+                    Spacer()
+                    HStack {
+                        Spacer()
+                        DesktopCompassView(
+                            bearing: bearing,
+                            isDark: isDark,
+                            accent: accent,
+                            onSetBearing: { newBearing in
+                                bearing = newBearing
+                                requestedBearing = newBearing
+                                requestedBearingToken += 1
+                            },
+                            onResetNorth: { resetNorthToken += 1 }
+                        )
+                    }
+                    .padding(.trailing, 20)
+                    .padding(.bottom, 22)
+                }
+            }
+
+            // Details View: Left floating Liquid Glass card on macOS/iPad desktop; Bottom Sheet on iPhone!
+            if state.hasSelection {
+                if isDesktopLayout {
+                    HStack {
+                        VStack {
+                            DetailsSheetView(
+                                store: store,
+                                state: state,
+                                isDark: isDark,
+                                isDesktopPanel: true,
+                                onClose: { store.clearSelection(restoreCamera: true) }
+                            )
+                            Spacer()
+                        }
+                        Spacer()
+                    }
+                    .padding(.top, 78)
+                    .padding(.leading, 18)
+                    .padding(.bottom, 16)
+                    .transition(.move(edge: .leading).combined(with: .opacity))
+                } else {
+                    VStack {
+                        Spacer()
+                        DetailsSheetView(
+                            store: store,
+                            state: state,
+                            isDark: isDark,
+                            isDesktopPanel: false,
+                            onClose: { store.clearSelection(restoreCamera: true) }
+                        )
+                    }
+                    .ignoresSafeArea(edges: .bottom)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+            }
+        }
+        .animation(.spring(response: 0.32, dampingFraction: 0.86), value: state.hasSelection)
+        .sheet(isPresented: Binding(get: { state.showDateTimePicker }, set: { if !$0 { store.closeDateTimePicker() } })) {
+            DateTimePickerSheet(store: store, state: state, isDark: isDark)
+                .presentationDetents([.medium, .large])
+        }
+        .sheet(isPresented: Binding(get: { state.showSettings }, set: { if !$0 { store.closeSettings() } })) {
+            SettingsSheet(store: store, state: state, isDark: isDark)
+                .presentationDetents([.large])
+        }
+        .sheet(isPresented: Binding(get: { state.showGuide }, set: { if !$0 { store.closeGuide() } })) {
+            GuideAboutSheet(store: store, state: state, isDark: isDark)
+                .presentationDetents([.large])
+        }
+        .sheet(isPresented: Binding(get: { state.showOpenData }, set: { if !$0 { store.closeOpenData() } })) {
+            OpenDataSheet(store: store, state: state, isDark: isDark)
+                .presentationDetents([.medium, .large])
+        }
+        .sheet(isPresented: Binding(get: { state.showLegal }, set: { if !$0 { store.closeLegal() } })) {
+            LegalSheet(store: store, state: state, isDark: isDark)
+                .presentationDetents([.large])
+        }
+    }
+}

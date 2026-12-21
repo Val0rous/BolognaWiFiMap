@@ -4,6 +4,7 @@ import IconClose from "@/components/icons/IconClose.vue";
 import { settings, type MovementPathMode, type TimelapseSpeed } from "@/utils/settings";
 import { setThemeMode, themeMode, type ThemeMode } from "@/utils/theme";
 import { currentLocale, setLocale, t, type Locale } from "@/i18n";
+import { useSwipeDismiss } from "@/utils/useSwipeDismiss";
 
 const props = defineProps<{
   open: boolean;
@@ -13,6 +14,8 @@ const emit = defineEmits<{
   close: [];
   "open-about": [];
 }>();
+
+const { swipeStyle, swipeListeners } = useSwipeDismiss(() => emit("close"), ".settings-body", 640);
 
 const speeds: TimelapseSpeed[] = [0.5, 1, 2];
 const movementPathOptions: {
@@ -54,7 +57,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
         :aria-label="t('settings.title')"
         @click.self="emit('close')"
       >
-        <div class="settings-surface">
+        <div class="settings-surface" :style="swipeStyle" v-on="swipeListeners">
           <div class="sheet-handle-row">
             <span class="sheet-handle" />
           </div>

@@ -1,0 +1,433 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		08C9AA81988D909788DC0414 /* DesktopCompassView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D841241679028EA674EF989 /* DesktopCompassView.swift */; };
+		13695BABDE226B861E9E2A6D /* BolognaWiFiMapApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8859FA91454CEDCAF0C559F /* BolognaWiFiMapApp.swift */; };
+		31C6FB73DD329A287A7C4171 /* MapLibre in Frameworks */ = {isa = PBXBuildFile; productRef = 2143171AC6BC0C2AD9DBEDE8 /* MapLibre */; };
+		34B60CDAA5B1B8C8A4C1A894 /* StoreBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = F4969D4430E6F3FC128A8515 /* StoreBridge.swift */; };
+		57B12BF0B52E8E45E16D6027 /* ModalsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 07DA6C022277F37D42A6298E /* ModalsView.swift */; };
+		6953CB044427138FB7041FAF /* BolognaShared.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = 707CB402B83909FD01AE1D97 /* BolognaShared.xcframework */; };
+		7497F2BFDAF644AA4D89528B /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B0FF777367A479733FECD063 /* Assets.xcassets */; };
+		7665BCBA58E2E3A9A7283BBD /* ViewTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F3CE55391C56ABB1510A0FC /* ViewTheme.swift */; };
+		7F62CF2FFB2AA0E34C304A16 /* LayerControlsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7BEACA9FB43F060D3E44EC49 /* LayerControlsView.swift */; };
+		9DF7EEEE83B87098346B5A5E /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 53EAEF57223717F64C9C490D /* ContentView.swift */; };
+		AC1EBD4D2E0348FB46A78BFD /* BottomDockView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EFDEF4B193BC6C925CA0D42E /* BottomDockView.swift */; };
+		C0B80444C01169019757FAFD /* TopBarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F35B01A8A95EAF57AA6A2A6 /* TopBarView.swift */; };
+		D118EA8181AD2B36BC24EC9A /* BolognaMapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E833F02F5607992825BAA20A /* BolognaMapView.swift */; };
+		E289AB579601CC52E23BDD67 /* TimeMachineView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA4D9FE49EE05F2333C45004 /* TimeMachineView.swift */; };
+		FAD12A6964BF57192C940882 /* DetailsSheetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84C43E40CD16710781A94F61 /* DetailsSheetView.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		07B67017D8EA8329E7A9FBDC /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		07DA6C022277F37D42A6298E /* ModalsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModalsView.swift; sourceTree = "<group>"; };
+		2F3CE55391C56ABB1510A0FC /* ViewTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ViewTheme.swift; sourceTree = "<group>"; };
+		53EAEF57223717F64C9C490D /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		707CB402B83909FD01AE1D97 /* BolognaShared.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = BolognaShared.xcframework; path = ../shared/build/XCFrameworks/debug/BolognaShared.xcframework; sourceTree = "<group>"; };
+		7BEACA9FB43F060D3E44EC49 /* LayerControlsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LayerControlsView.swift; sourceTree = "<group>"; };
+		84C43E40CD16710781A94F61 /* DetailsSheetView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DetailsSheetView.swift; sourceTree = "<group>"; };
+		8F35B01A8A95EAF57AA6A2A6 /* TopBarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TopBarView.swift; sourceTree = "<group>"; };
+		9D841241679028EA674EF989 /* DesktopCompassView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesktopCompassView.swift; sourceTree = "<group>"; };
+		9E3BC6D396A64A45889AC49F /* BolognaWiFiMap.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = BolognaWiFiMap.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		B0FF777367A479733FECD063 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		CA4D9FE49EE05F2333C45004 /* TimeMachineView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimeMachineView.swift; sourceTree = "<group>"; };
+		D8859FA91454CEDCAF0C559F /* BolognaWiFiMapApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BolognaWiFiMapApp.swift; sourceTree = "<group>"; };
+		E833F02F5607992825BAA20A /* BolognaMapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BolognaMapView.swift; sourceTree = "<group>"; };
+		EFDEF4B193BC6C925CA0D42E /* BottomDockView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BottomDockView.swift; sourceTree = "<group>"; };
+		F4969D4430E6F3FC128A8515 /* StoreBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StoreBridge.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		5B89C855246F1F779C6BCCE9 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				31C6FB73DD329A287A7C4171 /* MapLibre in Frameworks */,
+				6953CB044427138FB7041FAF /* BolognaShared.xcframework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		7BE1B580508E8BB2EA605818 /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				707CB402B83909FD01AE1D97 /* BolognaShared.xcframework */,
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		83EB15EAB1B59E5AC1DBFC17 /* BolognaWiFiMap */ = {
+			isa = PBXGroup;
+			children = (
+				B0FF777367A479733FECD063 /* Assets.xcassets */,
+				D8859FA91454CEDCAF0C559F /* BolognaWiFiMapApp.swift */,
+				07B67017D8EA8329E7A9FBDC /* Info.plist */,
+				F4969D4430E6F3FC128A8515 /* StoreBridge.swift */,
+				A50BAC8BBC79B3C35D6360FB /* Map */,
+				B7D9F3BC6C2811CA1C800C94 /* Theme */,
+				958A27EC99820A0FC76102C8 /* Views */,
+			);
+			path = BolognaWiFiMap;
+			sourceTree = "<group>";
+		};
+		958A27EC99820A0FC76102C8 /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				EFDEF4B193BC6C925CA0D42E /* BottomDockView.swift */,
+				53EAEF57223717F64C9C490D /* ContentView.swift */,
+				9D841241679028EA674EF989 /* DesktopCompassView.swift */,
+				84C43E40CD16710781A94F61 /* DetailsSheetView.swift */,
+				7BEACA9FB43F060D3E44EC49 /* LayerControlsView.swift */,
+				07DA6C022277F37D42A6298E /* ModalsView.swift */,
+				CA4D9FE49EE05F2333C45004 /* TimeMachineView.swift */,
+				8F35B01A8A95EAF57AA6A2A6 /* TopBarView.swift */,
+			);
+			path = Views;
+			sourceTree = "<group>";
+		};
+		A50BAC8BBC79B3C35D6360FB /* Map */ = {
+			isa = PBXGroup;
+			children = (
+				E833F02F5607992825BAA20A /* BolognaMapView.swift */,
+			);
+			path = Map;
+			sourceTree = "<group>";
+		};
+		A72D961F026179710D1CEE52 = {
+			isa = PBXGroup;
+			children = (
+				83EB15EAB1B59E5AC1DBFC17 /* BolognaWiFiMap */,
+				7BE1B580508E8BB2EA605818 /* Frameworks */,
+				D06BC9DE920932398CDFA118 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		B7D9F3BC6C2811CA1C800C94 /* Theme */ = {
+			isa = PBXGroup;
+			children = (
+				2F3CE55391C56ABB1510A0FC /* ViewTheme.swift */,
+			);
+			path = Theme;
+			sourceTree = "<group>";
+		};
+		D06BC9DE920932398CDFA118 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				9E3BC6D396A64A45889AC49F /* BolognaWiFiMap.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		4C6D0518D3700E208EE79D08 /* BolognaWiFiMap */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = DC38AB4DCA824E8944F38FC1 /* Build configuration list for PBXNativeTarget "BolognaWiFiMap" */;
+			buildPhases = (
+				0D1E9C3E96271A34BE19C831 /* Sources */,
+				43246834B748D0A8198B90E6 /* Resources */,
+				5B89C855246F1F779C6BCCE9 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = BolognaWiFiMap;
+			packageProductDependencies = (
+				2143171AC6BC0C2AD9DBEDE8 /* MapLibre */,
+			);
+			productName = BolognaWiFiMap;
+			productReference = 9E3BC6D396A64A45889AC49F /* BolognaWiFiMap.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		12F443E29D9CCFBF2B52A72E /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+				};
+			};
+			buildConfigurationList = 4D32BB1DAB55114253AB5BD3 /* Build configuration list for PBXProject "BolognaWiFiMap" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = A72D961F026179710D1CEE52;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				2ED36CD8CAE9C3A2D0EE708D /* XCRemoteSwiftPackageReference "maplibre-gl-native-distribution" */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = D06BC9DE920932398CDFA118 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				4C6D0518D3700E208EE79D08 /* BolognaWiFiMap */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		43246834B748D0A8198B90E6 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				7497F2BFDAF644AA4D89528B /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		0D1E9C3E96271A34BE19C831 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				D118EA8181AD2B36BC24EC9A /* BolognaMapView.swift in Sources */,
+				13695BABDE226B861E9E2A6D /* BolognaWiFiMapApp.swift in Sources */,
+				AC1EBD4D2E0348FB46A78BFD /* BottomDockView.swift in Sources */,
+				9DF7EEEE83B87098346B5A5E /* ContentView.swift in Sources */,
+				08C9AA81988D909788DC0414 /* DesktopCompassView.swift in Sources */,
+				FAD12A6964BF57192C940882 /* DetailsSheetView.swift in Sources */,
+				7F62CF2FFB2AA0E34C304A16 /* LayerControlsView.swift in Sources */,
+				57B12BF0B52E8E45E16D6027 /* ModalsView.swift in Sources */,
+				34B60CDAA5B1B8C8A4C1A894 /* StoreBridge.swift in Sources */,
+				E289AB579601CC52E23BDD67 /* TimeMachineView.swift in Sources */,
+				C0B80444C01169019757FAFD /* TopBarView.swift in Sources */,
+				7665BCBA58E2E3A9A7283BBD /* ViewTheme.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		04CA84520BB61F0BA62A447A /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CURRENT_PROJECT_VERSION = 1;
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"\"../shared/build/XCFrameworks/debug\"",
+				);
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = BolognaWiFiMap/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 2.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.valorous.bolognawifimap;
+				PRODUCT_NAME = "Bologna Wi-Fi Map";
+				SDKROOT = iphoneos;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = YES;
+				SWIFT_VERSION = 5.10;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		9C85022A1A8192ECBD66B700 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CURRENT_PROJECT_VERSION = 1;
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"\"../shared/build/XCFrameworks/debug\"",
+				);
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = BolognaWiFiMap/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 2.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.valorous.bolognawifimap;
+				PRODUCT_NAME = "Bologna Wi-Fi Map";
+				SDKROOT = iphoneos;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = YES;
+				SWIFT_VERSION = 5.10;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		C874AC82E4E17C8F7414FA4A /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		F96C2F521F7BD319C90E64C7 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		4D32BB1DAB55114253AB5BD3 /* Build configuration list for PBXProject "BolognaWiFiMap" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C874AC82E4E17C8F7414FA4A /* Debug */,
+				F96C2F521F7BD319C90E64C7 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		DC38AB4DCA824E8944F38FC1 /* Build configuration list for PBXNativeTarget "BolognaWiFiMap" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				9C85022A1A8192ECBD66B700 /* Debug */,
+				04CA84520BB61F0BA62A447A /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		2ED36CD8CAE9C3A2D0EE708D /* XCRemoteSwiftPackageReference "maplibre-gl-native-distribution" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/maplibre/maplibre-gl-native-distribution";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 6.12.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		2143171AC6BC0C2AD9DBEDE8 /* MapLibre */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 2ED36CD8CAE9C3A2D0EE708D /* XCRemoteSwiftPackageReference "maplibre-gl-native-distribution" */;
+			productName = MapLibre;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 12F443E29D9CCFBF2B52A72E /* Project object */;
+}

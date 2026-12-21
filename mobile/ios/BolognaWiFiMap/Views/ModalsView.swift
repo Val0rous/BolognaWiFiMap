@@ -1,0 +1,814 @@
+import SwiftUI
+import BolognaShared
+
+// --- 1. Date & Time Picker Sheet (1:1 Circular Selected Date Cells) ---
+
+struct DateTimePickerSheet: View {
+    let store: BolognaMapStore
+    let state: BolognaUiState
+    let isDark: Bool
+
+    @State private var activeTab = 0
+    @State private var viewYear = 2026
+    @State private var viewMonth = 1
+    @State private var showYearMonthGrid = false
+    @State private var pickedDate = ""
+    @State private var pickedHour: Int32 = 12
+    @State private var pickedMinute: Int32 = 0
+
+    private var minParts: (Int, Int) {
+        if let p = GeoMath.shared.parseIsoDate(isoDate: state.minDate) {
+            return (p.first?.intValue ?? 2021, p.second?.intValue ?? 1)
+        }
+        return (2021, 1)
+    }
+
+    private var maxParts: (Int, Int) {
+        if let p = GeoMath.shared.parseIsoDate(isoDate: state.maxDate) {
+            return (p.first?.intValue ?? 2026, p.second?.intValue ?? 12)
+        }
+        return (2026, 12)
+    }
+
+    private var canGoPrev: Bool {
+        viewYear > minParts.0 || (viewYear == minParts.0 && viewMonth > minParts.1)
+    }
+
+    private var canGoNext: Bool {
+        viewYear < maxParts.0 || (viewYear == maxParts.0 && viewMonth < maxParts.1)
+    }
+
+    private func isMonthDisabled(_ yr: Int, _ mo: Int) -> Bool {
+        let firstIso = GeoMath.shared.formatIsoDate(year: Int32(yr), month: Int32(mo), day: 1)
+        let lastDay = Int(GeoMath.shared.daysInMonth(year: Int32(yr), month: Int32(mo)))
+        let lastIso = GeoMath.shared.formatIsoDate(year: Int32(yr), month: Int32(mo), day: Int32(lastDay))
+        return lastIso < state.minDate || firstIso > state.maxDate
+    }
+
+    var body: some View {
+        let s = state.strings
+        let accent = ViewTheme.accent(for: state.view, dark: isDark)
+
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 14) {
+                    Picker("", selection: $activeTab) {
+                        Text(s.pickerDateTab).tag(0)
+                        Text(s.pickerTimeTab).tag(1)
+                    }
+                    .pickerStyle(.segmented)
+                    .onChange(of: activeTab) { _, _ in showYearMonthGrid = false }
+
+                    if activeTab == 0 {
+                        HStack {
+                            Button {
+                                if viewMonth == 1 { viewMonth = 12; viewYear -= 1 } else { viewMonth -= 1 }
+                            } label: {
+                                Image(systemName: "chevron.left").padding(8)
+                            }
+                            .disabled(!canGoPrev || showYearMonthGrid)
+
+                            Spacer()
+
+                            Button {
+                                showYearMonthGrid.toggle()
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Text("\(s.monthNames[max(0, min(11, viewMonth - 1))]) \(viewYear)")
+                                        .font(.subheadline.bold())
+                                    Image(systemName: "chevron.down")
+                                        .font(.caption.bold())
+                                        .foregroundStyle(.secondary)
+                                }
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 6)
+                                .background(Color.primary.opacity(0.07), in: Capsule())
+                                .overlay(Capsule().strokeBorder(Color.primary.opacity(0.14), lineWidth: 1))
+                            }
+                            .buttonStyle(.plain)
+
+                            Spacer()
+
+                            Button {
+                                if viewMonth == 12 { viewMonth = 1; viewYear += 1 } else { viewMonth += 1 }
+                            } label: {
+                                Image(systemName: "chevron.right").padding(8)
+                            }
+                            .disabled(!canGoNext || showYearMonthGrid)
+                        }
+
+                        if showYearMonthGrid {
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 6) {
+                                    ForEach((minParts.0...maxParts.0).reversed(), id: \.self) { yr in
+                                        let active = yr == viewYear
+                                        Button {
+                                            viewYear = yr
+                                        } label: {
+                                            Text("\(yr)")
+                                                .font(.system(size: 13, weight: active ? .bold : .medium))
+                                                .foregroundStyle(active ? .white : .primary)
+                                                .padding(.horizontal, 14)
+                                                .padding(.vertical, 7)
+                                                .background(active ? accent : Color.primary.opacity(0.08), in: Capsule())
+                                                .overlay(Capsule().strokeBorder(active ? accent : Color.primary.opacity(0.14), lineWidth: 1))
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                }
+                            }
+
+                            let moCols = Array(repeating: GridItem(.flexible(), spacing: 8), count: 3)
+                            LazyVGrid(columns: moCols, spacing: 8) {
+                                ForEach(1...12, id: \.self) { mo in
+                                    let disabled = isMonthDisabled(viewYear, mo)
+                                    let active = mo == viewMonth
+                                    Button {
+                                        viewMonth = mo
+                                        showYearMonthGrid = false
+                                    } label: {
+                                        Text(s.monthShort[mo - 1])
+                                            .font(.system(size: 13, weight: active ? .bold : .medium))
+                                            .foregroundStyle(active ? .white : (disabled ? .secondary.opacity(0.35) : .primary))
+                                            .frame(maxWidth: .infinity)
+                                            .padding(.vertical, 11)
+                                            .background(active ? accent : (disabled ? .clear : Color.primary.opacity(0.07)), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(active ? accent : Color.primary.opacity(disabled ? 0.08 : 0.14), lineWidth: 1))
+                                    }
+                                    .buttonStyle(.plain)
+                                    .disabled(disabled)
+                                }
+                            }
+                        } else {
+                            let cols = Array(repeating: GridItem(.flexible(), spacing: 4), count: 7)
+                            let firstDow = Int(GeoMath.shared.dayOfWeekMonday0(year: Int32(viewYear), month: Int32(viewMonth), day: 1))
+                            let totalDays = Int(GeoMath.shared.daysInMonth(year: Int32(viewYear), month: Int32(viewMonth)))
+                            let prevY = viewMonth == 1 ? viewYear - 1 : viewYear
+                            let prevM = viewMonth == 1 ? 12 : viewMonth - 1
+                            let prevDays = Int(GeoMath.shared.daysInMonth(year: Int32(prevY), month: Int32(prevM)))
+                            let nextY = viewMonth == 12 ? viewYear + 1 : viewYear
+                            let nextM = viewMonth == 12 ? 1 : viewMonth + 1
+
+                            LazyVGrid(columns: cols, spacing: 6) {
+                                ForEach(Array(s.weekdayShort.enumerated()), id: \.offset) { _, wd in
+                                    Text(wd).font(.caption.bold()).foregroundStyle(.secondary)
+                                }
+
+                                // Fixed 42-cell (6-row) grid so height never jumps between months
+                                ForEach(0..<42, id: \.self) { idx in
+                                    let offset = idx - firstDow + 1
+                                    let cell: (Int, Int, Int, Bool) = offset < 1
+                                        ? (prevY, prevM, prevDays + offset, false)
+                                        : (offset > totalDays ? (nextY, nextM, offset - totalDays, false) : (viewYear, viewMonth, offset, true))
+                                    let iso = GeoMath.shared.formatIsoDate(year: Int32(cell.0), month: Int32(cell.1), day: Int32(cell.2))
+                                    let disabled = iso < state.minDate || iso > state.maxDate
+                                    let selected = iso == pickedDate
+                                    let isLatest = iso == state.latestDate
+
+                                    Button {
+                                        pickedDate = iso
+                                        viewYear = cell.0
+                                        viewMonth = cell.1
+                                    } label: {
+                                        Text("\(cell.2)")
+                                            .font(.system(size: 14, weight: (selected || isLatest) ? .bold : .medium))
+                                            .foregroundStyle(
+                                                selected ? .white : (disabled ? .secondary.opacity(0.28) : (cell.3 ? .primary : .secondary.opacity(0.5)))
+                                            )
+                                            .frame(width: 38, height: 38)
+                                            .background(selected ? accent : .clear, in: Circle())
+                                            .overlay(Circle().strokeBorder((!selected && isLatest) ? accent : .clear, lineWidth: 1.5))
+                                    }
+                                    .buttonStyle(.plain)
+                                    .disabled(disabled)
+                                }
+                            }
+                        }
+                    } else {
+                        Text(GeoMath.shared.formatTime(hour: pickedHour, minute: pickedMinute))
+                            .font(.system(size: 32, weight: .heavy, design: .rounded))
+                            .monospacedDigit()
+                            .foregroundStyle(accent)
+
+                        let bands: [(String, [Int])] = [
+                            (s.pickerNight, Array(0...5)),
+                            (s.pickerMorning, Array(6...11)),
+                            (s.pickerAfternoon, Array(12...17)),
+                            (s.pickerEvening, Array(18...23)),
+                        ]
+                        VStack(alignment: .leading, spacing: 8) {
+                            ForEach(bands, id: \.0) { bandName, hours in
+                                Text(bandName.uppercased())
+                                    .font(.system(size: 10, weight: .bold))
+                                    .tracking(0.5)
+                                    .foregroundStyle(.secondary)
+                                HStack(spacing: 6) {
+                                    ForEach(hours, id: \.self) { h in
+                                        let selected = Int32(h) == pickedHour
+                                        Button {
+                                            pickedHour = Int32(h)
+                                        } label: {
+                                            Text(String(format: "%02d", h))
+                                                .font(.system(size: 13, weight: selected ? .bold : .medium))
+                                                .foregroundStyle(selected ? .white : .primary)
+                                                .frame(maxWidth: .infinity)
+                                                .padding(.vertical, 9)
+                                                .background(selected ? accent : Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(selected ? accent : Color.primary.opacity(0.15), lineWidth: 1))
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                }
+                            }
+                        }
+
+                        if state.isContinuousTime {
+                            VStack(alignment: .leading, spacing: 6) {
+                                HStack {
+                                    Text("\(s.pickerMinutes): :\(String(format: "%02d", pickedMinute))")
+                                        .font(.caption.bold())
+                                        .foregroundStyle(.secondary)
+                                    Spacer()
+                                    HStack(spacing: 6) {
+                                        ForEach([0, 15, 30, 45], id: \.self) { qMin in
+                                            let active = Int(pickedMinute) == qMin
+                                            Button {
+                                                pickedMinute = Int32(qMin)
+                                            } label: {
+                                                Text(String(format: ":%02d", qMin))
+                                                    .font(.system(size: 11.5, weight: active ? .bold : .medium))
+                                                    .foregroundStyle(active ? .white : .primary)
+                                                    .padding(.horizontal, 9)
+                                                    .padding(.vertical, 4)
+                                                    .background(active ? accent : Color.primary.opacity(0.08), in: Capsule())
+                                                    .overlay(Capsule().strokeBorder(active ? accent : Color.primary.opacity(0.15), lineWidth: 1))
+                                            }
+                                            .buttonStyle(.plain)
+                                        }
+                                    }
+                                }
+                                Slider(
+                                    value: Binding(
+                                        get: { Double(pickedMinute) },
+                                        set: { pickedMinute = Int32(round($0)) }
+                                    ),
+                                    in: 0...59,
+                                    step: 1
+                                )
+                                .tint(accent)
+                            }
+                        }
+                    }
+
+                    HStack(spacing: 10) {
+                        Button(activeTab == 0 ? s.pickerLatest : s.pickerNow) {
+                            let latest = store.latestDateForActiveView()
+                            let hm = PlatformContext.shared.currentLocalHourMinute()
+                            pickedDate = latest
+                            pickedHour = hm.first?.int32Value ?? 12
+                            pickedMinute = state.isContinuousTime ? (hm.second?.int32Value ?? 0) : 0
+                            showYearMonthGrid = false
+                            if let p = GeoMath.shared.parseIsoDate(isoDate: latest) {
+                                viewYear = p.first?.intValue ?? 2026
+                                viewMonth = p.second?.intValue ?? 1
+                            }
+                        }
+                        .buttonStyle(.bordered)
+                        .clipShape(Capsule())
+
+                        Button(s.pickerDone) {
+                            store.setDateTime(date: pickedDate, hour: pickedHour, minute: pickedMinute)
+                            store.closeDateTimePicker()
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(accent)
+                        .clipShape(Capsule())
+                    }
+                }
+                .padding()
+            }
+            .navigationTitle("\(s.pickerDateTab) & \(s.pickerTimeTab)")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(s.close) { store.closeDateTimePicker() }
+                }
+            }
+        }
+        .onAppear {
+            activeTab = state.pickerInitialTab == .time ? 1 : 0
+            pickedDate = state.date
+            pickedHour = state.hour
+            pickedMinute = state.minute
+            if let p = GeoMath.shared.parseIsoDate(isoDate: state.date) {
+                viewYear = p.first?.intValue ?? 2026
+                viewMonth = p.second?.intValue ?? 1
+            }
+        }
+    }
+}
+
+// --- 2. Settings Sheet (Exact Web `SettingsModal.vue` 20pt Squircle Cards & Order!) ---
+
+struct SettingsSheet: View {
+    let store: BolognaMapStore
+    let state: BolognaUiState
+    let isDark: Bool
+
+    var body: some View {
+        let s = state.strings
+        let cfg = state.settings
+        let accent = ViewTheme.accent(for: state.view, dark: isDark)
+        let isInterp = cfg.dataMode == .interpolated
+
+        VStack(spacing: 0) {
+            HStack {
+                Text(s.settingsTitle)
+                    .font(.system(size: 18, weight: .bold))
+                Spacer()
+                Button { store.closeSettings() } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(.primary)
+                        .frame(width: 34, height: 34)
+                        .background(Color.primary.opacity(0.08), in: Circle())
+                        .overlay(Circle().strokeBorder(Color.primary.opacity(0.16), lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 18)
+            .padding(.top, 16)
+            .padding(.bottom, 8)
+
+            ScrollView {
+                VStack(spacing: 10) {
+                    // 1. Language
+                    settingSquircleCard(title: s.languageLabel, desc: s.languageDesc) {
+                        Picker("", selection: Binding(get: { state.effectiveLocale }, set: { store.setLocale(locale: $0) })) {
+                            Text("English").tag(AppLocale.en)
+                            Text("Italiano").tag(AppLocale.it)
+                        }
+                        .pickerStyle(.segmented)
+                    }
+
+                    // 2. Appearance
+                    settingSquircleCard(title: s.themeLabel, desc: s.themeDesc) {
+                        Picker("", selection: Binding(get: { cfg.theme }, set: { store.setTheme(mode: $0) })) {
+                            Text(s.themeSystem).tag(ThemeMode.system)
+                            Text(s.themeLight).tag(ThemeMode.light)
+                            Text(s.themeDark).tag(ThemeMode.dark)
+                        }
+                        .pickerStyle(.segmented)
+                    }
+
+                    // 3. Data transitions
+                    settingSquircleCard(title: s.dataModeLabel, desc: s.dataModeDesc) {
+                        Picker("", selection: Binding(get: { cfg.dataMode }, set: { store.setDataMode(mode: $0) })) {
+                            Text(s.rawHourly).tag(DataDisplayMode.raw)
+                            Text(s.interpolated).tag(DataDisplayMode.interpolated)
+                        }
+                        .pickerStyle(.segmented)
+                    }
+
+                    // 4. Time scrubbing (always visible, muted when Raw — exact Web parity!)
+                    settingSquircleCard(title: s.timeScrubLabel, desc: s.timeScrubDesc) {
+                        Picker("", selection: Binding(
+                            get: { isInterp ? cfg.timeScrubMode : TimeScrubMode.discrete },
+                            set: { store.setTimeScrubMode(mode: $0) }
+                        )) {
+                            Text(s.continuous).tag(TimeScrubMode.continuous)
+                            Text(s.discreteHours).tag(TimeScrubMode.discrete)
+                        }
+                        .pickerStyle(.segmented)
+                        .disabled(!isInterp)
+                    }
+                    .opacity(isInterp ? 1.0 : 0.48)
+
+                    // 5. Movement paths
+                    settingSquircleCard(title: s.movementStyleLabel, desc: s.movementStyleDesc) {
+                        Picker("", selection: Binding(get: { cfg.movementPathMode }, set: { store.setMovementPathMode(mode: $0) })) {
+                            Text(s.modeArteries).tag(MovementPathMode.arteries)
+                            Text(s.modeHybrid).tag(MovementPathMode.hybrid)
+                            Text(s.modeArcs).tag(MovementPathMode.arcs)
+                        }
+                        .pickerStyle(.segmented)
+                    }
+
+                    // 6. Ambient animations card
+                    modalCard(heading: nil) {
+                        Toggle(isOn: Binding(get: { cfg.ambientAnimations }, set: { store.setAmbientAnimations(enabled: $0) })) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(s.ambientLabel).font(.system(size: 13.5, weight: .bold))
+                                Text(s.ambientDesc).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                        .tint(accent)
+                    }
+
+                    // 7. Timelapse speed (0.5x / 1x / 2x)
+                    settingSquircleCard(title: s.timelapseSpeedLabel, desc: nil) {
+                        Picker("", selection: Binding(get: { min(cfg.timelapseSpeed, 2.0) }, set: { store.setTimelapseSpeed(speed: $0) })) {
+                            Text("0.5×").tag(0.5)
+                            Text("1×").tag(1.0)
+                            Text("2×").tag(2.0)
+                        }
+                        .pickerStyle(.segmented)
+                    }
+
+                    // 8. About & Credits card
+                    Button {
+                        store.openGuide(tab: .about)
+                    } label: {
+                        modalCard(heading: nil) {
+                            HStack {
+                                Image(systemName: "info.circle.fill").foregroundStyle(accent)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(s.aboutTitle).font(.system(size: 13.5, weight: .bold)).foregroundStyle(.primary)
+                                    Text(s.aboutLinkDesc).font(.caption).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Image(systemName: "chevron.right").foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 16)
+            }
+        }
+    }
+
+    private func settingSquircleCard<Content: View>(title: String, desc: String?, @ViewBuilder content: () -> Content) -> some View {
+        modalCard(heading: nil) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.system(size: 13.5, weight: .bold))
+                if let desc, !desc.isEmpty {
+                    Text(desc).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            content()
+        }
+    }
+}
+
+// --- 3. Segmented Guide | About Sheet (Exact Web `GuideModal.vue` Parity!) ---
+
+struct GuideAboutSheet: View {
+    let store: BolognaMapStore
+    let state: BolognaUiState
+    let isDark: Bool
+
+    var body: some View {
+        let s = state.strings
+        let accent = ViewTheme.accent(for: state.view, dark: isDark)
+        let accentBg = ViewTheme.container(for: state.view, dark: isDark)
+
+        VStack(spacing: 0) {
+            // Header: BrandMark + Bologna Wi-Fi Map + Close
+            HStack {
+                HStack(spacing: 10) {
+                    BrandMarkView(accent: accent, isDark: isDark, size: 28)
+                    Text(s.appTitle)
+                        .font(.system(size: 18, weight: .bold))
+                }
+                Spacer()
+                Button { store.closeGuide() } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(.primary)
+                        .frame(width: 34, height: 34)
+                        .background(Color.primary.opacity(0.08), in: Circle())
+                        .overlay(Circle().strokeBorder(Color.primary.opacity(0.16), lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 18)
+            .padding(.top, 16)
+            .padding(.bottom, 8)
+
+            // Segmented Guide | About pill
+            Picker("", selection: Binding(
+                get: { state.guideTab },
+                set: { store.setGuideTab(tab: $0) }
+            )) {
+                Text(s.tabGuide).tag(GuideTab.guide)
+                Text(s.tabAbout).tag(GuideTab.about)
+            }
+            .pickerStyle(.segmented)
+            .padding(.horizontal, 18)
+            .padding(.bottom, 10)
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    if state.guideTab == .guide {
+                        Text(s.guideSubtitle)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+
+                        modalCard(heading: s.viewsTitle) {
+                            centeredRow("map.fill", ViewTheme.accent(for: .areas, dark: isDark), ViewTheme.container(for: .areas, dark: isDark), s.viewAreas, s.areasDesc)
+                            centeredRow("person.3.fill", ViewTheme.accent(for: .crowding, dark: isDark), ViewTheme.container(for: .crowding, dark: isDark), s.viewCrowding, s.crowdingDesc)
+                            centeredRow("chart.bar.fill", ViewTheme.accent(for: .attendance, dark: isDark), ViewTheme.container(for: .attendance, dark: isDark), s.viewAttendance, s.attendanceDesc)
+                            centeredRow("figure.walk", ViewTheme.accent(for: .movements, dark: isDark), ViewTheme.container(for: .movements, dark: isDark), s.viewMovements, s.passengersDesc)
+                            centeredRow("percent", ViewTheme.accent(for: .medians, dark: isDark), ViewTheme.container(for: .medians, dark: isDark), s.viewMedians, s.mediansDesc)
+                        }
+
+                        modalCard(heading: s.controlsTitle) {
+                            centeredRow("clock.fill", accent, accentBg, s.tipTimeMachineTitle, s.tipTimeMachine)
+                            centeredRow("point.topleft.down.curvedto.point.bottomright.up", accent, accentBg, s.tipPacketsTitle, s.tipPackets)
+                            // BarChart icon matching Web's "3D Skyline & Charts" item
+                            centeredRow("chart.bar.fill", accent, accentBg, s.tipInteractTitle, s.tipInteract)
+                        }
+                    } else {
+                        // 1. 3-stat strip
+                        HStack(spacing: 8) {
+                            statChip(s.statZonesValue, s.statZonesLabel, accent)
+                            statChip(s.statArchiveValue, s.statArchiveLabel, accent)
+                            statChip(s.statSyncValue, s.statSyncLabel, accent)
+                        }
+
+                        // 2. About & Credits card
+                        modalCard(heading: s.aboutTitle) {
+                            Text(s.aboutStory)
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+
+                            HStack(spacing: 8) {
+                                Link(s.sourceCode, destination: URL(string: "https://github.com/Val0rous/BolognaWiFiMap")!)
+                                    .font(.caption.bold())
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 8)
+                                    .background(Color.primary.opacity(0.08), in: Capsule())
+                                    .overlay(Capsule().strokeBorder(Color.primary.opacity(0.16), lineWidth: 1))
+                                Link(s.followGithub, destination: URL(string: "https://github.com/Val0rous")!)
+                                    .font(.caption.bold())
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 8)
+                                    .background(Color.primary.opacity(0.08), in: Capsule())
+                                    .overlay(Capsule().strokeBorder(Color.primary.opacity(0.16), lineWidth: 1))
+                            }
+                            .tint(.primary)
+                            .padding(.top, 4)
+                        }
+
+                        // 3. Under the Hood card
+                        modalCard(heading: s.archTitle) {
+                            centeredRow("map.fill", accent, accentBg, s.archMapsTitle, s.archMapsDesc)
+                            centeredRow("square.3.layers.3d", accent, accentBg, s.archStackTitle, s.archStackDesc)
+                            centeredRow("lock.shield.fill", accent, accentBg, s.archPrivacyTitle, s.archPrivacyDesc)
+                        }
+
+                        // 4. Map & Data Attributions card
+                        modalCard(heading: s.attributionsLabel) {
+                            let attribs: [(String, String)] = [
+                                ("Protomaps", "https://protomaps.com"),
+                                ("© OpenStreetMap", "https://www.openstreetmap.org/copyright"),
+                                ("© Mapterhorn", "https://mapterhorn.com/attribution"),
+                                ("AGEA 2023 © Regione Emilia-Romagna", "https://geoportale.regione.emilia-romagna.it"),
+                                ("Open Data Bologna", "https://opendata.comune.bologna.it"),
+                            ]
+                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 115), spacing: 6)], alignment: .leading, spacing: 6) {
+                                ForEach(attribs, id: \.0) { label, url in
+                                    Link(label, destination: URL(string: url)!)
+                                        .font(.system(size: 11, weight: .medium))
+                                        .foregroundStyle(.secondary)
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 5)
+                                        .background(Color.primary.opacity(0.07), in: Capsule())
+                                        .overlay(Capsule().strokeBorder(Color.primary.opacity(0.14), lineWidth: 1))
+                                }
+                            }
+                        }
+
+                        // 5. Legal links + v2.0 copyright
+                        HStack(spacing: 8) {
+                            Spacer()
+                            legalChip(s.privacyTab, accent: accent, bg: accentBg) { store.openLegal(tab: .privacy) }
+                            legalChip(s.termsTab, accent: accent, bg: accentBg) { store.openLegal(tab: .terms) }
+                            legalChip(s.thanksTab, accent: accent, bg: accentBg) { store.openLegal(tab: .thanks) }
+                            Spacer()
+                        }
+
+                        Text(s.copyrightLine)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .center)
+                    }
+                }
+                .padding(.horizontal, 18)
+                .padding(.bottom, 12)
+            }
+
+            // Sticky full-pill "Got it" footer on both tabs
+            Button {
+                store.closeGuide()
+            } label: {
+                Text(s.gotIt)
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 44)
+                    .background(accent, in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 18)
+            .padding(.vertical, 12)
+        }
+    }
+
+    private func statChip(_ value: String, _ label: String, _ accent: Color) -> some View {
+        VStack(spacing: 2) {
+            Text(value).font(.headline.bold()).foregroundStyle(accent)
+            Text(label).font(.caption2).foregroundStyle(.secondary).multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 10)
+        .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.primary.opacity(0.1), lineWidth: 1))
+    }
+
+    private func legalChip(_ title: String, accent: Color, bg: Color, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 11.5, weight: .semibold))
+                .foregroundStyle(accent)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(bg.opacity(0.55), in: Capsule())
+                .overlay(Capsule().strokeBorder(accent.opacity(0.35), lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+// --- 4. Open Data Sheet (Exact Web `OpenDataModal.vue` Parity!) ---
+
+struct OpenDataSheet: View {
+    let store: BolognaMapStore
+    let state: BolognaUiState
+    let isDark: Bool
+
+    var body: some View {
+        let s = state.strings
+        let accent = ViewTheme.accent(for: state.view, dark: isDark)
+
+        VStack(spacing: 0) {
+            HStack {
+                Image(isDark ? "opendata_bw" : "opendata")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(height: 30)
+                Spacer()
+                Button { store.closeOpenData() } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(.primary)
+                        .frame(width: 34, height: 34)
+                        .background(Color.primary.opacity(0.08), in: Circle())
+                        .overlay(Circle().strokeBorder(Color.primary.opacity(0.16), lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 18)
+            .padding(.top, 16)
+            .padding(.bottom, 8)
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(s.openDataTitle)
+                        .font(.system(size: 19, weight: .bold))
+                    Text(s.openDataIntro)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    Text(s.openDataBolognaDetail)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+
+                    modalCard(heading: s.openDataDatasetsTitle) {
+                        centeredRow("person.3.fill", ViewTheme.accent(for: .crowding, dark: isDark), ViewTheme.container(for: .crowding, dark: isDark), s.datasetCrowdingTitle, s.datasetCrowding)
+                        centeredRow("chart.bar.fill", ViewTheme.accent(for: .attendance, dark: isDark), ViewTheme.container(for: .attendance, dark: isDark), s.datasetAttendanceTitle, s.datasetAttendance)
+                        centeredRow("figure.walk", ViewTheme.accent(for: .movements, dark: isDark), ViewTheme.container(for: .movements, dark: isDark), s.datasetMovementsTitle, s.datasetMovements)
+                    }
+                }
+                .padding(.horizontal, 18)
+                .padding(.bottom, 12)
+            }
+
+            Link(destination: URL(string: "https://opendata.comune.bologna.it")!) {
+                HStack(spacing: 8) {
+                    Text(s.visitPortal)
+                        .font(.system(size: 14, weight: .bold))
+                    Image(systemName: "arrow.up.right.square")
+                        .font(.system(size: 14, weight: .semibold))
+                }
+                .foregroundStyle(.white)
+                .frame(maxWidth: .infinity)
+                .frame(height: 44)
+                .background(accent, in: Capsule())
+            }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 12)
+        }
+    }
+}
+
+// --- 5. Legal & Credits Sheet ---
+
+struct LegalSheet: View {
+    let store: BolognaMapStore
+    let state: BolognaUiState
+    let isDark: Bool
+
+    var body: some View {
+        let s = state.strings
+        let accent = ViewTheme.accent(for: state.view, dark: isDark)
+
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    Picker("", selection: Binding(
+                        get: { state.legalTab },
+                        set: { store.setLegalTab(tab: $0) }
+                    )) {
+                        Text(s.privacyTab).tag(LegalTab.privacy)
+                        Text(s.termsTab).tag(LegalTab.terms)
+                        Text(s.thanksTab).tag(LegalTab.thanks)
+                    }
+                    .pickerStyle(.segmented)
+
+                    switch state.legalTab {
+                    case .privacy:
+                        Text(s.privacyUpdated).font(.caption).foregroundStyle(.secondary)
+                        legalCard(s.privacyZeroTitle, s.privacyZeroBody)
+                        legalCard(s.privacyLocalTitle, s.privacyLocalBody)
+                        legalCard(s.privacyEdgeTitle, s.privacyEdgeBody)
+                        legalCard(s.privacyDataTitle, s.privacyDataBody)
+                    case .terms:
+                        legalCard(s.termsLicenseTitle, s.termsLicenseBody)
+                        legalCard(s.termsDisclaimerTitle, s.termsDisclaimerBody)
+                        legalCard(s.termsThirdPartyTitle, s.termsThirdPartyBody)
+                        legalCard(s.termsContactTitle, s.termsContactBody)
+                        Link(s.openGithubIssues, destination: URL(string: "https://github.com/Val0rous/BolognaWiFiMap/issues")!)
+                            .buttonStyle(.bordered)
+                            .clipShape(Capsule())
+                    default:
+                        Text(s.thanksIntro).font(.subheadline).foregroundStyle(.secondary)
+                        legalCard(s.thanksOpenDataTitle, s.thanksOpenDataBody)
+                        legalCard(s.thanksMapsTitle, s.thanksMapsBody)
+                        legalCard(s.thanksEcosystemTitle, s.thanksEcosystemBody)
+                    }
+                }
+                .padding()
+            }
+            .navigationTitle(s.legalTitle)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(s.close) { store.closeLegal() }
+                }
+            }
+            .tint(accent)
+        }
+    }
+
+    private func legalCard(_ title: String, _ body: String) -> some View {
+        modalCard(heading: nil) {
+            Text(title).font(.subheadline.bold())
+            Text(body).font(.caption).foregroundStyle(.secondary)
+        }
+    }
+}
+
+/// Shared enclosed 20pt rounded card matching Web's `.guide-card` / `.datasets-card`.
+private func modalCard<Content: View>(heading: String?, @ViewBuilder content: () -> Content) -> some View {
+    VStack(alignment: .leading, spacing: 8) {
+        if let heading, !heading.isEmpty {
+            Text(heading.uppercased())
+                .font(.system(size: 11.5, weight: .bold))
+                .tracking(0.4)
+                .foregroundStyle(.primary)
+        }
+        content()
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .padding(.horizontal, 14)
+    .padding(.vertical, 12)
+    .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+    .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Color.primary.opacity(0.1), lineWidth: 1))
+}
+
+/// Shared vertically-centered 34x34 rounded-12 icon row matching Android & Web parity.
+private func centeredRow(_ symbol: String, _ tint: Color, _ bg: Color, _ title: String, _ desc: String) -> some View {
+    HStack(alignment: .center, spacing: 12) {
+        Image(systemName: symbol)
+            .font(.system(size: 16, weight: .semibold))
+            .foregroundStyle(tint)
+            .frame(width: 34, height: 34)
+            .background(bg, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.subheadline.bold())
+            Text(desc).font(.caption).foregroundStyle(.secondary)
+        }
+    }
+}

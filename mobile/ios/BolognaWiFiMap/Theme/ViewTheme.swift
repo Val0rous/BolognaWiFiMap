@@ -1,0 +1,50 @@
+import SwiftUI
+import BolognaShared
+
+enum ViewTheme {
+    static let rossoBologna = Color(hex: 0xA6192E)
+    static let fromBadge = Color(hex: 0x10B981)
+    static let toBadge = Color(hex: 0xEF4444)
+
+    static func accent(for view: ViewType, dark: Bool) -> Color {
+        switch view {
+        case .areas: return Color(hex: dark ? 0x64B5F6 : 0x1E88E5)
+        case .crowding: return Color(hex: dark ? 0xFFB74D : 0xFB8C00)
+        case .attendance: return Color(hex: dark ? 0xEF6C6A : 0xE53935)
+        case .movements: return Color(hex: dark ? 0xB39DDB : 0x673AB7)
+        case .medians: return Color(hex: dark ? 0xCE93D8 : 0x9C27B0)
+        default: return Color(hex: dark ? 0x64B5F6 : 0x1E88E5)
+        }
+    }
+
+    static func container(for view: ViewType, dark: Bool) -> Color {
+        switch view {
+        case .areas: return Color(hex: dark ? 0x123C69 : 0xD6EAFF)
+        case .crowding: return Color(hex: dark ? 0x5C3300 : 0xFFE0B2)
+        case .attendance: return Color(hex: dark ? 0x631618 : 0xFFCDD2)
+        case .movements: return Color(hex: dark ? 0x381F6E : 0xDFD3F8)
+        case .medians: return Color(hex: dark ? 0x4D1959 : 0xF1CCF7)
+        default: return Color(hex: dark ? 0x123C69 : 0xD6EAFF)
+        }
+    }
+
+    static func sfSymbol(for view: ViewType) -> String {
+        switch view {
+        case .areas: return "map.fill"
+        case .crowding: return "person.3.fill"
+        case .attendance: return "chart.bar.fill"
+        case .movements: return "figure.walk"
+        case .medians: return "percent"
+        default: return "map.fill"
+        }
+    }
+}
+
+extension Color {
+    init(hex: UInt32, alpha: Double = 1.0) {
+        let r = Double((hex >> 16) & 0xFF) / 255.0
+        let g = Double((hex >> 8) & 0xFF) / 255.0
+        let b = Double(hex & 0xFF) / 255.0
+        self.init(.sRGB, red: r, green: g, blue: b, opacity: alpha)
+    }
+}

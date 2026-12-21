@@ -10,6 +10,7 @@ import IconMedians from "@/components/icons/IconMedians.vue";
 import IconTime from "@/components/icons/IconTime.vue";
 import IconMovements from "@/components/icons/IconMovements.vue";
 import { t } from "@/i18n";
+import { useSwipeDismiss } from "@/utils/useSwipeDismiss";
 import type { LegalTab } from "@/components/LegalModal.vue";
 
 const props = withDefaults(
@@ -27,6 +28,7 @@ const emit = defineEmits<{
 
 const activeTab = ref<"guide" | "about">(props.initialTab);
 const bodyRef = ref<HTMLElement | null>(null);
+const { swipeStyle, swipeListeners } = useSwipeDismiss(() => emit("close"), ".guide-body", 640);
 
 watch(
   () => props.open,
@@ -62,7 +64,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
         :aria-label="t('guide.title')"
         @click.self="emit('close')"
       >
-        <div class="guide-surface">
+        <div class="guide-surface" :style="swipeStyle" v-on="swipeListeners">
           <div class="sheet-handle-row">
             <span class="sheet-handle" />
           </div>

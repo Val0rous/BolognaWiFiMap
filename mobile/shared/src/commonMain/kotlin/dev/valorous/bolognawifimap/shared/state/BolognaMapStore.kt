@@ -1,0 +1,922 @@
+package dev.valorous.bolognawifimap.shared.state
+
+import dev.valorous.bolognawifimap.shared.i18n.AppStrings
+import dev.valorous.bolognawifimap.shared.i18n.Strings
+import dev.valorous.bolognawifimap.shared.math.DistanceResult
+import dev.valorous.bolognawifimap.shared.math.GeoMath
+import dev.valorous.bolognawifimap.shared.math.MapDataBuilder
+import dev.valorous.bolognawifimap.shared.math.StreetRouter
+import dev.valorous.bolognawifimap.shared.model.ActiveMovementArc
+import dev.valorous.bolognawifimap.shared.model.ActiveZonePulse
+import dev.valorous.bolognawifimap.shared.model.AppLocale
+import dev.valorous.bolognawifimap.shared.model.AppSettings
+import dev.valorous.bolognawifimap.shared.model.Area
+import dev.valorous.bolognawifimap.shared.model.AttendanceMap
+import dev.valorous.bolognawifimap.shared.model.ChartRange
+import dev.valorous.bolognawifimap.shared.model.CrowdingMap
+import dev.valorous.bolognawifimap.shared.model.DataDisplayMode
+import dev.valorous.bolognawifimap.shared.model.DateRangeMetadata
+import dev.valorous.bolognawifimap.shared.model.DockSnackbar
+import dev.valorous.bolognawifimap.shared.model.GuideTab
+import dev.valorous.bolognawifimap.shared.model.LegalTab
+import dev.valorous.bolognawifimap.shared.model.MapStyleType
+import dev.valorous.bolognawifimap.shared.model.MediansMap
+import dev.valorous.bolognawifimap.shared.model.MovementPathMode
+import dev.valorous.bolognawifimap.shared.model.MovementsMap
+import dev.valorous.bolognawifimap.shared.model.PickerTab
+import dev.valorous.bolognawifimap.shared.model.SelectedMovement
+import dev.valorous.bolognawifimap.shared.model.SnackbarAction
+import dev.valorous.bolognawifimap.shared.model.StreetRoutesBundle
+import dev.valorous.bolognawifimap.shared.model.ThemeMode
+import dev.valorous.bolognawifimap.shared.model.TimeScrubMode
+import dev.valorous.bolognawifimap.shared.model.TopConnectionItem
+import dev.valorous.bolognawifimap.shared.model.ViewType
+import dev.valorous.bolognawifimap.shared.model.YearlySlotMode
+import dev.valorous.bolognawifimap.shared.model.YearlyStatsPayload
+import dev.valorous.bolognawifimap.shared.model.ZoneNetFlow
+import dev.valorous.bolognawifimap.shared.network.BolognaApiClient
+import dev.valorous.bolognawifimap.shared.platform.KeyValueStorage
+import dev.valorous.bolognawifimap.shared.platform.PlatformContext
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.Json
+import kotlin.math.roundToInt
+
+data class YearlyCurvePoint(
+    val epochMs: Long,
+    val value: Double,
+)
+
+data class BolognaUiState(
+    val areas: List<Area> = emptyList(),
+    val metadata: DateRangeMetadata? = null,
+    val view: ViewType = ViewType.Areas,
+    val mapStyle: MapStyleType = MapStyleType.Default,
+    val date: String = "",
+    val hour: Int = 12,
+    val minute: Int = 0,
+    val latestDate: String = "",
+    val latestHour: Int = 12,
+    val latestMinute: Int = 0,
+    val chartRange: ChartRange = ChartRange.Day,
+    val yearlySlotMode: YearlySlotMode = YearlySlotMode.Max,
+    val yearlySlot: String = "max",
+    val isPlaying: Boolean = false,
+    val settings: AppSettings = AppSettings(),
+    val effectiveLocale: AppLocale = AppLocale.En,
+    val strings: AppStrings = Strings.EN,
+    val selectedAreaId: String? = null,
+    val selectedMovement: SelectedMovement? = null,
+    val crowdingByDate: Map<String, CrowdingMap> = emptyMap(),
+    val attendanceByDate: Map<String, AttendanceMap> = emptyMap(),
+    val movementsByDate: Map<String, MovementsMap> = emptyMap(),
+    val mediansByDate: Map<String, MediansMap> = emptyMap(),
+    val yearlyCache: Map<String, YearlyStatsPayload> = emptyMap(),
+    val streetRoutes: StreetRoutesBundle? = null,
+    val areasGeoJson: String = MapDataBuilder.EMPTY_FEATURE_COLLECTION,
+    val movementsGeoJson: String = MapDataBuilder.EMPTY_FEATURE_COLLECTION,
+    val activePulses: List<ActiveZonePulse> = emptyList(),
+    val activeArcs: List<ActiveMovementArc> = emptyList(),
+    val timeMachineCurve: List<Double> = emptyList(),
+    val hourlyActivity: List<Double> = emptyList(),
+    val yearlyActivityPoints: List<YearlyCurvePoint> = emptyList(),
+    val isLoadingData: Boolean = false,
+    val isLoadingYearly: Boolean = false,
+    val fetchErrorDate: String? = null,
+    val snackbar: DockSnackbar? = null,
+    // Modals
+    val showDateTimePicker: Boolean = false,
+    val pickerInitialTab: PickerTab = PickerTab.Date,
+    val showSettings: Boolean = false,
+    val showGuide: Boolean = false,
+    val guideTab: GuideTab = GuideTab.Guide,
+    val showOpenData: Boolean = false,
+    val showLegal: Boolean = false,
+    val legalTab: LegalTab = LegalTab.Privacy,
+    val showLayerPicker: Boolean = false,
+    val cameraRestoreToken: Int = 0,
+) {
+    val interpolated: Boolean get() = settings.dataMode == DataDisplayMode.Interpolated
+    val isContinuousTime: Boolean get() = interpolated && settings.timeScrubMode == TimeScrubMode.Continuous
+    val selectedArea: Area? get() = selectedAreaId?.let { id -> areas.firstOrNull { it.zoneId == id } }
+    val selectedFromArea: Area? get() = selectedMovement?.let { m -> areas.firstOrNull { it.zoneId == m.fromId } }
+    val selectedToArea: Area? get() = selectedMovement?.let { m -> areas.firstOrNull { it.zoneId == m.toId } }
+    val hasSelection: Boolean get() = selectedAreaId != null || selectedMovement != null
+    val currentYear: Int get() = GeoMath.parseIsoDate(date)?.first ?: PlatformContext.currentUtcYear()
+    val currentYearlyPayload: YearlyStatsPayload? get() = yearlyCache["$currentYear:$yearlySlot"]
+    val minDate: String get() = when (view) {
+        ViewType.Movements, ViewType.Medians -> metadata?.movements?.minDate ?: "2021-01-01"
+        else -> metadata?.crowdingAttendance?.minDate ?: "2021-01-01"
+    }
+    val maxDate: String get() = latestDate.ifEmpty { date }
+    val isAtLatest: Boolean get() = date == latestDate && hour == latestHour && minute == latestMinute
+    val hasReverseMovement: Boolean get() {
+        val m = selectedMovement ?: return false
+        val revPass = movementsByDate[date]?.get(m.toId)?.get(m.fromId)
+        val revMed = mediansByDate[date]?.get(m.toId)?.get(m.fromId)
+        return (revPass?.any { it > 0.0 } == true) || (revMed?.any { it > 0.0 } == true)
+    }
+}
+
+/**
+ * Shared KMP reactive state store driving both Android (Jetpack Compose) and iOS (SwiftUI).
+ */
+class BolognaMapStore(
+    private val api: BolognaApiClient = BolognaApiClient(),
+    private val storage: KeyValueStorage = PlatformContext.createKeyValueStorage(),
+) {
+    val router = StreetRouter()
+    private val json = Json { ignoreUnknownKeys = true }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    private val _state = MutableStateFlow(initialState())
+    val state: StateFlow<BolognaUiState> = _state.asStateFlow()
+
+    private var playJob: Job? = null
+
+    private fun initialState(): BolognaUiState {
+        val savedSettings = storage.getString(SETTINGS_KEY)?.let {
+            runCatching { json.decodeFromString(AppSettings.serializer(), it) }.getOrNull()
+        } ?: AppSettings()
+        val seenGuide = storage.getString(SEEN_GUIDE_KEY) == "1"
+        val locale = savedSettings.locale ?: PlatformContext.systemLocale()
+        val initialDate = computeLatestExpectedDate()
+        val (h, m) = PlatformContext.currentLocalHourMinute()
+        val minute = if (savedSettings.dataMode == DataDisplayMode.Interpolated) m else 0
+
+        return BolognaUiState(
+            date = initialDate,
+            hour = h,
+            minute = minute,
+            latestDate = initialDate,
+            latestHour = h,
+            latestMinute = minute,
+            settings = savedSettings,
+            effectiveLocale = locale,
+            strings = Strings.forLocale(locale),
+            showGuide = !seenGuide,
+        )
+    }
+
+    /** Start initial network + cache hydration. */
+    fun start() {
+        scope.launch {
+            _state.update { it.copy(isLoadingData = true) }
+            val metaJob = launch {
+                val meta = api.fetchMetadata()
+                if (meta != null) {
+                    _state.update { it.copy(metadata = meta) }
+                }
+            }
+            val routesJob = launch {
+                val routes = api.fetchStreetRoutes()
+                if (routes != null) {
+                    _state.update { it.copy(streetRoutes = routes) }
+                    rebuildMapData()
+                }
+            }
+            val areas = api.fetchAreas()
+            if (areas != null) {
+                _state.update { it.copy(areas = areas) }
+            }
+            metaJob.join()
+            ensureCurrentDataLoaded()
+            routesJob.join()
+            _state.update { it.copy(isLoadingData = false) }
+        }
+    }
+
+    /** Swift-friendly StateFlow observer returning a cancellation handle. */
+    fun observe(onChange: (BolognaUiState) -> Unit): () -> Unit {
+        val job = scope.launch {
+            state.collect { onChange(it) }
+        }
+        return { job.cancel() }
+    }
+
+    fun dispose() {
+        playJob?.cancel()
+        scope.cancel()
+    }
+
+    fun computeLatestExpectedDate(): String {
+        val romeToday = PlatformContext.currentRomeIsoDate()
+        val lagDays = if (PlatformContext.currentUtcHour() < 10) -4 else -3
+        return GeoMath.calculateDate(romeToday, lagDays)
+    }
+
+    fun latestDateForActiveView(): String {
+        val s = _state.value
+        val meta = s.metadata
+        val maxDate = when (s.view) {
+            ViewType.Movements, ViewType.Medians -> meta?.movements?.maxDate
+            else -> meta?.crowdingAttendance?.maxDate
+        }
+        return maxDate ?: computeLatestExpectedDate()
+    }
+
+    // --- User Actions ---
+
+    fun setView(view: ViewType) {
+        _state.update { cur ->
+            val clearMovement = view != ViewType.Movements && view != ViewType.Medians
+            cur.copy(
+                view = view,
+                selectedMovement = if (clearMovement) null else cur.selectedMovement,
+            )
+        }
+        scope.launch {
+            ensureCurrentDataLoaded()
+            if (_state.value.chartRange == ChartRange.Year) {
+                ensureYearlyLoaded()
+            }
+        }
+    }
+
+    fun setMapStyle(style: MapStyleType) {
+        _state.update { it.copy(mapStyle = style, showLayerPicker = false) }
+    }
+
+    fun toggleLayerPicker() {
+        _state.update { it.copy(showLayerPicker = !it.showLayerPicker) }
+    }
+
+    fun closeLayerPicker() {
+        _state.update { it.copy(showLayerPicker = false) }
+    }
+
+    fun setDateTime(date: String, hour: Int, minute: Int) {
+        stopPlay()
+        applyDateTime(date, hour, minute)
+    }
+
+    private fun applyDateTime(date: String, hour: Int, minute: Int) {
+        val s = _state.value
+        val cleanHour = hour.coerceIn(0, 23)
+        val cleanMin = if (s.interpolated && s.settings.timeScrubMode == TimeScrubMode.Continuous) {
+            minute.coerceIn(0, 59)
+        } else 0
+
+        val prevDate = s.date
+        val prevYear = s.currentYear
+        val prevHour = s.hour
+        val nextSlot = if (s.yearlySlotMode == YearlySlotMode.Hour) GeoMath.pad2(cleanHour) else "max"
+        _state.update {
+            it.copy(
+                date = date,
+                hour = cleanHour,
+                minute = cleanMin,
+                yearlySlot = nextSlot,
+                fetchErrorDate = null,
+            )
+        }
+        rebuildMapData()
+
+        if (date != prevDate || (cleanHour == 23 && cleanMin > 0 && s.interpolated) ||
+            (s.chartRange == ChartRange.Year && (s.yearlySlotMode == YearlySlotMode.Hour && cleanHour != prevHour))
+        ) {
+            scope.launch {
+                ensureCurrentDataLoaded()
+                if (_state.value.chartRange == ChartRange.Year &&
+                    (_state.value.currentYear != prevYear || nextSlot != s.yearlySlot)
+                ) {
+                    ensureYearlyLoaded()
+                }
+            }
+        }
+    }
+
+    fun stepTimeByMinutes(deltaMinutes: Int) {
+        val s = _state.value
+        val currentMs = GeoMath.dateHourToEpochMs(s.date, s.hour, s.minute)
+        val next = GeoMath.epochMsToDateHour(currentMs + deltaMinutes * 60_000L)
+        setDateTime(next.date, next.hour, next.minute)
+    }
+
+    fun resetToLatestNow() {
+        stopPlay()
+        val latest = latestDateForActiveView()
+        val (h, m) = PlatformContext.currentLocalHourMinute()
+        val min = if (_state.value.isContinuousTime) m else 0
+        _state.update { it.copy(latestDate = latest, latestHour = h, latestMinute = min) }
+        setDateTime(latest, h, min)
+    }
+
+    fun setChartRange(range: ChartRange) {
+        stopPlay()
+        _state.update { it.copy(chartRange = range) }
+        if (range == ChartRange.Year) {
+            scope.launch { ensureYearlyLoaded() }
+        } else {
+            rebuildCurveAndSnackbar()
+        }
+    }
+
+    fun setYearlySlot(slot: String) {
+        val mode = if (slot == "max") YearlySlotMode.Max else YearlySlotMode.Hour
+        _state.update { it.copy(yearlySlotMode = mode, yearlySlot = slot) }
+        scope.launch { ensureYearlyLoaded() }
+    }
+
+    fun setYearlySlotMode(mode: YearlySlotMode) {
+        val s = _state.value
+        val slot = if (mode == YearlySlotMode.Max) "max" else GeoMath.pad2(s.hour)
+        _state.update { it.copy(yearlySlotMode = mode, yearlySlot = slot) }
+        scope.launch { ensureYearlyLoaded() }
+    }
+
+    fun togglePlay() {
+        if (_state.value.isPlaying) {
+            stopPlay()
+        } else {
+            startPlay()
+        }
+    }
+
+    fun stopPlayback() = stopPlay()
+
+    private fun stopPlay() {
+        playJob?.cancel()
+        playJob = null
+        _state.update { it.copy(isPlaying = false) }
+    }
+
+    private fun startPlay() {
+        playJob?.cancel()
+        _state.update { it.copy(isPlaying = true) }
+        playJob = scope.launch {
+            while (true) {
+                val s = _state.value
+                val speed = s.settings.timelapseSpeed.coerceIn(0.5, 4.0)
+                val maxD = s.maxDate
+                if (s.chartRange == ChartRange.Year) {
+                    delay((360.0 / speed).toLong().coerceAtLeast(60L))
+                    val nextDate = GeoMath.calculateDate(s.date, 1)
+                    val wrapped = if (nextDate > maxD) "${s.currentYear}-01-01" else nextDate
+                    applyDateTime(wrapped, s.hour, s.minute)
+                } else if (s.isContinuousTime) {
+                    // Exact match to Web TimeMachine.vue: 1 simulated hour every 1.6s at 1x speed, 1-minute steps
+                    delay((27.0 / speed).toLong().coerceAtLeast(16L))
+                    val nextMs = GeoMath.dateHourToEpochMs(s.date, s.hour, s.minute) + 60_000L
+                    val maxMs = GeoMath.dateHourToEpochMs(maxD, 23, 59)
+                    if (nextMs > maxMs) {
+                        applyDateTime(maxD, 0, 0)
+                    } else {
+                        val next = GeoMath.epochMsToDateHour(nextMs)
+                        applyDateTime(next.date, next.hour, next.minute)
+                    }
+                } else {
+                    // Exact match to Web discrete playback: 1 hour every 750ms at 1x speed
+                    delay((750.0 / speed).toLong().coerceAtLeast(120L))
+                    val nextMs = GeoMath.dateHourToEpochMs(s.date, s.hour, 0) + 3_600_000L
+                    val maxMs = GeoMath.dateHourToEpochMs(maxD, 23, 0)
+                    if (nextMs > maxMs) {
+                        applyDateTime(maxD, 0, 0)
+                    } else {
+                        val next = GeoMath.epochMsToDateHour(nextMs)
+                        applyDateTime(next.date, next.hour, 0)
+                    }
+                }
+            }
+        }
+    }
+
+    fun selectArea(zoneId: String) {
+        _state.update {
+            it.copy(
+                selectedAreaId = zoneId,
+                selectedMovement = null,
+                showLayerPicker = false,
+            )
+        }
+        rebuildMapData()
+        if (_state.value.chartRange == ChartRange.Year) {
+            scope.launch { ensureYearlyLoaded() }
+        }
+    }
+
+    fun selectMovement(fromId: String, toId: String) {
+        _state.update {
+            val view = if (it.view == ViewType.Movements || it.view == ViewType.Medians) it.view else ViewType.Movements
+            it.copy(
+                view = view,
+                selectedAreaId = null,
+                selectedMovement = SelectedMovement(fromId, toId),
+                showLayerPicker = false,
+            )
+        }
+        scope.launch {
+            ensureCurrentDataLoaded()
+            if (_state.value.chartRange == ChartRange.Year) {
+                ensureYearlyLoaded()
+            }
+        }
+    }
+
+    fun swapSelectedMovement() {
+        val m = _state.value.selectedMovement ?: return
+        selectMovement(m.toId, m.fromId)
+    }
+
+    fun clearSelection(restoreCamera: Boolean = true) {
+        _state.update {
+            it.copy(
+                selectedAreaId = null,
+                selectedMovement = null,
+                cameraRestoreToken = if (restoreCamera) it.cameraRestoreToken + 1 else it.cameraRestoreToken,
+            )
+        }
+        rebuildMapData()
+    }
+
+    fun retryLoad() {
+        _state.update { it.copy(fetchErrorDate = null, snackbar = null) }
+        scope.launch { ensureCurrentDataLoaded(force = true) }
+    }
+
+    // --- Settings ---
+
+    fun updateSettings(transform: (AppSettings) -> AppSettings) {
+        var updated = transform(_state.value.settings)
+        val locale = updated.locale ?: PlatformContext.systemLocale()
+        val minute = if (updated.dataMode == DataDisplayMode.Raw || updated.timeScrubMode == TimeScrubMode.Discrete) {
+            0
+        } else {
+            _state.value.minute
+        }
+        _state.update {
+            it.copy(
+                settings = updated,
+                minute = minute,
+                effectiveLocale = locale,
+                strings = Strings.forLocale(locale),
+            )
+        }
+        runCatching {
+            storage.putString(SETTINGS_KEY, json.encodeToString(AppSettings.serializer(), updated))
+        }
+        rebuildMapData()
+    }
+
+    fun toggle3d() = updateSettings { it.copy(is3d = !it.is3d) }
+    fun setTheme(mode: ThemeMode) = updateSettings { it.copy(theme = mode) }
+    fun setLocale(locale: AppLocale?) = updateSettings { it.copy(locale = locale) }
+    fun setDataMode(mode: DataDisplayMode) = updateSettings { it.copy(dataMode = mode) }
+    fun setTimeScrubMode(mode: TimeScrubMode) = updateSettings { it.copy(timeScrubMode = mode) }
+    fun setMovementPathMode(mode: MovementPathMode) = updateSettings { it.copy(movementPathMode = mode) }
+    fun setAmbientAnimations(enabled: Boolean) = updateSettings { it.copy(ambientAnimations = enabled) }
+    fun setTimelapseSpeed(speed: Double) = updateSettings { it.copy(timelapseSpeed = speed) }
+
+    // --- Modals ---
+
+    fun openDateTimePicker(initialTab: PickerTab = PickerTab.Date) {
+        stopPlay()
+        _state.update {
+            it.copy(
+                showDateTimePicker = true,
+                pickerInitialTab = initialTab,
+                showLayerPicker = false,
+            )
+        }
+    }
+    fun closeDateTimePicker() = _state.update { it.copy(showDateTimePicker = false) }
+    fun openSettings() = _state.update { it.copy(showSettings = true, showLayerPicker = false) }
+    fun closeSettings() = _state.update { it.copy(showSettings = false) }
+    fun openGuide(tab: GuideTab = GuideTab.Guide) = _state.update {
+        it.copy(showGuide = true, guideTab = tab, showSettings = false, showLayerPicker = false)
+    }
+    fun setGuideTab(tab: GuideTab) = _state.update { it.copy(guideTab = tab) }
+    fun closeGuide() {
+        storage.putString(SEEN_GUIDE_KEY, "1")
+        _state.update { it.copy(showGuide = false) }
+    }
+    fun openOpenData() = _state.update { it.copy(showOpenData = true, showLayerPicker = false) }
+    fun closeOpenData() = _state.update { it.copy(showOpenData = false) }
+    fun openLegal(tab: LegalTab = LegalTab.Privacy) = _state.update {
+        it.copy(showLegal = true, legalTab = tab, showGuide = false)
+    }
+    fun setLegalTab(tab: LegalTab) = _state.update { it.copy(legalTab = tab) }
+    fun closeLegal() = _state.update { it.copy(showLegal = false) }
+
+    // --- Derived Metrics for Details Sheet ---
+
+    fun zoneNetFlow(zoneId: String): ZoneNetFlow {
+        val s = _state.value
+        val daily = s.movementsByDate[s.date] ?: return ZoneNetFlow(0.0, 0.0)
+        val nextDate = if (s.hour == 23 && s.interpolated && s.minute > 0) GeoMath.calculateDate(s.date, 1) else null
+        val nextDay = nextDate?.let { s.movementsByDate[it] }
+        var inf = 0.0
+        var outf = 0.0
+        for ((fromId, dests) in daily) {
+            if (fromId == zoneId) {
+                for ((toId, series) in dests) {
+                    if (toId == fromId) continue
+                    val v = GeoMath.sampleHourlyValue(series, s.hour, s.minute, s.interpolated, nextDay?.get(fromId)?.get(toId)?.firstOrNull())
+                    if (v.isFinite() && v > 0.0) outf += v
+                }
+            } else {
+                val series = dests[zoneId] ?: continue
+                val v = GeoMath.sampleHourlyValue(series, s.hour, s.minute, s.interpolated, nextDay?.get(fromId)?.get(zoneId)?.firstOrNull())
+                if (v.isFinite() && v > 0.0) inf += v
+            }
+        }
+        return ZoneNetFlow(inf, outf)
+    }
+
+    fun zoneHourlyFlow(zoneId: String): Pair<List<Double>, List<Double>> {
+        val s = _state.value
+        val daily = s.movementsByDate[s.date] ?: return List(24) { 0.0 } to List(24) { 0.0 }
+        val inflow = DoubleArray(24)
+        val outflow = DoubleArray(24)
+        for ((fromId, dests) in daily) {
+            if (fromId == zoneId) {
+                for ((toId, series) in dests) {
+                    if (toId == fromId) continue
+                    for (h in 0 until minOf(24, series.size)) {
+                        if (series[h] > 0.0) outflow[h] += series[h]
+                    }
+                }
+            } else {
+                val series = dests[zoneId] ?: continue
+                for (h in 0 until minOf(24, series.size)) {
+                    if (series[h] > 0.0) inflow[h] += series[h]
+                }
+            }
+        }
+        return inflow.toList() to outflow.toList()
+    }
+
+    fun topConnectionsForZone(zoneId: String, limit: Int = 8): List<TopConnectionItem> {
+        val s = _state.value
+        val dailyPass = s.movementsByDate[s.date] ?: return emptyList()
+        val dailyMed = s.mediansByDate[s.date]
+        val nextDate = if (s.hour == 23 && s.interpolated && s.minute > 0) GeoMath.calculateDate(s.date, 1) else null
+        val areaById = s.areas.associateBy { it.zoneId }
+        val items = ArrayList<TopConnectionItem>()
+
+        // Outgoing
+        dailyPass[zoneId]?.forEach { (toId, series) ->
+            if (toId != zoneId) {
+                val pass = GeoMath.sampleHourlyValue(
+                    series, s.hour, s.minute, s.interpolated,
+                    nextDate?.let { s.movementsByDate[it]?.get(zoneId)?.get(toId)?.firstOrNull() },
+                )
+                if (pass.isFinite() && pass >= 1.0) {
+                    val med = GeoMath.sampleHourlyMedian(
+                        dailyMed?.get(zoneId)?.get(toId), s.hour, s.minute, s.interpolated,
+                        nextDate?.let { s.mediansByDate[it]?.get(zoneId)?.get(toId)?.firstOrNull() },
+                    )
+                    items.add(
+                        TopConnectionItem(
+                            fromId = zoneId,
+                            toId = toId,
+                            zoneName = areaById[toId]?.zoneName ?: toId,
+                            isOutgoing = true,
+                            passengers = pass.roundToInt(),
+                            medianSeconds = if (med.isFinite() && med > 0.0) med.roundToInt() else 0,
+                        )
+                    )
+                }
+            }
+        }
+        // Incoming
+        dailyPass.forEach { (fromId, dests) ->
+            if (fromId != zoneId) {
+                val series = dests[zoneId] ?: return@forEach
+                val pass = GeoMath.sampleHourlyValue(
+                    series, s.hour, s.minute, s.interpolated,
+                    nextDate?.let { s.movementsByDate[it]?.get(fromId)?.get(zoneId)?.firstOrNull() },
+                )
+                if (pass.isFinite() && pass >= 1.0) {
+                    val med = GeoMath.sampleHourlyMedian(
+                        dailyMed?.get(fromId)?.get(zoneId), s.hour, s.minute, s.interpolated,
+                        nextDate?.let { s.mediansByDate[it]?.get(fromId)?.get(zoneId)?.firstOrNull() },
+                    )
+                    items.add(
+                        TopConnectionItem(
+                            fromId = fromId,
+                            toId = zoneId,
+                            zoneName = areaById[fromId]?.zoneName ?: fromId,
+                            isOutgoing = false,
+                            passengers = pass.roundToInt(),
+                            medianSeconds = if (med.isFinite() && med > 0.0) med.roundToInt() else 0,
+                        )
+                    )
+                }
+            }
+        }
+        return items.sortedByDescending { it.passengers }.take(limit)
+    }
+
+    fun selectedMovementDistance(): DistanceResult? {
+        val s = _state.value
+        val from = s.selectedFromArea ?: return null
+        val to = s.selectedToArea ?: return null
+        val useStreet = s.settings.movementPathMode != MovementPathMode.Arcs
+        return router.getMovementDistanceMeters(
+            fromId = from.zoneId,
+            toId = to.zoneId,
+            fromLat = from.latitude,
+            fromLon = from.longitude,
+            toLat = to.latitude,
+            toLon = to.longitude,
+            useStreetDistance = useStreet,
+            bundle = s.streetRoutes,
+        )
+    }
+
+    // --- Internal Hydration & GeoJSON Rebuild ---
+
+    private suspend fun ensureCurrentDataLoaded(force: Boolean = false) {
+        val s = _state.value
+        val date = s.date
+        val needMov = s.view == ViewType.Movements || s.view == ViewType.Medians || s.selectedMovement != null || s.selectedAreaId != null
+        val needCA = s.view == ViewType.Crowding || s.view == ViewType.Attendance || s.view == ViewType.Areas || s.selectedAreaId != null
+
+        var failed = false
+        _state.update { it.copy(isLoadingData = true) }
+
+        if (needCA && (force || !s.crowdingByDate.containsKey(date))) {
+            val res = api.fetchCrowdingAttendance(date)
+            if (res != null) {
+                _state.update {
+                    it.copy(
+                        crowdingByDate = it.crowdingByDate + (date to res.crowding),
+                        attendanceByDate = it.attendanceByDate + (date to res.attendance),
+                    )
+                }
+            } else {
+                failed = true
+            }
+        }
+
+        if (needMov && (force || !s.movementsByDate.containsKey(date))) {
+            val res = api.fetchMovements(date)
+            if (res != null) {
+                _state.update {
+                    it.copy(
+                        movementsByDate = it.movementsByDate + (date to res.totPass),
+                        mediansByDate = it.mediansByDate + (date to res.percentile50),
+                    )
+                }
+            } else {
+                failed = true
+            }
+        }
+
+        // Prefetch next day's hour 00 for smooth 23:xx -> 00:00 interpolation
+        val cur = _state.value
+        if (cur.interpolated && cur.hour == 23 && cur.minute > 0) {
+            val nextDate = GeoMath.calculateDate(date, 1)
+            if (needCA && !cur.crowdingByDate.containsKey(nextDate)) {
+                api.fetchCrowdingAttendance(nextDate)?.let { res ->
+                    _state.update {
+                        it.copy(
+                            crowdingByDate = it.crowdingByDate + (nextDate to res.crowding),
+                            attendanceByDate = it.attendanceByDate + (nextDate to res.attendance),
+                        )
+                    }
+                }
+            }
+            if (needMov && !cur.movementsByDate.containsKey(nextDate)) {
+                api.fetchMovements(nextDate)?.let { res ->
+                    _state.update {
+                        it.copy(
+                            movementsByDate = it.movementsByDate + (nextDate to res.totPass),
+                            mediansByDate = it.mediansByDate + (nextDate to res.percentile50),
+                        )
+                    }
+                }
+            }
+        }
+
+        _state.update {
+            it.copy(
+                isLoadingData = false,
+                fetchErrorDate = if (failed) date else null,
+            )
+        }
+        rebuildMapData()
+    }
+
+    private suspend fun ensureYearlyLoaded() {
+        val s = _state.value
+        val year = s.currentYear
+        val slot = s.yearlySlot
+        val key = "$year:$slot"
+        if (s.yearlyCache.containsKey(key)) {
+            rebuildCurveAndSnackbar()
+            return
+        }
+        _state.update { it.copy(isLoadingYearly = true) }
+        val payload = api.fetchYearlyStats(year, slot)
+        _state.update {
+            it.copy(
+                isLoadingYearly = false,
+                yearlyCache = if (payload != null) it.yearlyCache + (key to payload) else it.yearlyCache,
+            )
+        }
+        rebuildCurveAndSnackbar()
+    }
+
+    private fun rebuildMapData() {
+        val s = _state.value
+        val areasBuild = MapDataBuilder.buildAreasGeoJson(
+            areas = s.areas,
+            view = s.view,
+            date = s.date,
+            hour = s.hour,
+            minute = s.minute,
+            interpolated = s.interpolated,
+            crowdingByDate = s.crowdingByDate,
+            attendanceByDate = s.attendanceByDate,
+            movementsByDate = s.movementsByDate,
+            selectedAreaId = s.selectedAreaId,
+            selectedMovement = s.selectedMovement,
+        )
+        val movBuild = MapDataBuilder.buildMovementsGeoJson(
+            areas = s.areas,
+            view = s.view,
+            date = s.date,
+            hour = s.hour,
+            minute = s.minute,
+            interpolated = s.interpolated,
+            movementsByDate = s.movementsByDate,
+            mediansByDate = s.mediansByDate,
+            selectedMovement = s.selectedMovement,
+            pathMode = s.settings.movementPathMode,
+            streetRoutes = s.streetRoutes,
+            router = router,
+        )
+        _state.update {
+            it.copy(
+                areasGeoJson = areasBuild.geoJson,
+                activePulses = areasBuild.pulses,
+                movementsGeoJson = movBuild.geoJson,
+                activeArcs = movBuild.arcs,
+            )
+        }
+        rebuildCurveAndSnackbar()
+    }
+
+    private fun rebuildCurveAndSnackbar() {
+        val s = _state.value
+        val hourly = computeHourlyActivity(s)
+        val yearlyPts = computeYearlyActivityPoints(s)
+        val curve = if (s.chartRange == ChartRange.Year) yearlyPts.map { it.value } else hourly
+        val snack = computeSnackbar(s)
+        val latestD = latestDateForActiveView()
+        _state.update {
+            it.copy(
+                timeMachineCurve = curve,
+                hourlyActivity = hourly,
+                yearlyActivityPoints = yearlyPts,
+                latestDate = latestD,
+                snackbar = snack,
+            )
+        }
+    }
+
+    private fun computeYearlyActivityPoints(s: BolognaUiState): List<YearlyCurvePoint> {
+        if (s.view == ViewType.Areas) return emptyList()
+        val payload = s.currentYearlyPayload ?: return emptyList()
+        val series = when {
+            s.selectedMovement != null -> {
+                val pair = payload.pairs?.get("${s.selectedMovement.fromId}|${s.selectedMovement.toId}")
+                if (s.view == ViewType.Medians) pair?.m else pair?.p
+            }
+            s.selectedAreaId != null -> {
+                val z = payload.zones[s.selectedAreaId]
+                when (s.view) {
+                    ViewType.Crowding -> z?.c
+                    ViewType.Attendance -> z?.a
+                    ViewType.Movements, ViewType.Medians -> z?.let { zs ->
+                        zs.inflow.indices.map { i -> zs.inflow[i] + (zs.out.getOrNull(i) ?: 0.0) }
+                    }
+                    ViewType.Areas -> null
+                }
+            }
+            else -> when (s.view) {
+                ViewType.Crowding -> payload.city.crowding
+                ViewType.Attendance -> payload.city.attendance
+                ViewType.Movements, ViewType.Medians -> payload.city.movements
+                ViewType.Areas -> null
+            }
+        } ?: return emptyList()
+        val maxVal = series.maxOrNull()?.takeIf { it > 0.0 } ?: return emptyList()
+        val count = minOf(payload.dates.size, series.size)
+        return (0 until count).map { i ->
+            YearlyCurvePoint(
+                epochMs = GeoMath.dateHourToEpochMs(payload.dates[i], 12, 0),
+                value = (series[i] / maxVal).coerceIn(0.0, 1.0),
+            )
+        }
+    }
+
+    private fun computeHourlyActivity(s: BolognaUiState): List<Double> {
+        if (s.view == ViewType.Areas) return emptyList()
+
+        // Day 24h curve (matches Details sheet when an area/arc is selected, or citywide otherwise)
+        val raw = DoubleArray(24)
+        when {
+            s.selectedMovement != null -> {
+                val m = s.selectedMovement
+                val series = if (s.view == ViewType.Medians) {
+                    s.mediansByDate[s.date]?.get(m.fromId)?.get(m.toId)
+                } else {
+                    s.movementsByDate[s.date]?.get(m.fromId)?.get(m.toId)
+                }
+                if (series != null) {
+                    for (h in 0 until minOf(24, series.size)) raw[h] = maxOf(0.0, series[h])
+                }
+            }
+            s.selectedAreaId != null -> {
+                val z = s.selectedAreaId
+                when (s.view) {
+                    ViewType.Crowding -> s.crowdingByDate[s.date]?.get(z)?.forEachIndexed { h, v -> if (h < 24) raw[h] = maxOf(0.0, v) }
+                    ViewType.Attendance -> s.attendanceByDate[s.date]?.get(z)?.forEachIndexed { h, v -> if (h < 24) raw[h] = maxOf(0.0, v) }
+                    ViewType.Movements, ViewType.Medians -> {
+                        val (inf, outf) = zoneHourlyFlow(z)
+                        for (h in 0 until 24) raw[h] = inf[h] + outf[h]
+                    }
+                    ViewType.Areas -> {}
+                }
+            }
+            else -> {
+                when (s.view) {
+                    ViewType.Crowding -> s.crowdingByDate[s.date]?.values?.forEach { arr ->
+                        for (h in 0 until minOf(24, arr.size)) raw[h] += maxOf(0.0, arr[h])
+                    }
+                    ViewType.Attendance -> s.attendanceByDate[s.date]?.values?.forEach { arr ->
+                        for (h in 0 until minOf(24, arr.size)) raw[h] += maxOf(0.0, arr[h])
+                    }
+                    ViewType.Movements, ViewType.Medians -> {
+                        val map = if (s.view == ViewType.Medians) s.mediansByDate[s.date] else s.movementsByDate[s.date]
+                        map?.values?.forEach { dests ->
+                            dests.values.forEach { arr ->
+                                for (h in 0 until minOf(24, arr.size)) raw[h] += maxOf(0.0, arr[h])
+                            }
+                        }
+                    }
+                    ViewType.Areas -> {}
+                }
+            }
+        }
+        val maxVal = raw.maxOrNull()?.takeIf { it > 0.0 } ?: return emptyList()
+        return raw.map { (it / maxVal).coerceIn(0.0, 1.0) }
+    }
+
+    private fun computeSnackbar(s: BolognaUiState): DockSnackbar? {
+        if (s.fetchErrorDate == s.date) {
+            return DockSnackbar(
+                message = s.strings.formatFetchError(s.date),
+                actionLabel = s.strings.retry,
+                actionType = SnackbarAction.Retry,
+            )
+        }
+        if (s.isLoadingData || s.view == ViewType.Areas) return null
+
+        val hasData = when (s.view) {
+            ViewType.Crowding -> s.crowdingByDate[s.date]?.isNotEmpty() == true
+            ViewType.Attendance -> s.attendanceByDate[s.date]?.isNotEmpty() == true
+            ViewType.Movements -> s.movementsByDate[s.date]?.isNotEmpty() == true
+            ViewType.Medians -> s.mediansByDate[s.date]?.isNotEmpty() == true
+            ViewType.Areas -> true
+        }
+        if (hasData) return null
+
+        val isLoaded = when (s.view) {
+            ViewType.Crowding, ViewType.Attendance -> s.crowdingByDate.containsKey(s.date)
+            ViewType.Movements, ViewType.Medians -> s.movementsByDate.containsKey(s.date)
+            ViewType.Areas -> true
+        }
+        if (!isLoaded) return null
+
+        val metric = s.strings.viewName(s.view)
+        val latest = latestDateForActiveView()
+        val msg = if (s.date > latest) {
+            s.strings.formatNotPublished(metric, s.date)
+        } else {
+            s.strings.formatNoData(metric, s.date)
+        }
+        return DockSnackbar(
+            message = msg,
+            actionLabel = s.strings.jumpToLatest,
+            actionType = SnackbarAction.JumpToLatest,
+        )
+    }
+
+    companion object {
+        private const val SETTINGS_KEY = "app_settings_v1"
+        private const val SEEN_GUIDE_KEY = "seen_guide_v1"
+    }
+}

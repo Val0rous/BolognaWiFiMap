@@ -1,0 +1,256 @@
+package dev.valorous.bolognawifimap.shared.model
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+
+/** Wi-Fi coverage area with centroid and polygon ring coordinates ([lat, lon] pairs from API). */
+@Serializable
+data class Area(
+    @SerialName("zone_id") val zoneId: String,
+    @SerialName("zone_name") val zoneName: String,
+    val latitude: Double,
+    val longitude: Double,
+    val coordinates: List<List<Double>>,
+)
+
+typealias HourlyData = List<Double>
+typealias CrowdingMap = Map<String, HourlyData>
+typealias AttendanceMap = Map<String, HourlyData>
+typealias MovementsMap = Map<String, Map<String, HourlyData>>
+typealias MediansMap = Map<String, Map<String, HourlyData>>
+
+@Serializable
+data class CrowdingAttendance(
+    val crowding: CrowdingMap = emptyMap(),
+    val attendance: AttendanceMap = emptyMap(),
+)
+
+@Serializable
+data class MovementsMedians(
+    @SerialName("tot_pass") val totPass: MovementsMap = emptyMap(),
+    @SerialName("percentile_50") val percentile50: MediansMap = emptyMap(),
+)
+
+@Serializable
+data class DateBounds(
+    @SerialName("min_date") val minDate: String? = null,
+    @SerialName("max_date") val maxDate: String? = null,
+)
+
+@Serializable
+data class DateRangeMetadata(
+    @SerialName("crowding_attendance") val crowdingAttendance: DateBounds = DateBounds(),
+    val movements: DateBounds = DateBounds(),
+)
+
+@Serializable
+data class YearlyZoneSeries(
+    val c: List<Double> = emptyList(),
+    val a: List<Double> = emptyList(),
+    @SerialName("in") val inflow: List<Double> = emptyList(),
+    val out: List<Double> = emptyList(),
+)
+
+@Serializable
+data class YearlyPairSeries(
+    val p: List<Double> = emptyList(),
+    val m: List<Double> = emptyList(),
+)
+
+@Serializable
+data class YearlyCitySeries(
+    val crowding: List<Double> = emptyList(),
+    val attendance: List<Double> = emptyList(),
+    val movements: List<Double> = emptyList(),
+)
+
+@Serializable
+data class YearlyStatsPayload(
+    val year: Int,
+    val slot: String,
+    val generatedAt: String = "",
+    val dates: List<String> = emptyList(),
+    val city: YearlyCitySeries = YearlyCitySeries(),
+    val zones: Map<String, YearlyZoneSeries> = emptyMap(),
+    val pairs: Map<String, YearlyPairSeries>? = null,
+)
+
+@Serializable
+data class ApiEnvelope<T>(
+    val success: Boolean,
+    val results: T? = null,
+    val message: String? = null,
+)
+
+@Serializable
+data class StreetSegment(
+    val n: String = "",
+    val d: Double = 0.0,
+    val c: List<List<Double>> = emptyList(),
+)
+
+@Serializable
+data class StreetRouteEntry(
+    val d: Double = 0.0,
+    val s: List<Int> = emptyList(),
+)
+
+@Serializable
+data class StreetRoutesBundle(
+    val version: Int = 1,
+    val generatedAt: String = "",
+    val segments: List<StreetSegment> = emptyList(),
+    val routes: Map<String, StreetRouteEntry> = emptyMap(),
+)
+
+enum class ViewType {
+    Areas,
+    Crowding,
+    Attendance,
+    Movements,
+    Medians,
+}
+
+enum class MapStyleType {
+    Default,
+    Satellite,
+    Terrain,
+}
+
+enum class DataDisplayMode {
+    Raw,
+    Interpolated,
+}
+
+enum class TimeScrubMode {
+    Continuous,
+    Discrete,
+}
+
+enum class MovementPathMode {
+    Arteries,
+    Hybrid,
+    Arcs,
+}
+
+enum class ThemeMode {
+    System,
+    Light,
+    Dark,
+}
+
+enum class AppLocale(val code: String) {
+    En("en"),
+    It("it"),
+}
+
+enum class ChartRange {
+    Day,
+    Year,
+}
+
+enum class PickerTab {
+    Date,
+    Time,
+}
+
+enum class YearlySlotMode {
+    Max,
+    Hour,
+}
+
+enum class LegalTab {
+    Privacy,
+    Terms,
+    Thanks,
+}
+
+enum class GuideTab {
+    Guide,
+    About,
+}
+
+@Serializable
+data class AppSettings(
+    val theme: ThemeMode = ThemeMode.System,
+    val locale: AppLocale? = null, // null = follow device language
+    val dataMode: DataDisplayMode = DataDisplayMode.Interpolated,
+    val timeScrubMode: TimeScrubMode = TimeScrubMode.Continuous,
+    val movementPathMode: MovementPathMode = MovementPathMode.Arteries,
+    val is3d: Boolean = false,
+    val ambientAnimations: Boolean = true,
+    val timelapseSpeed: Double = 1.0,
+)
+
+data class SelectedMovement(
+    val fromId: String,
+    val toId: String,
+)
+
+data class DockSnackbar(
+    val message: String,
+    val actionLabel: String? = null,
+    val actionType: SnackbarAction = SnackbarAction.None,
+)
+
+enum class SnackbarAction {
+    None,
+    JumpToLatest,
+    Retry,
+}
+
+data class LonLat(
+    val lon: Double,
+    val lat: Double,
+)
+
+data class ActiveZonePulse(
+    val zoneId: String,
+    val coord: LonLat,
+    val color: String,
+    val intensity: Double,
+)
+
+data class ResolvedStreetPolyline(
+    val coords: List<LonLat>,
+    val cumDist: List<Double>,
+    val totalDist: Double,
+    val distMeters: Double,
+)
+
+data class ActiveMovementArc(
+    val arcKey: String,
+    val from: LonLat,
+    val to: LonLat,
+    val polyline: ResolvedStreetPolyline? = null,
+    val color: String,
+    val weight: Double,
+    val passengers: Double,
+    val medianSeconds: Double,
+    val distanceMeters: Double,
+    val selected: Boolean,
+    val dimmed: Boolean,
+)
+
+data class TopConnectionItem(
+    val fromId: String,
+    val toId: String,
+    val zoneName: String,
+    val isOutgoing: Boolean,
+    val passengers: Int,
+    val medianSeconds: Int,
+)
+
+data class ZoneNetFlow(
+    val inflow: Double,
+    val outflow: Double,
+) {
+    val total: Double get() = inflow + outflow
+    val net: Double get() = inflow - outflow
+}
+
+data class DateHourMinute(
+    val date: String,
+    val hour: Int,
+    val minute: Int,
+)

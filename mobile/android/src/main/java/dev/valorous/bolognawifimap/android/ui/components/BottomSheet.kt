@@ -1,0 +1,1229 @@
+package dev.valorous.bolognawifimap.android.ui.components
+
+import android.graphics.Paint
+import android.graphics.Typeface
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Velocity
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import dev.valorous.bolognawifimap.android.ui.theme.BolognaColors
+import dev.valorous.bolognawifimap.shared.math.GeoMath
+import dev.valorous.bolognawifimap.shared.model.ChartRange
+import dev.valorous.bolognawifimap.shared.model.ViewType
+import dev.valorous.bolognawifimap.shared.model.YearlySlotMode
+import dev.valorous.bolognawifimap.shared.state.BolognaMapStore
+import dev.valorous.bolognawifimap.shared.state.BolognaUiState
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+/**
+ * Details bottom sheet with swipe-down-to-dismiss when scrolled to top and exact Web chart styles
+ * (`MetricChart.vue` & `YearlyChart.vue`): dashed gridlines, smooth quadratic curves with gradient fills,
+ * active dots positioned directly ON each data line, x-axis tick labels, and per-minute scrubbing.
+ */
+@Composable
+fun DetailsBottomSheet(
+    store: BolognaMapStore,
+    state: BolognaUiState,
+    isDark: Boolean,
+    isDesktopPanel: Boolean = false,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val area = state.selectedArea
+    val fromArea = state.selectedFromArea
+    val toArea = state.selectedToArea
+    if (area == null && (fromArea == null || toArea == null)) return
+
+    val sheetShape = if (isDesktopPanel) {
+        RoundedCornerShape(28.dp)
+    } else {
+        RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    }
+    val s = state.strings
+    val scrollState = rememberScrollState()
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val dismissThresholdPx = with(density) { 96.dp.toPx() }
+    val flingThresholdPx = with(density) { 650.dp.toPx() }
+    val dragOffsetY = remember { Animatable(0f) }
+
+    // Swipe-down-to-dismiss NestedScrollConnection: only engages when inner scroll is at top (scrollState.value == 0)
+    val nestedScrollConnection = remember(scrollState) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (available.y < 0f && dragOffsetY.value > 0f) {
+                    val next = (dragOffsetY.value + available.y).coerceAtLeast(0f)
+                    val consumed = next - dragOffsetY.value
+                    scope.launch { dragOffsetY.snapTo(next) }
+                    return Offset(0f, consumed)
+                }
+                return Offset.Zero
+            }
+
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (available.y > 0f && scrollState.value == 0 && source == NestedScrollSource.UserInput) {
+                    val next = (dragOffsetY.value + available.y).coerceAtLeast(0f)
+                    scope.launch { dragOffsetY.snapTo(next) }
+                    return Offset(0f, available.y)
+                }
+                return Offset.Zero
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (dragOffsetY.value > 0f) {
+                    if (dragOffsetY.value > dismissThresholdPx || available.y > flingThresholdPx) {
+                        onClose()
+                        dragOffsetY.snapTo(0f)
+                    } else {
+                        dragOffsetY.animateTo(0f, spring(dampingRatio = 0.8f, stiffness = 500f))
+                    }
+                    return available
+                }
+                return Velocity.Zero
+            }
+        }
+    }
+
+    Surface(
+        shape = sheetShape,
+        color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.98f),
+        shadowElevation = 16.dp,
+        modifier = modifier
+            .then(if (isDesktopPanel) Modifier.width(396.dp).heightIn(max = 580.dp) else Modifier.fillMaxWidth().heightIn(max = 500.dp))
+            .then(
+                if (isDesktopPanel) Modifier
+                else Modifier
+                    .offset { IntOffset(0, dragOffsetY.value.roundToInt()) }
+                    .nestedScroll(nestedScrollConnection)
+            )
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, sheetShape),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(if (isDesktopPanel) Modifier else Modifier.navigationBarsPadding()),
+        ) {
+            if (!isDesktopPanel) {
+                // Grab handle + draggable top zone (always allows swipe-down to dismiss)
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .pointerInput(Unit) {
+                            detectVerticalDragGestures(
+                                onDragEnd = {
+                                    scope.launch {
+                                        if (dragOffsetY.value > dismissThresholdPx) {
+                                            onClose()
+                                            dragOffsetY.snapTo(0f)
+                                        } else {
+                                            dragOffsetY.animateTo(0f, spring(dampingRatio = 0.8f, stiffness = 500f))
+                                        }
+                                    }
+                                },
+                                onDragCancel = {
+                                    scope.launch { dragOffsetY.animateTo(0f, spring()) }
+                                },
+                                onVerticalDrag = { change, dragAmount ->
+                                    change.consume()
+                                    scope.launch {
+                                        dragOffsetY.snapTo((dragOffsetY.value + dragAmount).coerceAtLeast(0f))
+                                    }
+                                },
+                            )
+                        }
+                        .padding(top = 10.dp, bottom = 6.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(38.dp)
+                            .height(4.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.outlineVariant),
+                    )
+                }
+            } else {
+                Spacer(Modifier.height(14.dp))
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(scrollState)
+                    .padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
+            ) {
+                // Header: Area name OR 2-line stacked FROM / TO
+                Row(
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        if (fromArea != null && toArea != null) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                BadgePill(s.fromBadge, BolognaColors.FromBadge)
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = fromArea.zoneName,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 15.sp,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .width(44.dp)
+                                    .height(14.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.ArrowDownward,
+                                    contentDescription = null,
+                                    tint = BolognaColors.accentFor(ViewType.Movements, isDark),
+                                    modifier = Modifier.size(13.dp),
+                                )
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                BadgePill(s.toBadge, BolognaColors.ToBadge)
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = toArea.zoneName,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 15.sp,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        } else if (area != null) {
+                            Text(
+                                text = area.zoneName,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 18.sp,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = "${state.date} · ${GeoMath.formatTime(state.hour, state.minute)}",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        if (fromArea != null && toArea != null && state.hasReverseMovement) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                                    .clickable { store.swapSelectedMovement() },
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.SwapHoriz,
+                                    contentDescription = s.swapDirection,
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                                .clickable(onClick = onClose),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = s.close,
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(10.dp))
+
+                // Metric switcher pills
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                ) {
+                    listOf(ViewType.Crowding, ViewType.Attendance, ViewType.Movements, ViewType.Medians).forEach { v ->
+                        val active = state.view == v || (state.view == ViewType.Areas && v == ViewType.Crowding && fromArea == null)
+                        val vAccent = BolognaColors.accentFor(v, isDark)
+                        Text(
+                            text = s.viewName(v),
+                            fontSize = 11.sp,
+                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                            color = if (active) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(if (active) vAccent else MaterialTheme.colorScheme.surfaceContainerHigh)
+                                .border(
+                                    1.dp,
+                                    if (active) vAccent else MaterialTheme.colorScheme.outlineVariant,
+                                    RoundedCornerShape(999.dp),
+                                )
+                                .clickable { store.setView(v) }
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(12.dp))
+
+                if (fromArea != null && toArea != null) {
+                    MovementDetailsContent(
+                        store = store,
+                        state = state,
+                        isDark = isDark,
+                        isDesktopPanel = isDesktopPanel,
+                    )
+                } else if (area != null) {
+                    AreaDetailsContent(
+                        store = store,
+                        state = state,
+                        areaId = area.zoneId,
+                        isDark = isDark,
+                        isDesktopPanel = isDesktopPanel,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AreaDetailsContent(
+    store: BolognaMapStore,
+    state: BolognaUiState,
+    areaId: String,
+    isDark: Boolean,
+    isDesktopPanel: Boolean,
+) {
+    val s = state.strings
+    val crowdSeries = state.crowdingByDate[state.date]?.get(areaId)
+    val attSeries = state.attendanceByDate[state.date]?.get(areaId)
+    val nextDate = if (state.hour == 23 && state.interpolated && state.minute > 0) GeoMath.calculateDate(state.date, 1) else null
+
+    val crowdNow = GeoMath.sampleHourlyValue(
+        crowdSeries, state.hour, state.minute, state.interpolated,
+        nextDate?.let { state.crowdingByDate[it]?.get(areaId)?.firstOrNull() },
+    )
+    val attNow = GeoMath.sampleHourlyValue(
+        attSeries, state.hour, state.minute, state.interpolated,
+        nextDate?.let { state.attendanceByDate[it]?.get(areaId)?.firstOrNull() },
+    )
+    val netFlow = remember(state.date, state.hour, state.minute, state.interpolated, state.movementsByDate, areaId) {
+        store.zoneNetFlow(areaId)
+    }
+    val (hourlyIn, hourlyOut) = remember(state.date, state.movementsByDate, areaId) {
+        store.zoneHourlyFlow(areaId)
+    }
+
+    val isMovMode = state.view == ViewType.Movements || state.view == ViewType.Medians
+
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+        if (isMovMode) {
+            val netInt = netFlow.net.roundToInt()
+            val netLabel = when {
+                netFlow.total <= 0.0 -> s.noData
+                netInt > 0 -> "+$netInt · ${s.filling}"
+                netInt < 0 -> "$netInt · ${s.emptying}"
+                else -> "0 · ${s.balanced}"
+            }
+            MetricCard(
+                title = s.netFlow,
+                value = netLabel,
+                subtitle = "${s.inflow} ${netFlow.inflow.roundToInt()} · ${s.outflow} ${netFlow.outflow.roundToInt()}",
+                accent = BolognaColors.accentFor(state.view, isDark),
+                modifier = Modifier.weight(1f),
+            )
+            MetricCard(
+                title = s.totalTrips,
+                value = if (netFlow.total > 0) "${netFlow.total.roundToInt()}" else s.noData,
+                subtitle = "${s.dailyTotal} ${(hourlyIn.sum() + hourlyOut.sum()).roundToInt()}",
+                accent = BolognaColors.accentFor(state.view, isDark),
+                modifier = Modifier.weight(1f),
+            )
+        } else {
+            val cPeak = crowdSeries?.maxOrNull()?.roundToInt() ?: 0
+            val aPeak = attSeries?.maxOrNull()?.roundToInt() ?: 0
+            MetricCard(
+                title = s.crowding,
+                value = if (crowdNow.isFinite() && crowdNow > 0) "${crowdNow.roundToInt()}" else s.noData,
+                subtitle = "${s.peak} $cPeak",
+                accent = BolognaColors.accentFor(ViewType.Crowding, isDark),
+                modifier = Modifier.weight(1f),
+            )
+            MetricCard(
+                title = s.attendance,
+                value = if (attNow.isFinite() && attNow > 0) "${attNow.roundToInt()}" else s.noData,
+                subtitle = "${s.peak} $aPeak",
+                accent = BolognaColors.accentFor(ViewType.Attendance, isDark),
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+
+    Spacer(Modifier.height(12.dp))
+
+    // Matching Web: Area views use TWO smooth lines on a shared scale!
+    val primaryDay = if (isMovMode) hourlyIn else (crowdSeries ?: List(24) { 0.0 })
+    val secondaryDay = if (isMovMode) hourlyOut else (attSeries ?: List(24) { 0.0 })
+    val yearlyZone = state.currentYearlyPayload?.zones?.get(areaId)
+    val primaryYear = if (isMovMode) (yearlyZone?.inflow ?: emptyList()) else (yearlyZone?.c ?: emptyList())
+    val secondaryYear = if (isMovMode) (yearlyZone?.out ?: emptyList()) else (yearlyZone?.a ?: emptyList())
+
+    DualScaleChartSection(
+        store = store,
+        state = state,
+        isDesktopPanel = isDesktopPanel,
+        primaryLabel = if (isMovMode) s.inflow else s.crowding,
+        secondaryLabel = if (isMovMode) s.outflow else s.attendance,
+        primaryColor = if (isMovMode) BolognaColors.accentFor(ViewType.Movements, isDark) else BolognaColors.accentFor(ViewType.Crowding, isDark),
+        secondaryColor = if (isMovMode) BolognaColors.accentFor(ViewType.Medians, isDark) else BolognaColors.accentFor(ViewType.Attendance, isDark),
+        primaryAsBarsInDay = false,
+        independentScales = false,
+        dayPrimary = primaryDay,
+        daySecondary = secondaryDay,
+        yearPrimary = primaryYear,
+        yearSecondary = secondaryYear,
+    )
+
+    val connections = remember(state.date, state.hour, state.minute, state.interpolated, state.movementsByDate, areaId) {
+        store.topConnectionsForZone(areaId)
+    }
+    Spacer(Modifier.height(12.dp))
+    Text(
+        text = "${s.topConnectionsAt} ${GeoMath.formatTime(state.hour, state.minute)}",
+        fontSize = 12.sp,
+        fontWeight = FontWeight.Bold,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Spacer(Modifier.height(6.dp))
+    if (connections.isEmpty()) {
+        Text(text = s.noConnections, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    } else {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            connections.forEach { conn ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
+                        .clickable { store.selectMovement(conn.fromId, conn.toId) }
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (conn.isOutgoing) "→" else "←",
+                            fontWeight = FontWeight.Bold,
+                            color = if (conn.isOutgoing) BolognaColors.ToBadge else BolognaColors.FromBadge,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = conn.zoneName,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Text(
+                        text = buildString {
+                            append("${conn.passengers}")
+                            if (conn.medianSeconds > 0) {
+                                append(" · ${GeoMath.formatDurationSeconds(conn.medianSeconds.toDouble())}")
+                            }
+                        },
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = BolognaColors.accentFor(ViewType.Movements, isDark),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MovementDetailsContent(
+    store: BolognaMapStore,
+    state: BolognaUiState,
+    isDark: Boolean,
+    isDesktopPanel: Boolean,
+) {
+    val s = state.strings
+    val mov = state.selectedMovement ?: return
+    val nextDate = if (state.hour == 23 && state.interpolated && state.minute > 0) GeoMath.calculateDate(state.date, 1) else null
+
+    val passSeries = state.movementsByDate[state.date]?.get(mov.fromId)?.get(mov.toId)
+    val medSeries = state.mediansByDate[state.date]?.get(mov.fromId)?.get(mov.toId)
+
+    val passNow = GeoMath.sampleHourlyValue(
+        passSeries, state.hour, state.minute, state.interpolated,
+        nextDate?.let { state.movementsByDate[it]?.get(mov.fromId)?.get(mov.toId)?.firstOrNull() },
+    )
+    val medNow = GeoMath.sampleHourlyMedian(
+        medSeries, state.hour, state.minute, state.interpolated,
+        nextDate?.let { state.mediansByDate[it]?.get(mov.fromId)?.get(mov.toId)?.firstOrNull() },
+    )
+
+    val dist = store.selectedMovementDistance()
+    val speedLabel = if (dist != null && medNow.isFinite() && medNow > 0.0) {
+        GeoMath.formatSpeedKmh(dist.meters, medNow)
+    } else null
+
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+        MetricCard(
+            title = s.passengers,
+            value = if (passNow.isFinite() && passNow > 0) "${passNow.roundToInt()}" else s.noData,
+            subtitle = "${s.dailyTotal} ${passSeries?.sum()?.roundToInt() ?: 0} · ${s.peak} ${passSeries?.maxOrNull()?.roundToInt() ?: 0}",
+            accent = BolognaColors.accentFor(ViewType.Movements, isDark),
+            modifier = Modifier.weight(1f),
+        )
+        val positiveMeds = medSeries?.filter { it > 0.0 }.orEmpty()
+        val avgMed = if (positiveMeds.isNotEmpty()) positiveMeds.average() else 0.0
+        MetricCard(
+            title = s.medianTime,
+            value = if (medNow.isFinite() && medNow > 0) GeoMath.formatDurationSeconds(medNow) else s.noData,
+            subtitle = if (avgMed > 0.0) "${s.average} ${GeoMath.formatDurationSeconds(avgMed)}" else s.noData,
+            accent = BolognaColors.accentFor(ViewType.Medians, isDark),
+            modifier = Modifier.weight(1f),
+        )
+    }
+
+    if (dist != null) {
+        Spacer(Modifier.height(8.dp))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+        ) {
+            Text(
+                text = "${if (dist.isStreet) s.streetDistance else s.directDistance}: ${GeoMath.formatDistanceMeters(dist.meters)}",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            if (speedLabel != null) {
+                Text(
+                    text = "${s.avgSpeed}: $speedLabel",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = BolognaColors.accentFor(state.view, isDark),
+                )
+            }
+        }
+    }
+
+    Spacer(Modifier.height(12.dp))
+
+    val pairSeries = state.currentYearlyPayload?.pairs?.get("${mov.fromId}|${mov.toId}")
+    // Matching Web: Movements Day uses Bars (Passengers) + Smooth Line (Median time) on independent scales!
+    DualScaleChartSection(
+        store = store,
+        state = state,
+        isDesktopPanel = isDesktopPanel,
+        primaryLabel = s.passengers,
+        secondaryLabel = s.medianTime,
+        primaryColor = BolognaColors.accentFor(ViewType.Movements, isDark),
+        secondaryColor = BolognaColors.accentFor(ViewType.Medians, isDark),
+        primaryAsBarsInDay = true,
+        independentScales = true,
+        secondaryFormatAsDuration = true,
+        dayPrimary = passSeries ?: List(24) { 0.0 },
+        daySecondary = medSeries ?: List(24) { 0.0 },
+        yearPrimary = pairSeries?.p ?: emptyList(),
+        yearSecondary = pairSeries?.m ?: emptyList(),
+    )
+}
+
+/**
+ * Pixel-faithful port of Web's `MetricChart.vue` (Day) and `YearlyChart.vue` (Year):
+ * - Dashed horizontal gridlines (0%, 50%, 100%)
+ * - Smooth quadratic curves with vertical gradient fills (28% -> 2%) and rounded bars (Movement Day)
+ * - Subtle vertical cursor hairline (`onSurface` 45% alpha)
+ * - Active dots positioned DIRECTLY ON each line at its exact interpolated Y value!
+ * - X-axis tick labels (`00 04 08 12 16 20 23` / `Jan Mar May Jul Sep Nov`)
+ */
+@Composable
+private fun DualScaleChartSection(
+    store: BolognaMapStore,
+    state: BolognaUiState,
+    isDesktopPanel: Boolean,
+    primaryLabel: String,
+    secondaryLabel: String,
+    primaryColor: Color,
+    secondaryColor: Color,
+    primaryAsBarsInDay: Boolean,
+    independentScales: Boolean,
+    secondaryFormatAsDuration: Boolean = false,
+    dayPrimary: List<Double>,
+    daySecondary: List<Double>,
+    yearPrimary: List<Double>,
+    yearSecondary: List<Double>,
+) {
+    val s = state.strings
+    val isYear = state.chartRange == ChartRange.Year
+    val primary = if (isYear) yearPrimary else dayPrimary
+    val secondary = if (isYear) yearSecondary else daySecondary
+
+    val gridColor = MaterialTheme.colorScheme.outlineVariant
+    val cursorColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
+    val dotStrokeColor = MaterialTheme.colorScheme.surfaceContainerLowest
+    val axisLabelColor = MaterialTheme.colorScheme.onSurfaceVariant
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column {
+            Text(
+                text = if (isYear) s.yearlyProfile else s.hourlyProfile,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = if (isYear) s.tapDateHint else s.tapHourHint,
+                fontSize = 11.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        // Day | Year segmented switch
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(999.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(999.dp))
+                .padding(3.dp),
+        ) {
+            listOf(ChartRange.Day to s.chartDay, ChartRange.Year to s.chartYear).forEach { (range, lbl) ->
+                val active = state.chartRange == range
+                Text(
+                    text = lbl,
+                    fontSize = 11.sp,
+                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                    color = if (active) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(if (active) primaryColor else Color.Transparent)
+                        .clickable { store.setChartRange(range) }
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                )
+            }
+        }
+    }
+
+    if (isYear) {
+        Spacer(Modifier.height(6.dp))
+        var hourMenuExpanded by remember { mutableStateOf(false) }
+        // Compact Yearly slot switch: `Daily max` | active discrete hour `HH:00`
+        // On mobile (where bottom sheet covers TimeMachine), active hour morphs into an inline `‹ HH:00 ▾ ›` selector!
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier
+                .clip(RoundedCornerShape(999.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(999.dp))
+                .padding(3.dp),
+        ) {
+            val isMaxActive = state.yearlySlotMode == YearlySlotMode.Max
+            Text(
+                text = s.yearlyMax,
+                fontSize = 11.sp,
+                fontWeight = if (isMaxActive) FontWeight.Bold else FontWeight.Medium,
+                color = if (isMaxActive) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(if (isMaxActive) primaryColor else Color.Transparent)
+                    .clickable { store.setYearlySlotMode(YearlySlotMode.Max) }
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
+            )
+
+            val isHourActive = state.yearlySlotMode == YearlySlotMode.Hour
+            if (isHourActive && !isDesktopPanel) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(primaryColor)
+                        .padding(horizontal = 2.dp, vertical = 2.dp),
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(22.dp)
+                            .clip(CircleShape)
+                            .clickable {
+                                store.setDateTime(state.date, (state.hour + 23) % 24, 0)
+                            },
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ChevronLeft,
+                            contentDescription = "-1h",
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+
+                    Box {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .clickable { hourMenuExpanded = true }
+                                .padding(horizontal = 4.dp, vertical = 2.dp),
+                        ) {
+                            Text(
+                                text = "${GeoMath.pad2(state.hour)}:00",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                            )
+                            Icon(
+                                imageVector = Icons.Rounded.KeyboardArrowDown,
+                                contentDescription = s.pickerTimeTab,
+                                tint = Color.White.copy(alpha = 0.85f),
+                                modifier = Modifier.size(14.dp),
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = hourMenuExpanded,
+                            onDismissRequest = { hourMenuExpanded = false },
+                            modifier = Modifier.heightIn(max = 260.dp),
+                        ) {
+                            (0..23).forEach { hr ->
+                                val selected = hr == state.hour
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = "${GeoMath.pad2(hr)}:00",
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                            color = if (selected) primaryColor else MaterialTheme.colorScheme.onSurface,
+                                        )
+                                    },
+                                    onClick = {
+                                        hourMenuExpanded = false
+                                        store.setDateTime(state.date, hr, 0)
+                                    },
+                                )
+                            }
+                        }
+                    }
+
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(22.dp)
+                            .clip(CircleShape)
+                            .clickable {
+                                store.setDateTime(state.date, (state.hour + 1) % 24, 0)
+                            },
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ChevronRight,
+                            contentDescription = "+1h",
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+            } else {
+                Text(
+                    text = "${GeoMath.pad2(state.hour)}:00",
+                    fontSize = 11.sp,
+                    fontWeight = if (isHourActive) FontWeight.Bold else FontWeight.Medium,
+                    color = if (isHourActive) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(if (isHourActive) primaryColor else Color.Transparent)
+                        .clickable { store.setYearlySlotMode(YearlySlotMode.Hour) }
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                )
+            }
+        }
+    }
+
+    Spacer(Modifier.height(8.dp))
+
+    if (isYear && state.isLoadingYearly) {
+        LinearProgressIndicator(
+            color = primaryColor,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(4.dp)
+                .clip(RoundedCornerShape(999.dp)),
+        )
+        Spacer(Modifier.height(6.dp))
+    }
+
+    val dates = state.currentYearlyPayload?.dates.orEmpty()
+    val year = state.currentYear
+    val yearStartMs = remember(year) { GeoMath.dateHourToEpochMs("$year-01-01", 0, 0) }
+    val yearEndMs = remember(year) { GeoMath.dateHourToEpochMs("$year-12-31", 0, 0) }
+    val yearSpanMs = (yearEndMs - yearStartMs).coerceAtLeast(1L)
+
+    val activeYearIdx = remember(dates, state.date) {
+        if (dates.isEmpty()) -1
+        else {
+            val exact = dates.indexOf(state.date)
+            if (exact >= 0) exact
+            else {
+                val targetMs = GeoMath.dateHourToEpochMs(state.date, 0, 0)
+                dates.indices.minByOrNull { abs(GeoMath.dateHourToEpochMs(dates[it], 0, 0) - targetMs) } ?: 0
+            }
+        }
+    }
+
+    fun handleChartTouch(xFraction: Float) {
+        val f = xFraction.coerceIn(0f, 1f)
+        if (isYear) {
+            if (dates.isNotEmpty()) {
+                val targetMs = yearStartMs + (f * yearSpanMs).toLong()
+                val nearest = dates.minByOrNull { abs(GeoMath.dateHourToEpochMs(it, 0, 0) - targetMs) }
+                if (nearest != null) {
+                    store.setDateTime(nearest, state.hour, state.minute)
+                }
+            }
+        } else if (state.isContinuousTime) {
+            val totalMin = (f * 1439f).roundToInt().coerceIn(0, 1439)
+            store.setDateTime(state.date, totalMin / 60, totalMin % 60)
+        } else {
+            val h = (f * 23f).roundToInt().coerceIn(0, 23)
+            store.setDateTime(state.date, h, 0)
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(142.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(20.dp))
+            .pointerInput(isYear, dates, state.date, state.isContinuousTime) {
+                detectTapGestures { offset ->
+                    val padL = 12.dp.toPx()
+                    val plotW = (size.width - padL * 2f).coerceAtLeast(1f)
+                    handleChartTouch((offset.x - padL) / plotW)
+                }
+            }
+            .pointerInput(isYear, dates, state.date, state.isContinuousTime) {
+                detectHorizontalDragGestures { change, _ ->
+                    change.consume()
+                    val padL = 12.dp.toPx()
+                    val plotW = (size.width - padL * 2f).coerceAtLeast(1f)
+                    handleChartTouch((change.position.x - padL) / plotW)
+                }
+            },
+    ) {
+        val sharedMax = maxOf(primary.maxOrNull() ?: 0.0, secondary.maxOrNull() ?: 0.0).coerceAtLeast(1.0)
+        val maxP = if (independentScales) (primary.maxOrNull() ?: 0.0).coerceAtLeast(1.0) else sharedMax
+        val maxS = if (independentScales) (secondary.maxOrNull() ?: 0.0).coerceAtLeast(1.0) else sharedMax
+
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val padL = 12.dp.toPx()
+            val padR = 12.dp.toPx()
+            val padT = 14.dp.toPx()
+            val padB = 24.dp.toPx()
+            val plotW = (size.width - padL - padR).coerceAtLeast(1f)
+            val plotH = (size.height - padT - padB).coerceAtLeast(1f)
+
+            // 1. Subtle dashed horizontal guide lines (0%, 50%, 100%) matching Web
+            val dashEffect = PathEffect.dashPathEffect(floatArrayOf(2.dp.toPx(), 3.dp.toPx()), 0f)
+            listOf(0f, 0.5f, 1f).forEach { frac ->
+                val y = padT + plotH * frac
+                drawLine(
+                    color = gridColor,
+                    start = Offset(padL, y),
+                    end = Offset(padL + plotW, y),
+                    strokeWidth = 0.8.dp.toPx(),
+                    pathEffect = dashEffect,
+                )
+            }
+
+            fun yFor(value: Double, maxVal: Double): Float =
+                padT + plotH - ((value.coerceAtLeast(0.0) / maxVal) * plotH).toFloat()
+
+            fun drawSmoothSeries(pts: List<Offset>, color: Color, fillTopAlpha: Float, strokeDp: Float) {
+                if (pts.size < 2) return
+                val linePath = Path().apply {
+                    moveTo(pts.first().x, pts.first().y)
+                    for (i in 0 until pts.lastIndex) {
+                        val c = pts[i]
+                        val n = pts[i + 1]
+                        quadraticTo(c.x, c.y, (c.x + n.x) / 2f, (c.y + n.y) / 2f)
+                    }
+                    lineTo(pts.last().x, pts.last().y)
+                }
+                val areaPath = Path().apply {
+                    addPath(linePath)
+                    lineTo(pts.last().x, padT + plotH)
+                    lineTo(pts.first().x, padT + plotH)
+                    close()
+                }
+                drawPath(
+                    path = areaPath,
+                    brush = Brush.verticalGradient(
+                        colors = listOf(color.copy(alpha = fillTopAlpha), color.copy(alpha = 0.02f)),
+                        startY = padT,
+                        endY = padT + plotH,
+                    ),
+                )
+                drawPath(
+                    path = linePath,
+                    color = color,
+                    style = Stroke(width = strokeDp.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+                )
+            }
+
+            fun drawLineDot(cx: Float, cy: Float, color: Color) {
+                drawCircle(color = dotStrokeColor, radius = 6.dp.toPx(), center = Offset(cx, cy))
+                drawCircle(color = color, radius = 4.2.dp.toPx(), center = Offset(cx, cy))
+            }
+
+            val axisPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                textAlign = Paint.Align.CENTER
+                textSize = 9.5.sp.toPx()
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                color = axisLabelColor.toArgb()
+            }
+
+            if (!isYear) {
+                // DAY MODE (matching MetricChart.vue)
+                fun xForHour(h: Float): Float = padL + (h / 23f) * plotW
+
+                // Primary: rounded bars (Movements) OR smooth line (Areas)
+                if (primary.isNotEmpty()) {
+                    if (primaryAsBarsInDay) {
+                        val barW = maxOf(4.dp.toPx(), plotW / 24f - 3.dp.toPx())
+                        for (hr in 0 until minOf(24, primary.size)) {
+                            val barH = ((primary[hr].coerceAtLeast(0.0) / maxP) * plotH).toFloat()
+                            val x = xForHour(hr.toFloat()) - barW / 2f
+                            drawRoundRect(
+                                color = primaryColor.copy(alpha = if (hr == state.hour) 0.95f else 0.42f),
+                                topLeft = Offset(x, padT + plotH - barH),
+                                size = Size(barW, barH.coerceAtLeast(1.5f)),
+                                cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx()),
+                            )
+                        }
+                    } else {
+                        val pts = (0 until minOf(24, primary.size)).map { hr ->
+                            Offset(xForHour(hr.toFloat()), yFor(primary[hr], maxP))
+                        }
+                        drawSmoothSeries(pts, primaryColor, fillTopAlpha = 0.28f, strokeDp = 2.2f)
+                    }
+                }
+
+                // Secondary smooth line
+                if (secondary.size >= 2) {
+                    val pts = (0 until minOf(24, secondary.size)).map { hr ->
+                        Offset(xForHour(hr.toFloat()), yFor(secondary[hr], maxS))
+                    }
+                    drawSmoothSeries(pts, secondaryColor, fillTopAlpha = 0.28f, strokeDp = 2.2f)
+                }
+
+                // Vertical cursor hairline at exact fractional hour
+                val fracHour = (state.hour + state.minute / 60f).coerceIn(0f, 23f)
+                val cursorX = xForHour(fracHour)
+                drawLine(
+                    color = cursorColor,
+                    start = Offset(cursorX, padT - 2.dp.toPx()),
+                    end = Offset(cursorX, padT + plotH),
+                    strokeWidth = 1.25.dp.toPx(),
+                )
+
+                // Active dots positioned DIRECTLY ON each line series!
+                val h0 = state.hour.coerceIn(0, 23)
+                val f = state.minute / 60.0
+                if (!primaryAsBarsInDay && primary.size > h0) {
+                    val v0 = primary[h0]
+                    val v1 = if (h0 < 23 && primary.size > h0 + 1) primary[h0 + 1] else v0
+                    val activeVal = if (f > 0.0) v0 + (v1 - v0) * f else v0
+                    drawLineDot(cursorX, yFor(activeVal, maxP), primaryColor)
+                }
+                if (secondary.size > h0) {
+                    val v0 = secondary[h0]
+                    val v1 = if (h0 < 23 && secondary.size > h0 + 1) secondary[h0 + 1] else v0
+                    val activeVal = if (f > 0.0) v0 + (v1 - v0) * f else v0
+                    drawLineDot(cursorX, yFor(activeVal, maxS), secondaryColor)
+                }
+
+                // X-axis hour ticks: 00 04 08 12 16 20 23
+                val labelY = size.height - 6.dp.toPx()
+                listOf(0, 4, 8, 12, 16, 20, 23).forEach { hr ->
+                    drawContext.canvas.nativeCanvas.drawText(GeoMath.pad2(hr), xForHour(hr.toFloat()), labelY, axisPaint)
+                }
+            } else {
+                // YEAR MODE (matching YearlyChart.vue)
+                fun xForIso(iso: String): Float {
+                    val ms = GeoMath.dateHourToEpochMs(iso, 0, 0)
+                    val frac = ((ms - yearStartMs).toFloat() / yearSpanMs.toFloat()).coerceIn(0f, 1f)
+                    return padL + frac * plotW
+                }
+
+                val xs = dates.map { xForIso(it) }
+                if (xs.size >= 2) {
+                    if (primary.size >= 2) {
+                        val pts = (0 until minOf(xs.size, primary.size)).map { i -> Offset(xs[i], yFor(primary[i], maxP)) }
+                        drawLinearSeries(pts, primaryColor, padT, plotH)
+                    }
+                    if (secondary.size >= 2) {
+                        val pts = (0 until minOf(xs.size, secondary.size)).map { i -> Offset(xs[i], yFor(secondary[i], maxS)) }
+                        drawLinearSeries(pts, secondaryColor, padT, plotH)
+                    }
+                }
+
+                val activeX = if (activeYearIdx in xs.indices) xs[activeYearIdx] else xForIso(state.date)
+                drawLine(
+                    color = cursorColor,
+                    start = Offset(activeX, padT - 2.dp.toPx()),
+                    end = Offset(activeX, padT + plotH),
+                    strokeWidth = 1.25.dp.toPx(),
+                )
+
+                // Active day dots DIRECTLY ON each yearly line!
+                if (activeYearIdx >= 0) {
+                    if (activeYearIdx < primary.size) {
+                        drawLineDot(activeX, yFor(primary[activeYearIdx], maxP), primaryColor)
+                    }
+                    if (activeYearIdx < secondary.size) {
+                        drawLineDot(activeX, yFor(secondary[activeYearIdx], maxS), secondaryColor)
+                    }
+                }
+
+                // Month tick labels (Jan Mar May Jul Sep Nov)
+                val labelY = size.height - 6.dp.toPx()
+                listOf(0, 2, 4, 6, 8, 10).forEach { mo ->
+                    val iso = GeoMath.formatIsoDate(year, mo + 1, 1)
+                    val lbl = s.monthShort.getOrElse(mo) { "" }
+                    drawContext.canvas.nativeCanvas.drawText(lbl, xForIso(iso), labelY, axisPaint)
+                }
+            }
+        }
+    }
+
+    Spacer(Modifier.height(6.dp))
+    val activePrimaryText = if (isYear && activeYearIdx in primary.indices) {
+        primary[activeYearIdx].roundToInt().toString()
+    } else null
+    val activeSecondaryText = if (isYear && activeYearIdx in secondary.indices) {
+        val v = secondary[activeYearIdx]
+        if (secondaryFormatAsDuration) GeoMath.formatDurationSeconds(v) else v.roundToInt().toString()
+    } else null
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.End),
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        LegendDot(primaryLabel, primaryColor, activePrimaryText)
+        LegendDot(secondaryLabel, secondaryColor, activeSecondaryText)
+    }
+}
+
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawLinearSeries(
+    pts: List<Offset>,
+    color: Color,
+    padT: Float,
+    plotH: Float,
+) {
+    if (pts.size < 2) return
+    val linePath = Path().apply {
+        moveTo(pts.first().x, pts.first().y)
+        pts.drop(1).forEach { lineTo(it.x, it.y) }
+    }
+    val areaPath = Path().apply {
+        addPath(linePath)
+        lineTo(pts.last().x, padT + plotH)
+        lineTo(pts.first().x, padT + plotH)
+        close()
+    }
+    drawPath(
+        path = areaPath,
+        brush = Brush.verticalGradient(
+            colors = listOf(color.copy(alpha = 0.32f), color.copy(alpha = 0.02f)),
+            startY = padT,
+            endY = padT + plotH,
+        ),
+    )
+    drawPath(
+        path = linePath,
+        color = color,
+        style = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+    )
+}
+
+@Composable
+private fun MetricCard(
+    title: String,
+    value: String,
+    subtitle: String,
+    accent: Color,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(20.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(20.dp))
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+    ) {
+        Text(
+            text = title.uppercase(),
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = value,
+            fontSize = 18.sp,
+            fontWeight = FontWeight.ExtraBold,
+            color = accent,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = subtitle,
+            fontSize = 11.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun BadgePill(text: String, bg: Color) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .width(44.dp)
+            .height(21.dp)
+            .clip(RoundedCornerShape(999.dp))
+            .background(bg),
+    ) {
+        Text(
+            text = text,
+            fontSize = 9.5.sp,
+            fontWeight = FontWeight.ExtraBold,
+            letterSpacing = 0.4.sp,
+            color = Color.White,
+        )
+    }
+}
+
+@Composable
+private fun LegendDot(label: String, color: Color, valueText: String? = null) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(modifier = Modifier.size(10.dp).background(color, CircleShape))
+        Text(text = label, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (!valueText.isNullOrEmpty()) {
+            Text(text = valueText, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+        }
+    }
+}

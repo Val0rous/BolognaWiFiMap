@@ -1,0 +1,831 @@
+package dev.valorous.bolognawifimap.shared.math
+
+import dev.valorous.bolognawifimap.shared.model.ActiveMovementArc
+import dev.valorous.bolognawifimap.shared.model.ActiveZonePulse
+import dev.valorous.bolognawifimap.shared.model.Area
+import dev.valorous.bolognawifimap.shared.model.AttendanceMap
+import dev.valorous.bolognawifimap.shared.model.CrowdingMap
+import dev.valorous.bolognawifimap.shared.model.LonLat
+import dev.valorous.bolognawifimap.shared.model.MediansMap
+import dev.valorous.bolognawifimap.shared.model.MovementPathMode
+import dev.valorous.bolognawifimap.shared.model.MovementsMap
+import dev.valorous.bolognawifimap.shared.model.SelectedMovement
+import dev.valorous.bolognawifimap.shared.model.StreetRoutesBundle
+import dev.valorous.bolognawifimap.shared.model.ViewType
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.min
+import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+data class AreasMapBuildResult(
+    val geoJson: String,
+    val pulses: List<ActiveZonePulse>,
+)
+
+data class MovementsMapBuildResult(
+    val geoJson: String,
+    val arcs: List<ActiveMovementArc>,
+)
+
+/**
+ * Shared GeoJSON builder for Android MapLibre AND iOS MapLibre!
+ * Produces identical FeatureCollections for areas, street arteries/hybrid/arcs,
+ * and 60fps ambient glow/ripples/journey packets.
+ */
+object MapDataBuilder {
+
+    const val EMPTY_FEATURE_COLLECTION = """{"type":"FeatureCollection","features":[]}"""
+
+    fun buildAreasGeoJson(
+        areas: List<Area>,
+        view: ViewType,
+        date: String,
+        hour: Int,
+        minute: Int,
+        interpolated: Boolean,
+        crowdingByDate: Map<String, CrowdingMap>,
+        attendanceByDate: Map<String, AttendanceMap>,
+        movementsByDate: Map<String, MovementsMap>,
+        selectedAreaId: String?,
+        selectedMovement: SelectedMovement?,
+    ): AreasMapBuildResult {
+        val nextDate = if (hour == 23 && interpolated && minute > 0) GeoMath.calculateDate(date, 1) else null
+
+        val zoneInflow = HashMap<String, Double>()
+        val zoneOutflow = HashMap<String, Double>()
+        var maxAbsNetFlow = 0.0
+        var maxTotalFlow = 0.0
+
+        if (view == ViewType.Movements || view == ViewType.Medians) {
+            val dailyPass = movementsByDate[date]
+            val nextDayPass = nextDate?.let { movementsByDate[it] }
+            if (dailyPass != null) {
+                for ((fromId, destinations) in dailyPass) {
+                    for ((toId, series) in destinations) {
+                        if (fromId == toId) continue
+                        val nextH0 = nextDayPass?.get(fromId)?.get(toId)?.firstOrNull()
+                        val pass = GeoMath.sampleHourlyValue(series, hour, minute, interpolated, nextH0)
+                        if (!pass.isFinite() || pass <= 0.0) continue
+                        zoneOutflow[fromId] = (zoneOutflow[fromId] ?: 0.0) + pass
+                        zoneInflow[toId] = (zoneInflow[toId] ?: 0.0) + pass
+                    }
+                }
+                for (area in areas) {
+                    val inf = zoneInflow[area.zoneId] ?: 0.0
+                    val outf = zoneOutflow[area.zoneId] ?: 0.0
+                    val net = abs(inf - outf)
+                    if (net > maxAbsNetFlow) maxAbsNetFlow = net
+                    if (inf + outf > maxTotalFlow) maxTotalFlow = inf + outf
+                }
+            }
+        }
+
+        val pulses = ArrayList<ActiveZonePulse>()
+        val features = buildJsonArray {
+            for (area in areas) {
+                var value = Double.NaN
+                var intensity = 0.0
+                var extrusionHeight = 20.0
+                var opts = ColorScale.optionsFor(view, Double.NaN, false)
+
+                when (view) {
+                    ViewType.Crowding -> {
+                        val nextH0 = nextDate?.let { crowdingByDate[it]?.get(area.zoneId)?.firstOrNull() }
+                        value = GeoMath.sampleHourlyValue(
+                            crowdingByDate[date]?.get(area.zoneId),
+                            hour,
+                            minute,
+                            interpolated,
+                            nextH0,
+                        )
+                        opts = ColorScale.optionsFor(view, value, false)
+                        if (value.isFinite() && value > 0.0) {
+                            intensity = min(1.0, sqrt(value / MaxValues.CROWDING))
+                            extrusionHeight = 14.0 + intensity * 380.0
+                            if (intensity > 0.12) {
+                                pulses.add(
+                                    ActiveZonePulse(
+                                        zoneId = area.zoneId,
+                                        coord = LonLat(area.longitude, area.latitude),
+                                        color = opts.fillColor,
+                                        intensity = intensity,
+                                    )
+                                )
+                            }
+                        } else {
+                            extrusionHeight = 6.0
+                        }
+                    }
+
+                    ViewType.Attendance -> {
+                        val nextH0 = nextDate?.let { attendanceByDate[it]?.get(area.zoneId)?.firstOrNull() }
+                        value = GeoMath.sampleHourlyValue(
+                            attendanceByDate[date]?.get(area.zoneId),
+                            hour,
+                            minute,
+                            interpolated,
+                            nextH0,
+                        )
+                        opts = ColorScale.optionsFor(view, value, false)
+                        if (value.isFinite() && value > 0.0) {
+                            intensity = min(1.0, sqrt(value / MaxValues.ATTENDANCE))
+                            extrusionHeight = 14.0 + intensity * 380.0
+                            if (intensity > 0.12) {
+                                pulses.add(
+                                    ActiveZonePulse(
+                                        zoneId = area.zoneId,
+                                        coord = LonLat(area.longitude, area.latitude),
+                                        color = opts.fillColor,
+                                        intensity = intensity,
+                                    )
+                                )
+                            }
+                        } else {
+                            extrusionHeight = 6.0
+                        }
+                    }
+
+                    ViewType.Movements, ViewType.Medians -> {
+                        val inf = zoneInflow[area.zoneId] ?: 0.0
+                        val outf = zoneOutflow[area.zoneId] ?: 0.0
+                        val netFlow = inf - outf
+                        val totalFlow = inf + outf
+                        value = if (totalFlow > 0.0) netFlow else Double.NaN
+                        opts = ColorScale.movementNetFlowOptions(view, netFlow, totalFlow, maxAbsNetFlow)
+                        if (totalFlow > 0.0) {
+                            intensity = min(1.0, sqrt(totalFlow / maxOf(maxTotalFlow, 100.0)))
+                            extrusionHeight = 14.0 + intensity * 320.0
+                        } else {
+                            extrusionHeight = 6.0
+                        }
+                    }
+
+                    ViewType.Areas -> {
+                        extrusionHeight = 28.0
+                    }
+                }
+
+                val endpointRole = when {
+                    selectedMovement?.fromId == area.zoneId -> "from"
+                    selectedMovement?.toId == area.zoneId -> "to"
+                    else -> ""
+                }
+                val isSelected = selectedAreaId == area.zoneId || endpointRole.isNotEmpty()
+
+                val ring = buildRing(area.coordinates)
+                if (ring.isEmpty()) continue
+
+                add(
+                    buildJsonObject {
+                        put("type", "Feature")
+                        put("id", area.zoneId)
+                        put("properties", buildJsonObject {
+                            put("zone_id", area.zoneId)
+                            put("zone_name", area.zoneName)
+                            put("fillColor", opts.fillColor)
+                            put("strokeColor", opts.color)
+                            put("fillOpacity", opts.fillOpacity)
+                            put("value", if (value.isFinite()) value else -1.0)
+                            put("intensity", intensity)
+                            put("extrusionHeight", extrusionHeight)
+                            put("selected", isSelected)
+                            put("endpointRole", endpointRole)
+                        })
+                        put("geometry", buildJsonObject {
+                            put("type", "Polygon")
+                            put("coordinates", buildJsonArray { add(ring) })
+                        })
+                    }
+                )
+            }
+        }
+
+        val root = buildJsonObject {
+            put("type", "FeatureCollection")
+            put("features", features)
+        }
+        return AreasMapBuildResult(geoJson = root.toString(), pulses = pulses)
+    }
+
+    private fun buildRing(coords: List<List<Double>>): JsonArray {
+        val pts = coords.filter { it.size >= 2 }.map { LonLat(it[1], it[0]) }
+        if (pts.size < 3) return JsonArray(emptyList())
+        return buildJsonArray {
+            for (p in pts) {
+                add(buildJsonArray {
+                    add(JsonPrimitive(p.lon))
+                    add(JsonPrimitive(p.lat))
+                })
+            }
+            val first = pts.first()
+            val last = pts.last()
+            if (first.lon != last.lon || first.lat != last.lat) {
+                add(buildJsonArray {
+                    add(JsonPrimitive(first.lon))
+                    add(JsonPrimitive(first.lat))
+                })
+            }
+        }
+    }
+
+    private data class MovementFeatureDraft(
+        val arcKey: String,
+        val fromId: String,
+        val toId: String,
+        val fromName: String,
+        val toName: String,
+        val streetName: String,
+        val isCorridor: Boolean,
+        val color: String,
+        val weight: Double,
+        val value: Double,
+        val selected: Boolean,
+        val dimmed: Boolean,
+        val coords: List<LonLat>,
+    ) {
+        fun sortScore(): Double = when {
+            selected -> 3.0
+            dimmed -> 0.0
+            else -> 1.0 + weight * 0.01
+        }
+    }
+
+    private data class CorridorBucket(
+        var passengers: Double = 0.0,
+        var weightedMedianSum: Double = 0.0,
+        var medianWeight: Double = 0.0,
+        var topFromId: String = "",
+        var topToId: String = "",
+        var topFromName: String = "",
+        var topToName: String = "",
+        var topScore: Double = -1.0,
+    )
+
+    private data class SelectedEntry(
+        val fromId: String,
+        val toId: String,
+        val fromArea: Area,
+        val toArea: Area,
+        val value: Double,
+        val passengers: Double,
+        val medianSeconds: Double,
+    )
+
+    fun buildMovementsGeoJson(
+        areas: List<Area>,
+        view: ViewType,
+        date: String,
+        hour: Int,
+        minute: Int,
+        interpolated: Boolean,
+        movementsByDate: Map<String, MovementsMap>,
+        mediansByDate: Map<String, MediansMap>,
+        selectedMovement: SelectedMovement?,
+        pathMode: MovementPathMode,
+        streetRoutes: StreetRoutesBundle?,
+        router: StreetRouter,
+    ): MovementsMapBuildResult {
+        if (view != ViewType.Movements && view != ViewType.Medians) {
+            return MovementsMapBuildResult(EMPTY_FEATURE_COLLECTION, emptyList())
+        }
+        val dailyMap = if (view == ViewType.Movements) movementsByDate[date] else mediansByDate[date]
+        if (dailyMap == null) {
+            return MovementsMapBuildResult(EMPTY_FEATURE_COLLECTION, emptyList())
+        }
+
+        val nextDate = if (hour == 23 && interpolated && minute > 0) GeoMath.calculateDate(date, 1) else null
+        val nextDailyMap = nextDate?.let {
+            if (view == ViewType.Movements) movementsByDate[it] else mediansByDate[it]
+        }
+
+        val areaById = areas.associateBy { it.zoneId }
+        val drafts = ArrayList<MovementFeatureDraft>()
+        val arcs = ArrayList<ActiveMovementArc>()
+        val hasSelection = selectedMovement != null
+        val effectiveMode = if (streetRoutes != null) pathMode else MovementPathMode.Arcs
+
+        if (effectiveMode == MovementPathMode.Arteries && streetRoutes != null) {
+            val buckets = HashMap<Int, CorridorBucket>()
+            val packetCandidates = ArrayList<ActiveMovementArc>()
+            var selectedEntry: SelectedEntry? = null
+
+            for ((fromId, destinations) in dailyMap) {
+                val fromArea = areaById[fromId] ?: continue
+                for ((toId, hourly) in destinations) {
+                    if (fromId == toId) continue
+                    val toArea = areaById[toId] ?: continue
+
+                    val nextH0 = nextDailyMap?.get(fromId)?.get(toId)?.firstOrNull()
+                    val value = GeoMath.sampleHourlyValue(
+                        series = hourly,
+                        hour = hour,
+                        minute = minute,
+                        interpolated = interpolated,
+                        nextDayHour0 = nextH0,
+                        treatZeroAsMissing = view == ViewType.Medians,
+                    )
+                    val isSelected = selectedMovement?.fromId == fromId && selectedMovement.toId == toId
+                    if ((!value.isFinite() || value <= 0.5) && !isSelected) continue
+
+                    val rawPass = GeoMath.sampleHourlyValue(
+                        movementsByDate[date]?.get(fromId)?.get(toId),
+                        hour,
+                        minute,
+                        interpolated,
+                        nextDate?.let { movementsByDate[it]?.get(fromId)?.get(toId)?.firstOrNull() },
+                    )
+                    val rawMed = GeoMath.sampleHourlyMedian(
+                        mediansByDate[date]?.get(fromId)?.get(toId),
+                        hour,
+                        minute,
+                        interpolated,
+                        nextDate?.let { mediansByDate[it]?.get(fromId)?.get(toId)?.firstOrNull() },
+                    )
+                    val passengers = when {
+                        rawPass.isFinite() && rawPass > 0.0 -> rawPass
+                        value.isFinite() && value > 0.0 -> value
+                        else -> 0.0
+                    }
+                    val medianSeconds = if (rawMed.isFinite() && rawMed > 0.0) rawMed else 0.0
+
+                    if (isSelected) {
+                        selectedEntry = SelectedEntry(
+                            fromId = fromId,
+                            toId = toId,
+                            fromArea = fromArea,
+                            toArea = toArea,
+                            value = if (value.isFinite() && value > 0.0) value else 0.0,
+                            passengers = passengers,
+                            medianSeconds = medianSeconds,
+                        )
+                    }
+
+                    if (!value.isFinite() || value <= 0.5) continue
+                    val route = router.getStreetRoute(fromId, toId, streetRoutes) ?: continue
+
+                    for (signed in route.signedSegs) {
+                        val segIdx = abs(signed) - 1
+                        val b = buckets.getOrPut(segIdx) { CorridorBucket() }
+                        b.passengers += passengers
+                        if (medianSeconds > 0.0) {
+                            val w = maxOf(1.0, passengers)
+                            b.weightedMedianSum += medianSeconds * w
+                            b.medianWeight += w
+                        }
+                        val score = if (view == ViewType.Medians) medianSeconds else passengers
+                        if (score > b.topScore) {
+                            b.topScore = score
+                            b.topFromId = fromId
+                            b.topToId = toId
+                            b.topFromName = fromArea.zoneName
+                            b.topToName = toArea.zoneName
+                        }
+                    }
+
+                    if (!hasSelection) {
+                        val poly = router.getStreetRoutePolyline(fromId, toId, streetRoutes)
+                        if (poly != null) {
+                            val opts = ColorScale.optionsFor(view, value, isPolyline = true)
+                            packetCandidates.add(
+                                ActiveMovementArc(
+                                    arcKey = "$fromId::$toId",
+                                    from = LonLat(fromArea.longitude, fromArea.latitude),
+                                    to = LonLat(toArea.longitude, toArea.latitude),
+                                    polyline = poly,
+                                    color = opts.color,
+                                    weight = opts.weight,
+                                    passengers = passengers,
+                                    medianSeconds = medianSeconds,
+                                    distanceMeters = poly.distMeters,
+                                    selected = false,
+                                    dimmed = false,
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (selectedMovement != null && selectedEntry == null) {
+                val fromArea = areaById[selectedMovement.fromId]
+                val toArea = areaById[selectedMovement.toId]
+                if (fromArea != null && toArea != null) {
+                    selectedEntry = SelectedEntry(
+                        fromId = selectedMovement.fromId,
+                        toId = selectedMovement.toId,
+                        fromArea = fromArea,
+                        toArea = toArea,
+                        value = 0.0,
+                        passengers = 0.0,
+                        medianSeconds = 0.0,
+                    )
+                }
+            }
+
+            var peakCorridorPass = MaxValues.MOVEMENTS * 1.4
+            for (b in buckets.values) {
+                if (b.passengers > peakCorridorPass) peakCorridorPass = b.passengers
+            }
+
+            for ((segIdx, b) in buckets) {
+                val seg = streetRoutes.segments.getOrNull(segIdx) ?: continue
+                if (seg.c.size < 2) continue
+                val avgMed = if (b.medianWeight > 0.0) b.weightedMedianSum / b.medianWeight else 0.0
+                val metricVal = if (view == ViewType.Medians) avgMed else b.passengers
+                if (metricVal <= 0.5) continue
+
+                val scaledVal = if (view == ViewType.Medians) {
+                    avgMed
+                } else {
+                    (b.passengers / peakCorridorPass) * MaxValues.MOVEMENTS
+                }
+                val opts = ColorScale.optionsFor(view, scaledVal, isPolyline = true)
+                val segCoords = seg.c.filter { it.size >= 2 }.map { LonLat(it[0], it[1]) }
+                if (segCoords.size < 2) continue
+
+                drafts.add(
+                    MovementFeatureDraft(
+                        arcKey = "seg:$segIdx",
+                        fromId = b.topFromId,
+                        toId = b.topToId,
+                        fromName = b.topFromName,
+                        toName = b.topToName,
+                        streetName = seg.n,
+                        isCorridor = true,
+                        color = opts.color,
+                        weight = min(7.5, maxOf(2.2, opts.weight * 1.05)),
+                        value = metricVal.roundToInt().toDouble(),
+                        selected = false,
+                        dimmed = hasSelection,
+                        coords = segCoords,
+                    )
+                )
+            }
+
+            if (selectedEntry != null) {
+                val se = selectedEntry
+                val fromCoord = LonLat(se.fromArea.longitude, se.fromArea.latitude)
+                val toCoord = LonLat(se.toArea.longitude, se.toArea.latitude)
+                val polyline = StreetRouter.anchorPolylineToCentroids(
+                    router.getStreetRoutePolyline(se.fromId, se.toId, streetRoutes),
+                    fromCoord,
+                    toCoord,
+                )
+                val opts = ColorScale.optionsFor(view, if (se.value > 0.0) se.value else 1.0, isPolyline = true)
+                val arcKey = "${se.fromId}::${se.toId}"
+
+                drafts.add(
+                    MovementFeatureDraft(
+                        arcKey = arcKey,
+                        fromId = se.fromId,
+                        toId = se.toId,
+                        fromName = se.fromArea.zoneName,
+                        toName = se.toArea.zoneName,
+                        streetName = "",
+                        isCorridor = false,
+                        color = opts.color,
+                        weight = maxOf(3.6, opts.weight),
+                        value = se.value,
+                        selected = true,
+                        dimmed = false,
+                        coords = polyline?.coords ?: StreetRouter.buildCurvedLine(fromCoord, toCoord),
+                    )
+                )
+
+                if (se.passengers > 0.0 || se.value > 0.0) {
+                    arcs.add(
+                        ActiveMovementArc(
+                            arcKey = arcKey,
+                            from = fromCoord,
+                            to = toCoord,
+                            polyline = polyline,
+                            color = opts.color,
+                            weight = maxOf(3.6, opts.weight),
+                            passengers = if (se.passengers > 0.0) se.passengers else se.value,
+                            medianSeconds = se.medianSeconds,
+                            distanceMeters = polyline?.distMeters ?: GeoMath.haversineDistanceMeters(
+                                se.fromArea.latitude, se.fromArea.longitude,
+                                se.toArea.latitude, se.toArea.longitude,
+                            ),
+                            selected = true,
+                            dimmed = false,
+                        )
+                    )
+                }
+            } else {
+                packetCandidates.sortByDescending { it.passengers }
+                arcs.addAll(packetCandidates.take(32))
+            }
+
+            return MovementsMapBuildResult(serializeMovements(drafts), arcs)
+        }
+
+        // Hybrid & Classic Arcs modes
+        var renderedSelected = false
+        for ((fromId, destinations) in dailyMap) {
+            val fromArea = areaById[fromId] ?: continue
+            for ((toId, hourly) in destinations) {
+                if (fromId == toId) continue
+                val toArea = areaById[toId] ?: continue
+
+                val nextH0 = nextDailyMap?.get(fromId)?.get(toId)?.firstOrNull()
+                val value = GeoMath.sampleHourlyValue(
+                    hourly,
+                    hour,
+                    minute,
+                    interpolated,
+                    nextH0,
+                    treatZeroAsMissing = view == ViewType.Medians,
+                )
+                val isSelected = selectedMovement?.fromId == fromId && selectedMovement.toId == toId
+                if ((!value.isFinite() || value <= 0.5) && !isSelected) continue
+                if (isSelected) renderedSelected = true
+
+                val arcKey = "$fromId::$toId"
+                val safeVal = if (value.isFinite() && value > 0.0) value else 1.0
+                val opts = ColorScale.optionsFor(view, safeVal, isPolyline = true)
+                val isDimmed = hasSelection && !isSelected
+                val fromCoord = LonLat(fromArea.longitude, fromArea.latitude)
+                val toCoord = LonLat(toArea.longitude, toArea.latitude)
+
+                val passengers = GeoMath.sampleHourlyValue(
+                    movementsByDate[date]?.get(fromId)?.get(toId),
+                    hour,
+                    minute,
+                    interpolated,
+                    nextDate?.let { movementsByDate[it]?.get(fromId)?.get(toId)?.firstOrNull() },
+                )
+                val medianSeconds = GeoMath.sampleHourlyMedian(
+                    mediansByDate[date]?.get(fromId)?.get(toId),
+                    hour,
+                    minute,
+                    interpolated,
+                    nextDate?.let { mediansByDate[it]?.get(fromId)?.get(toId)?.firstOrNull() },
+                )
+
+                val useStreet = effectiveMode == MovementPathMode.Hybrid && isSelected && streetRoutes != null
+                val polyline = if (useStreet) {
+                    StreetRouter.anchorPolylineToCentroids(
+                        router.getStreetRoutePolyline(fromId, toId, streetRoutes),
+                        fromCoord,
+                        toCoord,
+                    )
+                } else null
+
+                val distMeters = polyline?.distMeters ?: GeoMath.haversineDistanceMeters(
+                    fromArea.latitude, fromArea.longitude, toArea.latitude, toArea.longitude,
+                )
+
+                drafts.add(
+                    MovementFeatureDraft(
+                        arcKey = arcKey,
+                        fromId = fromId,
+                        toId = toId,
+                        fromName = fromArea.zoneName,
+                        toName = toArea.zoneName,
+                        streetName = "",
+                        isCorridor = false,
+                        color = opts.color,
+                        weight = if (isSelected) maxOf(3.4, opts.weight) else opts.weight,
+                        value = if (value.isFinite()) value else 0.0,
+                        selected = isSelected,
+                        dimmed = isDimmed,
+                        coords = polyline?.coords ?: StreetRouter.buildCurvedLine(fromCoord, toCoord),
+                    )
+                )
+
+                if (value.isFinite() && value > 0.5) {
+                    arcs.add(
+                        ActiveMovementArc(
+                            arcKey = arcKey,
+                            from = fromCoord,
+                            to = toCoord,
+                            polyline = polyline,
+                            color = opts.color,
+                            weight = opts.weight,
+                            passengers = if (passengers.isFinite()) passengers else value,
+                            medianSeconds = if (medianSeconds.isFinite()) medianSeconds else 0.0,
+                            distanceMeters = distMeters,
+                            selected = isSelected,
+                            dimmed = isDimmed,
+                        )
+                    )
+                }
+            }
+        }
+
+        if (effectiveMode == MovementPathMode.Hybrid && selectedMovement != null && !renderedSelected && streetRoutes != null) {
+            val fromArea = areaById[selectedMovement.fromId]
+            val toArea = areaById[selectedMovement.toId]
+            if (fromArea != null && toArea != null) {
+                val fromCoord = LonLat(fromArea.longitude, fromArea.latitude)
+                val toCoord = LonLat(toArea.longitude, toArea.latitude)
+                val polyline = StreetRouter.anchorPolylineToCentroids(
+                    router.getStreetRoutePolyline(selectedMovement.fromId, selectedMovement.toId, streetRoutes),
+                    fromCoord,
+                    toCoord,
+                )
+                val opts = ColorScale.optionsFor(view, 1.0, isPolyline = true)
+                drafts.add(
+                    MovementFeatureDraft(
+                        arcKey = "${selectedMovement.fromId}::${selectedMovement.toId}",
+                        fromId = selectedMovement.fromId,
+                        toId = selectedMovement.toId,
+                        fromName = fromArea.zoneName,
+                        toName = toArea.zoneName,
+                        streetName = "",
+                        isCorridor = false,
+                        color = opts.color,
+                        weight = 3.4,
+                        value = 0.0,
+                        selected = true,
+                        dimmed = false,
+                        coords = polyline?.coords ?: StreetRouter.buildCurvedLine(fromCoord, toCoord),
+                    )
+                )
+            }
+        }
+
+        return MovementsMapBuildResult(serializeMovements(drafts), arcs)
+    }
+
+    private fun serializeMovements(drafts: MutableList<MovementFeatureDraft>): String {
+        drafts.sortBy { it.sortScore() }
+        val features = buildJsonArray {
+            for (d in drafts) {
+                add(
+                    buildJsonObject {
+                        put("type", "Feature")
+                        put("properties", buildJsonObject {
+                            put("arc_key", d.arcKey)
+                            put("from_id", d.fromId)
+                            put("to_id", d.toId)
+                            put("from_name", d.fromName)
+                            put("to_name", d.toName)
+                            put("street_name", d.streetName)
+                            put("is_corridor", d.isCorridor)
+                            put("color", d.color)
+                            put("weight", d.weight)
+                            put("value", d.value)
+                            put("selected", d.selected)
+                            put("dimmed", d.dimmed)
+                        })
+                        put("geometry", buildJsonObject {
+                            put("type", "LineString")
+                            put("coordinates", buildJsonArray {
+                                for (pt in d.coords) {
+                                    add(buildJsonArray {
+                                        add(JsonPrimitive(pt.lon))
+                                        add(JsonPrimitive(pt.lat))
+                                    })
+                                }
+                            })
+                        })
+                    }
+                )
+            }
+        }
+        return buildJsonObject {
+            put("type", "FeatureCollection")
+            put("features", features)
+        }.toString()
+    }
+
+    /**
+     * Build a single animation frame's GeoJSON for directional movement packets (shared by Android & iOS 60fps loops).
+     */
+    fun buildPacketsFrameGeoJson(
+        arcs: List<ActiveMovementArc>,
+        elapsedSeconds: Double,
+    ): String {
+        if (arcs.isEmpty()) return EMPTY_FEATURE_COLLECTION
+        val features = buildJsonArray {
+            for ((idx, arc) in arcs.withIndex()) {
+                if (arc.dimmed) continue
+                val seed = (arc.arcKey.hashCode() and 0x7FFFFFFF) % 1000 / 1000.0
+                val count = when {
+                    arc.selected -> 3
+                    arc.passengers >= 40.0 -> 2
+                    else -> 1
+                }
+                // Pace reflects real travel speed when medianSeconds > 0
+                val speed = if (arc.medianSeconds > 0.0 && arc.distanceMeters > 0.0) {
+                    val kmh = (arc.distanceMeters / arc.medianSeconds) * 3.6
+                    (0.14 + (kmh / 30.0) * 0.24).coerceIn(0.12, 0.55)
+                } else {
+                    (0.18 + min(0.24, sqrt(arc.passengers / 120.0) * 0.2)).coerceIn(0.16, 0.42)
+                }
+                val radius = if (arc.selected) 5.0 else (3.0 + min(2.0, arc.weight * 0.28))
+
+                for (p in 0 until count) {
+                    val phase = (elapsedSeconds * speed + seed + p.toDouble() / count + idx * 0.017) % 1.0
+                    val pt = if (arc.polyline != null) {
+                        StreetRouter.evaluatePolyline(arc.polyline, phase)
+                    } else {
+                        StreetRouter.evaluateQuadraticArc(arc.from, arc.to, phase)
+                    }
+                    add(
+                        buildJsonObject {
+                            put("type", "Feature")
+                            put("properties", buildJsonObject {
+                                put("color", arc.color)
+                                put("radius", radius)
+                                put("opacity", if (arc.selected) 0.96 else 0.84)
+                            })
+                            put("geometry", buildJsonObject {
+                                put("type", "Point")
+                                put("coordinates", buildJsonArray {
+                                    add(JsonPrimitive(pt.lon))
+                                    add(JsonPrimitive(pt.lat))
+                                })
+                            })
+                        }
+                    )
+                }
+            }
+        }
+        return buildJsonObject {
+            put("type", "FeatureCollection")
+            put("features", features)
+        }.toString()
+    }
+
+    /**
+     * Build a single animation frame's GeoJSON for Crowding glow or Attendance ripples.
+     */
+    fun buildAmbientFrameGeoJson(
+        pulses: List<ActiveZonePulse>,
+        view: ViewType,
+        elapsedSeconds: Double,
+    ): String {
+        if (pulses.isEmpty()) return EMPTY_FEATURE_COLLECTION
+        if (view != ViewType.Crowding && view != ViewType.Attendance) return EMPTY_FEATURE_COLLECTION
+
+        val features = buildJsonArray {
+            for ((idx, pulse) in pulses.withIndex()) {
+                val offset = ((pulse.zoneId.hashCode() and 0x7FFFFFFF) % 1000) / 1000.0 + idx * 0.03
+                if (view == ViewType.Crowding) {
+                    val wave = 0.5 + 0.5 * sin((elapsedSeconds * 1.6 + offset * 6.283))
+                    val radius = 14.0 + pulse.intensity * 26.0 + wave * 8.0
+                    val opacity = (0.18 + pulse.intensity * 0.28 + wave * 0.12).coerceIn(0.1, 0.65)
+                    add(
+                        buildJsonObject {
+                            put("type", "Feature")
+                            put("properties", buildJsonObject {
+                                put("color", pulse.color)
+                                put("radius", radius)
+                                put("opacity", opacity)
+                                put("blur", 0.85)
+                                put("strokeWidth", 0.0)
+                                put("strokeOpacity", 0.0)
+                            })
+                            put("geometry", buildJsonObject {
+                                put("type", "Point")
+                                put("coordinates", buildJsonArray {
+                                    add(JsonPrimitive(pulse.coord.lon))
+                                    add(JsonPrimitive(pulse.coord.lat))
+                                })
+                            })
+                        }
+                    )
+                } else {
+                    // Attendance: expanding concentric ripple rings
+                    val t = (elapsedSeconds * (0.35 + pulse.intensity * 0.25) + offset) % 1.0
+                    val radius = 8.0 + t * (22.0 + pulse.intensity * 26.0)
+                    val opacity = ((1.0 - t) * (0.45 + pulse.intensity * 0.35)).coerceIn(0.0, 0.8)
+                    add(
+                        buildJsonObject {
+                            put("type", "Feature")
+                            put("properties", buildJsonObject {
+                                put("color", pulse.color)
+                                put("radius", radius)
+                                put("opacity", 0.0)
+                                put("blur", 0.0)
+                                put("strokeWidth", 2.0)
+                                put("strokeOpacity", opacity)
+                            })
+                            put("geometry", buildJsonObject {
+                                put("type", "Point")
+                                put("coordinates", buildJsonArray {
+                                    add(JsonPrimitive(pulse.coord.lon))
+                                    add(JsonPrimitive(pulse.coord.lat))
+                                })
+                            })
+                        }
+                    )
+                }
+            }
+        }
+        return buildJsonObject {
+            put("type", "FeatureCollection")
+            put("features", features)
+        }.toString()
+    }
+}

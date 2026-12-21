@@ -6,6 +6,7 @@ import IconAttendance from "@/components/icons/IconAttendance.vue";
 import IconPassengers from "@/components/icons/IconPassengers.vue";
 import { isDark } from "@/utils/theme";
 import { t } from "@/i18n";
+import { useSwipeDismiss } from "@/utils/useSwipeDismiss";
 
 const props = defineProps<{
   open: boolean;
@@ -14,6 +15,8 @@ const props = defineProps<{
 const emit = defineEmits<{
   close: [];
 }>();
+
+const { swipeStyle, swipeListeners } = useSwipeDismiss(() => emit("close"), ".od-body", 640);
 
 const lightLogo = new URL("@/assets/opendata.png", import.meta.url).href;
 const darkLogo = new URL("@/assets/opendata_bw.png", import.meta.url).href;
@@ -40,7 +43,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
         :aria-label="t('openData.title')"
         @click.self="emit('close')"
       >
-        <div class="od-surface">
+        <div class="od-surface" :style="swipeStyle" v-on="swipeListeners">
           <div class="sheet-handle-row">
             <span class="sheet-handle" />
           </div>

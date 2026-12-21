@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="32dp"
+    android:height="32dp"
+    android:viewportWidth="512"
+    android:viewportHeight="512">
+    <!-- Subtle top-center radial sheen -->
+    <path
+        android:fillColor="#24FFFFFF"
+        android:pathData="M256,4 A168,168 0 1,0 256,340 A168,168 0 1,0 256,4 Z" />
+
+    <!-- Radiating Wi-Fi arcs above Bologna's Two Towers -->
+    <path
+        android:pathData="M124,166 A168,168 0 0,1 388,166"
+        android:strokeWidth="28"
+        android:strokeColor="#EBFFFFFF"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M166,206 A112,112 0 0,1 346,206"
+        android:strokeWidth="28"
+        android:strokeColor="#F5FFFFFF"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M208,242 A58,58 0 0,1 304,242"
+        android:strokeWidth="26"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round" />
+
+    <!-- Base plaza arc -->
+    <path
+        android:pathData="M106,420 Q256,398 406,420"
+        android:strokeWidth="14"
+        android:strokeColor="#94FFFFFF"
+        android:strokeLineCap="round" />
+
+    <!-- Torre degli Asinelli -->
+    <group android:translateX="200" android:translateY="252">
+        <path android:fillColor="#FFFFFFFF" android:pathData="M10,0 L46,0 L54,154 L2,154 Z" />
+        <path android:fillColor="#FFFFFFFF" android:pathData="M10,-12 L46,-12 Q50,-12 50,-8 L50,-1 Q50,3 46,3 L10,3 Q6,3 6,-1 L6,-8 Q6,-12 10,-12 Z" />
+    </group>
+
+    <!-- Leaning Torre della Garisenda -->
+    <group android:translateX="280" android:translateY="298" android:pivotX="20" android:pivotY="108" android:rotation="7.5">
+        <path android:fillColor="#D1FFFFFF" android:pathData="M4,0 L40,0 L44,108 L0,108 Z" />
+        <path android:fillColor="#E6FFFFFF" android:pathData="M4,-10 L40,-10 Q43,-10 43,-7 L43,0 Q43,3 40,3 L4,3 Q1,3 1,0 L1,-7 Q1,-10 4,-10 Z" />
+    </group>
+</vector>

@@ -1,0 +1,788 @@
+import SwiftUI
+import BolognaShared
+
+/// Details panel / bottom sheet with swipe-down-to-dismiss on mobile (when scrolled to top)
+/// and exact Web chart styles (`MetricChart.vue` & `YearlyChart.vue`): dashed gridlines, smooth
+/// quadratic curves with vertical gradient fills, active dots directly ON each line, x-axis ticks,
+/// and per-minute scrubbing.
+struct DetailsSheetView: View {
+    let store: BolognaMapStore
+    let state: BolognaUiState
+    let isDark: Bool
+    let isDesktopPanel: Bool
+    let onClose: () -> Void
+
+    @State private var dragOffsetY: CGFloat = 0
+    @State private var scrollAtTop: Bool = true
+
+    var body: some View {
+        let s = state.strings
+        let fromArea = state.selectedFromArea
+        let toArea = state.selectedToArea
+        let area = state.selectedArea
+
+        VStack(spacing: 0) {
+            if !isDesktopPanel {
+                // Draggable top grab handle (always enables swipe down to dismiss)
+                HStack {
+                    Spacer()
+                    Capsule()
+                        .fill(Color.secondary.opacity(0.35))
+                        .frame(width: 38, height: 4)
+                    Spacer()
+                }
+                .padding(.top, 10)
+                .padding(.bottom, 8)
+                .contentShape(Rectangle())
+                .gesture(sheetDismissDragGesture)
+            } else {
+                Spacer().frame(height: 14)
+            }
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    // Invisible top sentinel to detect when inner scroll is at y == 0
+                    GeometryReader { geo in
+                        Color.clear.preference(
+                            key: SheetTopOffsetKey.self,
+                            value: geo.frame(in: .named("detailsScroll")).minY
+                        )
+                    }
+                    .frame(height: 0)
+
+                    // Header: Area name or 2-line stacked FROM / TO
+                    HStack(alignment: .top) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            if let fromArea, let toArea {
+                                HStack(spacing: 8) {
+                                    badgePill(s.fromBadge, color: ViewTheme.fromBadge)
+                                    Text(fromArea.zoneName)
+                                        .font(.system(size: 15, weight: .bold))
+                                        .lineLimit(1)
+                                }
+                                Image(systemName: "arrow.down")
+                                    .font(.system(size: 11, weight: .bold))
+                                    .foregroundStyle(ViewTheme.accent(for: .movements, dark: isDark))
+                                    .frame(width: 44, height: 12)
+                                HStack(spacing: 8) {
+                                    badgePill(s.toBadge, color: ViewTheme.toBadge)
+                                    Text(toArea.zoneName)
+                                        .font(.system(size: 15, weight: .bold))
+                                        .lineLimit(1)
+                                }
+                            } else if let area {
+                                Text(area.zoneName)
+                                    .font(.system(size: 18, weight: .bold))
+                                    .lineLimit(2)
+                            }
+                            Text("\(state.date) · \(GeoMath.shared.formatTime(hour: state.hour, minute: state.minute))")
+                                .font(.system(size: 12))
+                                .foregroundStyle(.secondary)
+                        }
+
+                        Spacer()
+
+                        if fromArea != nil && toArea != nil && state.hasReverseMovement {
+                            Button { store.swapSelectedMovement() } label: {
+                                Image(systemName: "arrow.left.arrow.right")
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .frame(width: 34, height: 34)
+                                    .background(.thinMaterial, in: Circle())
+                                    .overlay(Circle().strokeBorder(Color.primary.opacity(0.16), lineWidth: 1))
+                            }
+                            .buttonStyle(.plain)
+                        }
+
+                        Button(action: onClose) {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 13, weight: .bold))
+                                .foregroundStyle(.primary)
+                                .frame(width: 34, height: 34)
+                                .background(.thinMaterial, in: Circle())
+                                .overlay(Circle().strokeBorder(Color.primary.opacity(0.16), lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+                    }
+
+                    // Mode switcher pills
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach([ViewType.crowding, .attendance, .movements, .medians], id: \.name) { v in
+                                let active = state.view == v || (state.view == .areas && v == .crowding && fromArea == nil)
+                                let vAccent = ViewTheme.accent(for: v, dark: isDark)
+                                Button {
+                                    store.setView(view: v)
+                                } label: {
+                                    Text(s.viewName(view: v))
+                                        .font(.system(size: 11, weight: active ? .bold : .medium))
+                                        .foregroundStyle(active ? .white : .secondary)
+                                        .padding(.horizontal, 12)
+                                        .padding(.vertical, 6)
+                                        .background(active ? AnyShapeStyle(vAccent) : AnyShapeStyle(Color.primary.opacity(0.08)), in: Capsule())
+                                        .overlay(Capsule().strokeBorder(active ? vAccent : Color.primary.opacity(0.15), lineWidth: 1))
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+
+                    if fromArea != nil && toArea != nil {
+                        movementBody
+                    } else if let area {
+                        areaBody(areaId: area.zoneId)
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 18)
+            }
+            .coordinateSpace(name: "detailsScroll")
+            .onPreferenceChange(SheetTopOffsetKey.self) { minY in
+                scrollAtTop = minY >= -2
+            }
+            .simultaneousGesture(
+                (!isDesktopPanel && scrollAtTop) ? sheetDismissDragGesture : nil
+            )
+        }
+        .frame(maxWidth: isDesktopPanel ? 396 : .infinity, maxHeight: isDesktopPanel ? 580 : 480)
+        .background(
+            .ultraThinMaterial,
+            in: isDesktopPanel
+                ? AnyShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+                : AnyShape(UnevenRoundedRectangle(topLeadingRadius: 28, topTrailingRadius: 28))
+        )
+        .overlay(
+            isDesktopPanel
+                ? AnyView(
+                    RoundedRectangle(cornerRadius: 28, style: .continuous)
+                        .strokeBorder(.white.opacity(isDark ? 0.14 : 0.45), lineWidth: 1)
+                )
+                : AnyView(
+                    UnevenRoundedRectangle(topLeadingRadius: 28, topTrailingRadius: 28)
+                        .strokeBorder(.white.opacity(isDark ? 0.14 : 0.45), lineWidth: 1)
+                )
+        )
+        .shadow(color: .black.opacity(isDark ? 0.45 : 0.18), radius: 22, y: isDesktopPanel ? 8 : -6)
+        .offset(y: isDesktopPanel ? 0 : dragOffsetY)
+    }
+
+    private var sheetDismissDragGesture: some Gesture {
+        DragGesture(minimumDistance: 10)
+            .onChanged { val in
+                guard !isDesktopPanel else { return }
+                if val.translation.height > 0 && abs(val.translation.height) > abs(val.translation.width) {
+                    dragOffsetY = val.translation.height
+                }
+            }
+            .onEnded { val in
+                guard !isDesktopPanel else { return }
+                if dragOffsetY > 96 || val.predictedEndTranslation.height > 200 {
+                    dragOffsetY = 0
+                    onClose()
+                } else {
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
+                        dragOffsetY = 0
+                    }
+                }
+            }
+    }
+
+    @ViewBuilder
+    private func areaBody(areaId: String) -> some View {
+        let s = state.strings
+        let isMovMode = state.view == .movements || state.view == .medians
+        let crowdSeries = (state.crowdingByDate[state.date]?[areaId] as? [KotlinDouble])?.map { $0.doubleValue }
+        let attSeries = (state.attendanceByDate[state.date]?[areaId] as? [KotlinDouble])?.map { $0.doubleValue }
+
+        let crowdNow = GeoMath.shared.sampleHourlyValue(
+            series: state.crowdingByDate[state.date]?[areaId],
+            hour: state.hour, minute: state.minute, interpolated: state.interpolated,
+            nextDayHour0: nil, treatZeroAsMissing: false
+        )
+        let attNow = GeoMath.shared.sampleHourlyValue(
+            series: state.attendanceByDate[state.date]?[areaId],
+            hour: state.hour, minute: state.minute, interpolated: state.interpolated,
+            nextDayHour0: nil, treatZeroAsMissing: false
+        )
+        let netFlow = store.zoneNetFlow(zoneId: areaId)
+        let hourlyFlowPair = store.zoneHourlyFlow(zoneId: areaId)
+        let hourlyIn = (hourlyFlowPair.first as? [KotlinDouble])?.map { $0.doubleValue } ?? Array(repeating: 0, count: 24)
+        let hourlyOut = (hourlyFlowPair.second as? [KotlinDouble])?.map { $0.doubleValue } ?? Array(repeating: 0, count: 24)
+
+        HStack(spacing: 8) {
+            if isMovMode {
+                let netInt = Int(round(netFlow.net))
+                let netLbl = netFlow.total <= 0 ? s.noData : (netInt > 0 ? "+\(netInt) · \(s.filling)" : (netInt < 0 ? "\(netInt) · \(s.emptying)" : "0 · \(s.balanced)"))
+                metricCard(
+                    title: s.netFlow,
+                    value: netLbl,
+                    subtitle: "\(s.inflow) \(Int(round(netFlow.inflow))) · \(s.outflow) \(Int(round(netFlow.outflow)))",
+                    accent: ViewTheme.accent(for: state.view, dark: isDark)
+                )
+                metricCard(
+                    title: s.totalTrips,
+                    value: netFlow.total > 0 ? "\(Int(round(netFlow.total)))" : s.noData,
+                    subtitle: "\(s.dailyTotal) \(Int(round(hourlyIn.reduce(0, +) + hourlyOut.reduce(0, +))))",
+                    accent: ViewTheme.accent(for: state.view, dark: isDark)
+                )
+            } else {
+                metricCard(
+                    title: s.crowding,
+                    value: (crowdNow.isFinite && crowdNow > 0) ? "\(Int(round(crowdNow)))" : s.noData,
+                    subtitle: "\(s.peak) \(Int(round(crowdSeries?.max() ?? 0)))",
+                    accent: ViewTheme.accent(for: .crowding, dark: isDark)
+                )
+                metricCard(
+                    title: s.attendance,
+                    value: (attNow.isFinite && attNow > 0) ? "\(Int(round(attNow)))" : s.noData,
+                    subtitle: "\(s.peak) \(Int(round(attSeries?.max() ?? 0)))",
+                    accent: ViewTheme.accent(for: .attendance, dark: isDark)
+                )
+            }
+        }
+
+        let yearlyZone = state.currentYearlyPayload?.zones[areaId]
+        let dayPrimary = isMovMode ? hourlyIn : (crowdSeries ?? Array(repeating: 0, count: 24))
+        let daySecondary = isMovMode ? hourlyOut : (attSeries ?? Array(repeating: 0, count: 24))
+        let yearPrimary: [Double] = isMovMode
+            ? (yearlyZone?.inflow.map { $0.doubleValue } ?? [])
+            : (yearlyZone?.c.map { $0.doubleValue } ?? [])
+        let yearSecondary: [Double] = isMovMode
+            ? (yearlyZone?.out.map { $0.doubleValue } ?? [])
+            : (yearlyZone?.a.map { $0.doubleValue } ?? [])
+
+        dualChartSection(
+            primaryLabel: isMovMode ? s.inflow : s.crowding,
+            secondaryLabel: isMovMode ? s.outflow : s.attendance,
+            primaryColor: isMovMode ? ViewTheme.accent(for: .movements, dark: isDark) : ViewTheme.accent(for: .crowding, dark: isDark),
+            secondaryColor: isMovMode ? ViewTheme.accent(for: .medians, dark: isDark) : ViewTheme.accent(for: .attendance, dark: isDark),
+            primaryAsBarsInDay: false,
+            independentScales: false,
+            dayPrimary: dayPrimary,
+            daySecondary: daySecondary,
+            yearPrimary: yearPrimary,
+            yearSecondary: yearSecondary
+        )
+
+        let connections = store.topConnectionsForZone(zoneId: areaId, limit: 8)
+        Text("\(s.topConnectionsAt) \(GeoMath.shared.formatTime(hour: state.hour, minute: state.minute))")
+            .font(.system(size: 12, weight: .bold))
+            .foregroundStyle(.secondary)
+
+        if connections.isEmpty {
+            Text(s.noConnections).font(.system(size: 12)).foregroundStyle(.secondary)
+        } else {
+            VStack(spacing: 6) {
+                ForEach(connections, id: \.zoneName) { conn in
+                    Button {
+                        store.selectMovement(fromId: conn.fromId, toId: conn.toId)
+                    } label: {
+                        HStack {
+                            Text(conn.isOutgoing ? "→" : "←")
+                                .fontWeight(.bold)
+                                .foregroundStyle(conn.isOutgoing ? ViewTheme.toBadge : ViewTheme.fromBadge)
+                            Text(conn.zoneName)
+                                .font(.system(size: 13, weight: .medium))
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+                            Spacer()
+                            Text(conn.medianSeconds > 0
+                                 ? "\(conn.passengers) · \(GeoMath.shared.formatDurationSeconds(seconds: Double(conn.medianSeconds)))"
+                                 : "\(conn.passengers)")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(ViewTheme.accent(for: .movements, dark: isDark))
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 9)
+                        .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.primary.opacity(0.14), lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var movementBody: some View {
+        let s = state.strings
+        if let mov = state.selectedMovement {
+            let passSeriesRaw = state.movementsByDate[state.date]?[mov.fromId]?[mov.toId]
+            let medSeriesRaw = state.mediansByDate[state.date]?[mov.fromId]?[mov.toId]
+            let passSeries = passSeriesRaw?.map { $0.doubleValue } ?? Array(repeating: 0, count: 24)
+            let medSeries = medSeriesRaw?.map { $0.doubleValue } ?? Array(repeating: 0, count: 24)
+
+            let passNow = GeoMath.shared.sampleHourlyValue(
+                series: passSeriesRaw, hour: state.hour, minute: state.minute,
+                interpolated: state.interpolated, nextDayHour0: nil, treatZeroAsMissing: false
+            )
+            let medNow = GeoMath.shared.sampleHourlyMedian(
+                series: medSeriesRaw, hour: state.hour, minute: state.minute,
+                interpolated: state.interpolated, nextDayHour0: nil
+            )
+
+            HStack(spacing: 8) {
+                metricCard(
+                    title: s.passengers,
+                    value: (passNow.isFinite && passNow > 0) ? "\(Int(round(passNow)))" : s.noData,
+                    subtitle: "\(s.dailyTotal) \(Int(round(passSeries.reduce(0, +)))) · \(s.peak) \(Int(round(passSeries.max() ?? 0)))",
+                    accent: ViewTheme.accent(for: .movements, dark: isDark)
+                )
+                let posMeds = medSeries.filter { $0 > 0 }
+                let avgMed = posMeds.isEmpty ? 0 : posMeds.reduce(0, +) / Double(posMeds.count)
+                metricCard(
+                    title: s.medianTime,
+                    value: (medNow.isFinite && medNow > 0) ? GeoMath.shared.formatDurationSeconds(seconds: medNow) : s.noData,
+                    subtitle: avgMed > 0 ? "\(s.average) \(GeoMath.shared.formatDurationSeconds(seconds: avgMed))" : s.noData,
+                    accent: ViewTheme.accent(for: .medians, dark: isDark)
+                )
+            }
+
+            if let dist = store.selectedMovementDistance() {
+                HStack {
+                    Text("\(dist.isStreet ? s.streetDistance : s.directDistance): \(GeoMath.shared.formatDistanceMeters(meters: dist.meters))")
+                        .font(.system(size: 12, weight: .medium))
+                    Spacer()
+                    if medNow.isFinite && medNow > 0, let spd = GeoMath.shared.formatSpeedKmh(distanceMeters: dist.meters, seconds: medNow) {
+                        Text("\(s.avgSpeed): \(spd)")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundStyle(ViewTheme.accent(for: state.view, dark: isDark))
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.primary.opacity(0.14), lineWidth: 1))
+            }
+
+            let pair = state.currentYearlyPayload?.pairs?["\(mov.fromId)|\(mov.toId)"]
+            dualChartSection(
+                primaryLabel: s.passengers,
+                secondaryLabel: s.medianTime,
+                primaryColor: ViewTheme.accent(for: .movements, dark: isDark),
+                secondaryColor: ViewTheme.accent(for: .medians, dark: isDark),
+                primaryAsBarsInDay: true,
+                independentScales: true,
+                secondaryFormatAsDuration: true,
+                dayPrimary: passSeries,
+                daySecondary: medSeries,
+                yearPrimary: pair?.p.map { $0.doubleValue } ?? [],
+                yearSecondary: pair?.m.map { $0.doubleValue } ?? []
+            )
+        }
+    }
+
+    @ViewBuilder
+    private func dualChartSection(
+        primaryLabel: String,
+        secondaryLabel: String,
+        primaryColor: Color,
+        secondaryColor: Color,
+        primaryAsBarsInDay: Bool,
+        independentScales: Bool,
+        secondaryFormatAsDuration: Bool = false,
+        dayPrimary: [Double],
+        daySecondary: [Double],
+        yearPrimary: [Double],
+        yearSecondary: [Double]
+    ) -> some View {
+        let s = state.strings
+        let isYear = state.chartRange == .year
+        let primary = isYear ? yearPrimary : dayPrimary
+        let secondary = isYear ? yearSecondary : daySecondary
+        let dates = state.currentYearlyPayload?.dates ?? []
+        let year = Int(state.currentYear)
+        let yearStartMs = Double(GeoMath.shared.dateHourToEpochMs(dateStr: "\(year)-01-01", hour: 0, minute: 0))
+        let yearEndMs = Double(GeoMath.shared.dateHourToEpochMs(dateStr: "\(year)-12-31", hour: 0, minute: 0))
+        let yearSpanMs = max(1.0, yearEndMs - yearStartMs)
+
+        let activeYearIdx: Int = {
+            guard !dates.isEmpty else { return -1 }
+            if let exact = dates.firstIndex(of: state.date) { return exact }
+            let targetMs = Double(GeoMath.shared.dateHourToEpochMs(dateStr: state.date, hour: 0, minute: 0))
+            return dates.indices.min(by: {
+                abs(Double(GeoMath.shared.dateHourToEpochMs(dateStr: dates[$0], hour: 0, minute: 0)) - targetMs) <
+                abs(Double(GeoMath.shared.dateHourToEpochMs(dateStr: dates[$1], hour: 0, minute: 0)) - targetMs)
+            }) ?? 0
+        }()
+
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(isYear ? s.yearlyProfile : s.hourlyProfile)
+                        .font(.system(size: 13, weight: .bold))
+                    Text(isYear ? s.tapDateHint : s.tapHourHint)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                HStack(spacing: 2) {
+                    ForEach([ChartRange.day, .year], id: \.name) { range in
+                        let active = state.chartRange == range
+                        Button {
+                            store.setChartRange(range: range)
+                        } label: {
+                            Text(range == .day ? s.chartDay : s.chartYear)
+                                .font(.system(size: 11, weight: active ? .bold : .medium))
+                                .foregroundStyle(active ? .white : .secondary)
+                                .padding(.horizontal, 11)
+                                .padding(.vertical, 5)
+                                .background(active ? primaryColor : .clear, in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(3)
+                .background(Color.primary.opacity(0.08), in: Capsule())
+                .overlay(Capsule().strokeBorder(Color.primary.opacity(0.15), lineWidth: 1))
+            }
+
+            if isYear {
+                // Compact Yearly slot switch: `Daily max` | active discrete hour `HH:00`
+                // On mobile (where bottom sheet covers TimeMachine), active hour morphs into an inline `‹ HH:00 ▾ ›` selector!
+                HStack(spacing: 4) {
+                    let isMaxActive = state.yearlySlotMode == .max
+                    Button {
+                        store.setYearlySlotMode(mode: .max)
+                    } label: {
+                        Text(s.yearlyMax)
+                            .font(.system(size: 11, weight: isMaxActive ? .bold : .medium))
+                            .foregroundStyle(isMaxActive ? .white : .secondary)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 4)
+                            .background(isMaxActive ? primaryColor : .clear, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+
+                    let isHourActive = state.yearlySlotMode == .hour
+                    if isHourActive && !isDesktopPanel {
+                        HStack(spacing: 2) {
+                            Button {
+                                let prev = (Int(state.hour) + 23) % 24
+                                store.setDateTime(date: state.date, hour: Int32(prev), minute: 0)
+                            } label: {
+                                Image(systemName: "chevron.left")
+                                    .font(.system(size: 10, weight: .bold))
+                                    .foregroundStyle(.white)
+                                    .frame(width: 22, height: 22)
+                            }
+                            .buttonStyle(.plain)
+
+                            Menu {
+                                ForEach(0..<24, id: \.self) { hr in
+                                    Button {
+                                        store.setDateTime(date: state.date, hour: Int32(hr), minute: 0)
+                                    } label: {
+                                        if hr == Int(state.hour) {
+                                            Label(String(format: "%02d:00", hr), systemImage: "checkmark")
+                                        } else {
+                                            Text(String(format: "%02d:00", hr))
+                                        }
+                                    }
+                                }
+                            } label: {
+                                HStack(spacing: 2) {
+                                    Text(String(format: "%02d:00", state.hour))
+                                        .font(.system(size: 11, weight: .bold, design: .rounded))
+                                        .monospacedDigit()
+                                    Image(systemName: "chevron.down")
+                                        .font(.system(size: 8, weight: .bold))
+                                        .opacity(0.85)
+                                }
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 3)
+                            }
+
+                            Button {
+                                let next = (Int(state.hour) + 1) % 24
+                                store.setDateTime(date: state.date, hour: Int32(next), minute: 0)
+                            } label: {
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 10, weight: .bold))
+                                    .foregroundStyle(.white)
+                                    .frame(width: 22, height: 22)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        .padding(.horizontal, 2)
+                        .background(primaryColor, in: Capsule())
+                    } else {
+                        Button {
+                            store.setYearlySlotMode(mode: .hour)
+                        } label: {
+                            Text("\(String(format: "%02d", state.hour)):00")
+                                .font(.system(size: 11, weight: isHourActive ? .bold : .medium))
+                                .foregroundStyle(isHourActive ? .white : .secondary)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 4)
+                                .background(isHourActive ? primaryColor : .clear, in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(3)
+                .background(Color.primary.opacity(0.08), in: Capsule())
+                .overlay(Capsule().strokeBorder(Color.primary.opacity(0.15), lineWidth: 1))
+            }
+
+            if isYear && state.isLoadingYearly {
+                ProgressView().progressViewStyle(.linear).tint(primaryColor)
+            }
+
+            GeometryReader { geo in
+                let padL: CGFloat = 12
+                let padR: CGFloat = 12
+                let padT: CGFloat = 14
+                let padB: CGFloat = 24
+                let plotW = max(1, geo.size.width - padL - padR)
+                let sharedMax = max(primary.max() ?? 0, secondary.max() ?? 0, 1)
+                let maxP = independentScales ? max(primary.max() ?? 0, 1) : sharedMax
+                let maxS = independentScales ? max(secondary.max() ?? 0, 1) : sharedMax
+
+                Canvas { ctx, size in
+                    let pW = max(1, size.width - padL - padR)
+                    let pH = max(1, size.height - padT - padB)
+
+                    // 1. Subtle dashed horizontal gridlines (0%, 50%, 100%)
+                    for frac in [0.0, 0.5, 1.0] {
+                        let y = padT + pH * CGFloat(frac)
+                        var g = Path()
+                        g.move(to: CGPoint(x: padL, y: y))
+                        g.addLine(to: CGPoint(x: padL + pW, y: y))
+                        ctx.stroke(g, with: .color(Color.primary.opacity(0.14)), style: StrokeStyle(lineWidth: 0.8, dash: [2, 3]))
+                    }
+
+                    func yFor(_ val: Double, maxVal: Double) -> CGFloat {
+                        padT + pH - CGFloat(max(0, val) / maxVal) * pH
+                    }
+
+                    func drawSmooth(_ pts: [CGPoint], color: Color, fillTop: Double, width: CGFloat) {
+                        guard pts.count >= 2 else { return }
+                        var line = Path()
+                        line.move(to: pts[0])
+                        for i in 0..<(pts.count - 1) {
+                            let c = pts[i], n = pts[i + 1]
+                            line.addQuadCurve(to: CGPoint(x: (c.x + n.x) / 2, y: (c.y + n.y) / 2), control: c)
+                        }
+                        line.addLine(to: pts.last!)
+                        var area = line
+                        area.addLine(to: CGPoint(x: pts.last!.x, y: padT + pH))
+                        area.addLine(to: CGPoint(x: pts[0].x, y: padT + pH))
+                        area.closeSubpath()
+
+                        ctx.fill(
+                            area,
+                            with: .linearGradient(
+                                Gradient(colors: [color.opacity(fillTop), color.opacity(0.02)]),
+                                startPoint: CGPoint(x: 0, y: padT),
+                                endPoint: CGPoint(x: 0, y: padT + pH)
+                            )
+                        )
+                        ctx.stroke(line, with: .color(color), style: StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round))
+                    }
+
+                    func drawDot(x: CGFloat, y: CGFloat, color: Color) {
+                        let outer = CGRect(x: x - 6, y: y - 6, width: 12, height: 12)
+                        let inner = CGRect(x: x - 4.2, y: y - 4.2, width: 8.4, height: 8.4)
+                        ctx.fill(Path(ellipseIn: outer), with: .color(isDark ? Color(hex: 0x0C0E13) : .white))
+                        ctx.fill(Path(ellipseIn: inner), with: .color(color))
+                    }
+
+                    if !isYear {
+                        func xForHour(_ h: CGFloat) -> CGFloat { padL + (h / 23.0) * pW }
+
+                        if !primary.isEmpty {
+                            if primaryAsBarsInDay {
+                                let barW = max(4, pW / 24.0 - 3)
+                                for hr in 0..<min(24, primary.count) {
+                                    let barH = CGFloat(max(0, primary[hr]) / maxP) * pH
+                                    let x = xForHour(CGFloat(hr)) - barW / 2
+                                    let rect = CGRect(x: x, y: padT + pH - barH, width: barW, height: max(1.5, barH))
+                                    ctx.fill(
+                                        Path(roundedRect: rect, cornerRadius: 3),
+                                        with: .color(primaryColor.opacity(hr == Int(state.hour) ? 0.95 : 0.42))
+                                    )
+                                }
+                            } else {
+                                let pts = (0..<min(24, primary.count)).map { CGPoint(x: xForHour(CGFloat($0)), y: yFor(primary[$0], maxVal: maxP)) }
+                                drawSmooth(pts, color: primaryColor, fillTop: 0.28, width: 2.2)
+                            }
+                        }
+
+                        if secondary.count >= 2 {
+                            let pts = (0..<min(24, secondary.count)).map { CGPoint(x: xForHour(CGFloat($0)), y: yFor(secondary[$0], maxVal: maxS)) }
+                            drawSmooth(pts, color: secondaryColor, fillTop: 0.28, width: 2.2)
+                        }
+
+                        // Vertical cursor hairline
+                        let fracH = min(23.0, CGFloat(state.hour) + CGFloat(state.minute) / 60.0)
+                        let cx = xForHour(fracH)
+                        var cur = Path()
+                        cur.move(to: CGPoint(x: cx, y: padT - 2))
+                        cur.addLine(to: CGPoint(x: cx, y: padT + pH))
+                        ctx.stroke(cur, with: .color(Color.primary.opacity(0.45)), lineWidth: 1.25)
+
+                        // Active dots directly ON each line!
+                        let h0 = min(max(Int(state.hour), 0), 23)
+                        let f = Double(state.minute) / 60.0
+                        if !primaryAsBarsInDay && h0 < primary.count {
+                            let v0 = primary[h0]
+                            let v1 = (h0 < 23 && h0 + 1 < primary.count) ? primary[h0 + 1] : v0
+                            drawDot(x: cx, y: yFor(f > 0 ? v0 + (v1 - v0) * f : v0, maxVal: maxP), color: primaryColor)
+                        }
+                        if h0 < secondary.count {
+                            let v0 = secondary[h0]
+                            let v1 = (h0 < 23 && h0 + 1 < secondary.count) ? secondary[h0 + 1] : v0
+                            drawDot(x: cx, y: yFor(f > 0 ? v0 + (v1 - v0) * f : v0, maxVal: maxS), color: secondaryColor)
+                        }
+
+                        // X-axis labels: 00 04 08 12 16 20 23
+                        for hr in [0, 4, 8, 12, 16, 20, 23] {
+                            let lbl = Text(String(format: "%02d", hr)).font(.system(size: 9.5, weight: .semibold)).foregroundStyle(.secondary)
+                            ctx.draw(lbl, at: CGPoint(x: xForHour(CGFloat(hr)), y: size.height - 9))
+                        }
+                    } else {
+                        func xForIso(_ iso: String) -> CGFloat {
+                            let ms = Double(GeoMath.shared.dateHourToEpochMs(dateStr: iso, hour: 0, minute: 0))
+                            let frac = min(max((ms - yearStartMs) / yearSpanMs, 0), 1)
+                            return padL + CGFloat(frac) * pW
+                        }
+
+                        let xs = dates.map { xForIso($0) }
+                        func drawLinear(_ values: [Double], maxVal: Double, color: Color) {
+                            let n = min(xs.count, values.count)
+                            guard n >= 2 else { return }
+                            var line = Path()
+                            line.move(to: CGPoint(x: xs[0], y: yFor(values[0], maxVal: maxVal)))
+                            for i in 1..<n {
+                                line.addLine(to: CGPoint(x: xs[i], y: yFor(values[i], maxVal: maxVal)))
+                            }
+                            var area = line
+                            area.addLine(to: CGPoint(x: xs[n - 1], y: padT + pH))
+                            area.addLine(to: CGPoint(x: xs[0], y: padT + pH))
+                            area.closeSubpath()
+                            ctx.fill(
+                                area,
+                                with: .linearGradient(
+                                    Gradient(colors: [color.opacity(0.32), color.opacity(0.02)]),
+                                    startPoint: CGPoint(x: 0, y: padT),
+                                    endPoint: CGPoint(x: 0, y: padT + pH)
+                                )
+                            )
+                            ctx.stroke(line, with: .color(color), style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
+                        }
+
+                        drawLinear(primary, maxVal: maxP, color: primaryColor)
+                        drawLinear(secondary, maxVal: maxS, color: secondaryColor)
+
+                        let ax = (activeYearIdx >= 0 && activeYearIdx < xs.count) ? xs[activeYearIdx] : xForIso(state.date)
+                        var cur = Path()
+                        cur.move(to: CGPoint(x: ax, y: padT - 2))
+                        cur.addLine(to: CGPoint(x: ax, y: padT + pH))
+                        ctx.stroke(cur, with: .color(Color.primary.opacity(0.45)), lineWidth: 1.25)
+
+                        if activeYearIdx >= 0 {
+                            if activeYearIdx < primary.count {
+                                drawDot(x: ax, y: yFor(primary[activeYearIdx], maxVal: maxP), color: primaryColor)
+                            }
+                            if activeYearIdx < secondary.count {
+                                drawDot(x: ax, y: yFor(secondary[activeYearIdx], maxVal: maxS), color: secondaryColor)
+                            }
+                        }
+
+                        for mo in [0, 2, 4, 6, 8, 10] {
+                            let iso = GeoMath.shared.formatIsoDate(year: Int32(year), month: Int32(mo + 1), day: 1)
+                            let lbl = Text(s.monthShort[mo]).font(.system(size: 9.5, weight: .semibold)).foregroundStyle(.secondary)
+                            ctx.draw(lbl, at: CGPoint(x: xForIso(iso), y: size.height - 9))
+                        }
+                    }
+                }
+                .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Color.primary.opacity(0.14), lineWidth: 1))
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 0)
+                        .onChanged { val in
+                            let f = min(max(Double((val.location.x - padL) / plotW), 0), 1)
+                            if isYear, !dates.isEmpty {
+                                let targetMs = yearStartMs + f * yearSpanMs
+                                if let nearest = dates.min(by: {
+                                    abs(Double(GeoMath.shared.dateHourToEpochMs(dateStr: $0, hour: 0, minute: 0)) - targetMs) <
+                                    abs(Double(GeoMath.shared.dateHourToEpochMs(dateStr: $1, hour: 0, minute: 0)) - targetMs)
+                                }) {
+                                    store.setDateTime(date: nearest, hour: state.hour, minute: state.minute)
+                                }
+                            } else if state.isContinuousTime {
+                                let totalMin = min(max(Int(round(f * 1439.0)), 0), 1439)
+                                store.setDateTime(date: state.date, hour: Int32(totalMin / 60), minute: Int32(totalMin % 60))
+                            } else {
+                                let h = Int32(round(f * 23.0))
+                                store.setDateTime(date: state.date, hour: h, minute: 0)
+                            }
+                        }
+                )
+            }
+            .frame(height: 142)
+
+            let activePText: String? = (isYear && activeYearIdx >= 0 && activeYearIdx < primary.count)
+                ? "\(Int(round(primary[activeYearIdx])))" : nil
+            let activeSText: String? = (isYear && activeYearIdx >= 0 && activeYearIdx < secondary.count)
+                ? (secondaryFormatAsDuration
+                    ? GeoMath.shared.formatDurationSeconds(seconds: secondary[activeYearIdx])
+                    : "\(Int(round(secondary[activeYearIdx])))")
+                : nil
+
+            HStack(spacing: 14) {
+                Spacer()
+                legendDot(primaryLabel, color: primaryColor, valueText: activePText)
+                legendDot(secondaryLabel, color: secondaryColor, valueText: activeSText)
+            }
+        }
+    }
+
+    private func metricCard(title: String, value: String, subtitle: String, accent: Color) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title.uppercased())
+                .font(.system(size: 10, weight: .bold))
+                .foregroundStyle(.secondary)
+            Text(value)
+                .font(.system(size: 18, weight: .heavy, design: .rounded))
+                .foregroundStyle(accent)
+                .lineLimit(1)
+            Text(subtitle)
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Color.primary.opacity(0.14), lineWidth: 1))
+    }
+
+    private func badgePill(_ text: String, color: Color) -> some View {
+        Text(text)
+            .font(.system(size: 9.5, weight: .heavy))
+            .tracking(0.4)
+            .foregroundStyle(.white)
+            .frame(width: 44, height: 21)
+            .background(color, in: Capsule())
+    }
+
+    private func legendDot(_ label: String, color: Color, valueText: String? = nil) -> some View {
+        HStack(spacing: 6) {
+            Circle().fill(color).frame(width: 10, height: 10)
+            Text(label).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(.secondary)
+            if let valueText {
+                Text(valueText).font(.system(size: 11.5, weight: .bold)).foregroundStyle(.primary)
+            }
+        }
+    }
+}
+
+private struct SheetTopOffsetKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = nextValue()
+    }
+}

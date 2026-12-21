@@ -71,7 +71,7 @@ const en = {
     sourceCode: "Source code",
     followGithub: "Follow me on GitHub",
     attributionsLabel: "Map & Data Attributions",
-    copyrightLine: "© 2025–2026 Francesco Valentini · All Rights Reserved",
+    copyrightLine: "v2.0 · © 2025–2026 Francesco Valentini · All Rights Reserved",
     gotIt: "Got it",
   },
   views: {

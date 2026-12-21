@@ -1650,12 +1650,18 @@ watch(
   }
 
   .endpoint-tag {
-    padding: 1px 6px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    width: 44px;
+    padding: 1px 4px;
     border-radius: 9999px;
     font-size: 9.5px;
     font-weight: 800;
     letter-spacing: 0.04em;
     color: #ffffff;
+    flex-shrink: 0;
   }
 
   .endpoint-name {

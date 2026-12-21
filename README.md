@@ -262,20 +262,21 @@ Vector streets + 3D buildings (`streets.pmtiles`, ~21 MB), 3D terrain DEM (`terr
      }
    ]
    ```
-6. **Optional Combined WAF Rule for API + `tiles.valorous.dev` (saves a Free-tier WAF rule slot — Action: Block):**
+6. **Optional Combined WAF Rule for API + `tiles.valorous.dev` (Web + Native Android & iOS — Action: Block):**
    ```text
    (
      (http.host eq "bolognawifimap.valorous.dev" and starts_with(http.request.uri.path, "/api/")) and not (
        (http.request.uri.path eq "/api/health" and http.request.method eq "GET") or
        (http.request.uri.path eq "/api/sync" and http.request.method eq "POST") or
-       (http.request.uri.path in {"/api/areas" "/api/metadata" "/api/crowding_attendance" "/api/movements" "/api/yearly"} and http.request.method eq "GET" and any(http.request.headers["x-bologna-client"][*] eq "web"))
+       (http.request.uri.path in {"/api/areas" "/api/metadata" "/api/crowding_attendance" "/api/movements" "/api/yearly"} and http.request.method eq "GET" and any(http.request.headers["x-bologna-client"][*] in {"web" "android" "ios"}))
      )
    ) or (
      (http.host eq "tiles.valorous.dev") and not (
        http.request.method in {"GET" "HEAD" "OPTIONS"} and (
          starts_with(http.referer, "https://bolognawifimap.valorous.dev/") or
          starts_with(http.referer, "http://localhost:") or
-         any(http.request.headers["origin"][*] in {"https://bolognawifimap.valorous.dev" "http://localhost:5173" "http://localhost:5174"})
+         any(http.request.headers["origin"][*] in {"https://bolognawifimap.valorous.dev" "http://localhost:5173" "http://localhost:5174"}) or
+         any(http.request.headers["x-bologna-client"][*] in {"android" "ios"})
        )
      )
    )
@@ -366,9 +367,41 @@ Standalone static HTML pages are generated automatically during `npm run build` 
 
 ---
 
+## Native Mobile Apps (Kotlin Multiplatform + Android + iOS)
+
+The `mobile/` subfolder hosts native Android and iOS apps powered by a single shared **Kotlin Multiplatform (KMP)** core (`mobile/shared/`) talking to the same Cloudflare Worker & self-hosted `pmtiles://` tiles (`tiles.valorous.dev/bologna/*.pmtiles`):
+
+- **`mobile/shared/`** — Shared KMP non-UI logic (`Models`, `GeoMath`, `ColorScale`, `StreetRouter`, `MapDataBuilder`, `MapStyleBuilder`, Ktor `BolognaApiClient` with persistent disk caching, bilingual EN/IT `Strings`, and reactive `BolognaMapStore`). Compiles to Android JVM and `BolognaShared.xcframework` (`iosArm64`, `iosSimulatorArm64`, `macosArm64`).
+- **`mobile/android/`** — Native **Jetpack Compose M3E** app (`AGP 9.5.3`, `Kotlin 2.4.21`, `Compose BOM 2026.11.01`, `Material3 1.5.0`, `MapLibre Android 13.8.0`) with true `enableEdgeToEdge()` transparent status & gesture navigation bars over the map.
+- **`mobile/ios/`** — Native **SwiftUI** app (iOS 17+ / iPadOS, Liquid Glass `.ultraThinMaterial`, `MapLibre` via SwiftPM) consuming `BolognaShared.xcframework`.
+
+### Building Android (Android Studio)
+1. Open **`mobile/`** directly in **Android Studio** (Android Studio reads `mobile/gradle/wrapper/gradle-wrapper.properties` and uses Gradle `9.6.0` automatically — or run `gradle wrapper --gradle-version 9.6.0` inside `mobile/` if you want `./gradlew` on the command line).
+2. Sync Gradle and run the `:android` configuration on an emulator or physical Android device (or build via `./gradlew :android:assembleDebug`).
+
+### Building iOS, iPadOS & macOS (Xcode)
+`mobile/ios/` shares a single SwiftUI target supporting **iPhone**, **iPad**, and **Apple Silicon macOS (`My Mac (Designed for iPad)`)** with an automatic **Desktop layout** on macOS & iPad (floating left Details panel, centered 520pt Bottom Dock, and draggable bottom-right 3D compass).
+
+1. Build the shared KMP Apple framework from `mobile/`:
+   ```bash
+   cd mobile
+   ./gradlew :shared:assembleBolognaSharedDebugXCFramework
+   # Or for Release:
+   ./gradlew :shared:assembleBolognaSharedReleaseXCFramework
+   ```
+2. Generate the Xcode project with [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`):
+   ```bash
+   cd mobile/ios && xcodegen generate
+   open BolognaWiFiMap.xcodeproj
+   ```
+3. In Xcode, select your Apple ID under **Signing & Capabilities → Team**, pick **iPhone**, **iPad**, or **My Mac (Designed for iPad)** in the top destination selector, and press **Cmd + R**!
+
+---
+
 ## Roadmap
 
 - **Phase 1 (Complete):** TypeScript + Vue 3 + SCSS + Hono + Cloudflare Workers/D1 + parallel backfill + daily cron + MapLibre GL JS + M3E UI + Helios-inspired TimeMachine & Bottom Dock + interactive Daily & Yearly charts.
 - **Phase 2A (Complete):** Self-hosted Bologna vector streets + 3D buildings (`streets.pmtiles`) and 3D terrain DEM (`terrain.pmtiles`) on Cloudflare R2 (`tiles.valorous.dev/bologna/`).
 - **Phase 2B (Complete):** Self-hosted Regione Emilia-Romagna / AGEA 2023 20 cm/px hybrid satellite orthophotos (`satellite.pmtiles` + `satellite_hd.pmtiles`) with 3D buildings & terrain relief (zero Esri dependencies), plus private `bologna-stats` R2 precompiled yearly rollups (`max` + discrete `00`..`23`) and automated GitHub Actions historical D1 backfill.
-- **Phase 3 (Complete):** English & Italian localization (`en.ts` / `it.ts`) with system-locale auto-detection, multiplatform M3E Date & Time Picker, and removal of `./legacy`.
+- **Phase 3 (Complete):** English & Italian localization (`en.ts` / `it.ts`) with system-locale auto-detection, multiplatform M3E Date & Time Picker, OSM Street Arteries & Hybrid O-D routing, static legal pages, and removal of `./legacy`.
+- **Phase 4 (In Progress):** Native mobile apps in `mobile/` — KMP shared core (`mobile/shared/`) + Jetpack Compose M3E Android app (`mobile/android/`) + Native SwiftUI iOS app (`mobile/ios/`).
