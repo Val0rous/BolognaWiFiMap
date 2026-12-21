@@ -48,6 +48,7 @@ import dev.valorous.bolognawifimap.shared.math.GeoMath
 import dev.valorous.bolognawifimap.shared.math.MapDataBuilder
 import dev.valorous.bolognawifimap.shared.math.MapStyleBuilder
 import dev.valorous.bolognawifimap.shared.model.Area
+import dev.valorous.bolognawifimap.shared.model.ViewType
 import dev.valorous.bolognawifimap.shared.state.AreaPreviewRecap
 import dev.valorous.bolognawifimap.shared.state.BolognaMapStore
 import dev.valorous.bolognawifimap.shared.state.BolognaUiState
