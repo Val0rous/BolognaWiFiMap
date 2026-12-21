@@ -34,6 +34,9 @@ expect object PlatformContext {
     /** Current calendar date in Europe/Rome (YYYY-MM-DD). */
     fun currentRomeIsoDate(): String
 
+    /** Current hour (0..23) in Europe/Rome. */
+    fun currentRomeHour(): Int
+
     /** Current local device hour (0..23) and minute (0..59). */
     fun currentLocalHourMinute(): Pair<Int, Int>
 

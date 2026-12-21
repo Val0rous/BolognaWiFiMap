@@ -19,9 +19,9 @@ const props = defineProps<{
   latestHour: number;
   latestMinute: number;
   view: ViewType;
-  /** Normalized 24-hour city-wide activity curve (0..1) for the current date & view */
-  hourlyActivity: number[];
-  /** Normalized yearly daily-peak activity points (epochMs, 0..1) for the Year TimeMachine ribbon */
+  /** Normalized cached hourly activity points (epochMs, 0..1) for the Day TimeMachine ribbon */
+  hourlyActivity: { epochMs: number; value: number }[];
+  /** Normalized cached yearly daily-peak activity points (epochMs, 0..1) for the Year TimeMachine ribbon */
   yearlyActivity: { epochMs: number; value: number }[];
 }>();
 
@@ -53,6 +53,24 @@ let lastPlayStepMs = 0;
 let resizeObserver: ResizeObserver | null = null;
 
 const minEpochMs = computed(() => dateHourToEpochMs(props.minDate, 0, 0));
+
+const activeDayHourlyActivity = computed<number[]>(() => {
+  if (props.hourlyActivity.length === 0) return [];
+  const dayStart = dateHourToEpochMs(props.date, 0, 0);
+  const dayEnd = dayStart + 24 * 3_600_000;
+  const arr = new Array<number>(24).fill(0);
+  let hasAny = false;
+  for (const p of props.hourlyActivity) {
+    if (p.epochMs >= dayStart && p.epochMs < dayEnd) {
+      const hr = Math.round((p.epochMs - dayStart) / 3_600_000);
+      if (hr >= 0 && hr < 24) {
+        arr[hr] = p.value;
+        if (p.value > 0) hasAny = true;
+      }
+    }
+  }
+  return hasAny ? arr : [];
+});
 const maxEpochMs = computed(() =>
   dateHourToEpochMs(props.maxDate, 23, isContinuousTime.value ? 59 : 0)
 );
@@ -535,56 +553,66 @@ function drawCanvas() {
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, w, h);
 
-    // 1B. Live 24h city-wide activity sparkline for the active date tinted in the view's accent color
-    const activity = props.hourlyActivity;
-    if (activity.length === 24) {
-      const dayBaseMs = dateHourToEpochMs(props.date, 0);
-      const points: { x: number; y: number }[] = [];
-      for (let hr = 0; hr < 24; hr++) {
-        const ptMs = dayBaseMs + hr * 3_600_000;
-        const x = center + (ptMs - currentMs) / mpp;
-        const val = Math.max(0, Math.min(1, activity[hr] ?? 0));
-        const y = h - 4 - val * (h - 20);
-        points.push({ x, y });
-      }
+    // 1B. Continuous multi-day activity curve from cached days only (split cleanly across uncached gaps)
+    if (props.view !== View.Areas && props.hourlyActivity.length > 1) {
+      const visibleHourly = props.hourlyActivity.filter(
+        (p) => p.epochMs >= startMs - 2 * 3_600_000 && p.epochMs <= endMs + 2 * 3_600_000
+      );
 
-      if (points.length > 1) {
-        // Filled translucent area wave
-        ctx.beginPath();
-        ctx.moveTo(points[0]!.x, h);
-        ctx.lineTo(points[0]!.x, points[0]!.y);
-        for (let i = 0; i < points.length - 1; i++) {
-          const curr = points[i]!;
-          const next = points[i + 1]!;
-          const midX = (curr.x + next.x) / 2;
-          const midY = (curr.y + next.y) / 2;
-          ctx.quadraticCurveTo(curr.x, curr.y, midX, midY);
+      if (visibleHourly.length > 1) {
+        const segments: { x: number; y: number }[][] = [];
+        let curSeg: { x: number; y: number }[] = [];
+        let prevEpoch = -Infinity;
+
+        for (const p of visibleHourly) {
+          if (curSeg.length > 0 && p.epochMs - prevEpoch > 5_400_000) {
+            if (curSeg.length > 1) segments.push(curSeg);
+            curSeg = [];
+          }
+          const x = center + (p.epochMs - currentMs) / mpp;
+          const val = Math.max(0, Math.min(1, p.value));
+          const y = h - 4 - val * (h - 20);
+          curSeg.push({ x, y });
+          prevEpoch = p.epochMs;
         }
-        const last = points[points.length - 1]!;
-        ctx.lineTo(last.x, last.y);
-        ctx.lineTo(last.x, h);
-        ctx.closePath();
+        if (curSeg.length > 1) segments.push(curSeg);
 
         const areaGrad = ctx.createLinearGradient(0, 10, 0, h);
         areaGrad.addColorStop(0, `${accent}77`);
         areaGrad.addColorStop(1, `${accent}14`);
-        ctx.fillStyle = areaGrad;
-        ctx.fill();
 
-        // Crisp glowing top stroke
-        ctx.beginPath();
-        ctx.moveTo(points[0]!.x, points[0]!.y);
-        for (let i = 0; i < points.length - 1; i++) {
-          const curr = points[i]!;
-          const next = points[i + 1]!;
-          const midX = (curr.x + next.x) / 2;
-          const midY = (curr.y + next.y) / 2;
-          ctx.quadraticCurveTo(curr.x, curr.y, midX, midY);
+        for (const points of segments) {
+          ctx.beginPath();
+          ctx.moveTo(points[0]!.x, h);
+          ctx.lineTo(points[0]!.x, points[0]!.y);
+          for (let i = 0; i < points.length - 1; i++) {
+            const curr = points[i]!;
+            const next = points[i + 1]!;
+            const midX = (curr.x + next.x) / 2;
+            const midY = (curr.y + next.y) / 2;
+            ctx.quadraticCurveTo(curr.x, curr.y, midX, midY);
+          }
+          const last = points[points.length - 1]!;
+          ctx.lineTo(last.x, last.y);
+          ctx.lineTo(last.x, h);
+          ctx.closePath();
+          ctx.fillStyle = areaGrad;
+          ctx.fill();
+
+          ctx.beginPath();
+          ctx.moveTo(points[0]!.x, points[0]!.y);
+          for (let i = 0; i < points.length - 1; i++) {
+            const curr = points[i]!;
+            const next = points[i + 1]!;
+            const midX = (curr.x + next.x) / 2;
+            const midY = (curr.y + next.y) / 2;
+            ctx.quadraticCurveTo(curr.x, curr.y, midX, midY);
+          }
+          ctx.lineTo(last.x, last.y);
+          ctx.strokeStyle = accent;
+          ctx.lineWidth = 2;
+          ctx.stroke();
         }
-        ctx.lineTo(last.x, last.y);
-        ctx.strokeStyle = accent;
-        ctx.lineWidth = 2;
-        ctx.stroke();
       }
     }
 
@@ -625,95 +653,80 @@ function drawCanvas() {
       tickMs += 3_600_000;
     }
   } else {
-    // Year mode: real precomputed Bologna yearly activity waveform (falling back to subtle seasonal band while loading)
+    // Year mode: plot ONLY real cached yearly points (split across missing/uncached gaps, zero placeholder waves)
     ctx.fillStyle = dark ? "#181d29" : "#8b9ab8";
     ctx.fillRect(0, 0, w, h);
 
-    const visibleYearly = props.yearlyActivity.filter(
-      (p) => p.epochMs >= startMs - 7 * 86_400_000 && p.epochMs <= endMs + 7 * 86_400_000
-    );
+    const visibleYearly =
+      props.view === View.Areas
+        ? []
+        : props.yearlyActivity.filter(
+            (p) => p.epochMs >= startMs - 7 * 86_400_000 && p.epochMs <= endMs + 7 * 86_400_000
+          );
 
-    if (visibleYearly.length > 2) {
-      // Bucket dense daily points into ~3px visual bins using max peak per bin for crisp anti-aliased peaks
+    if (visibleYearly.length > 1) {
+      // Split into contiguous data runs (break on gaps > 4 days so uncached years/outages stay blank)
+      const runs: { epochMs: number; value: number }[][] = [];
+      let curRun: { epochMs: number; value: number }[] = [];
+      let prevEpoch = -Infinity;
+      for (const p of visibleYearly) {
+        if (curRun.length > 0 && p.epochMs - prevEpoch > 4 * 86_400_000) {
+          if (curRun.length > 1) runs.push(curRun);
+          curRun = [];
+        }
+        curRun.push(p);
+        prevEpoch = p.epochMs;
+      }
+      if (curRun.length > 1) runs.push(curRun);
+
       const binWidth = 3;
       const binCount = Math.ceil(w / binWidth) + 2;
-      const binMax = new Float32Array(binCount).fill(-1);
+      const areaGrad = ctx.createLinearGradient(0, 10, 0, h);
+      areaGrad.addColorStop(0, `${accent}77`);
+      areaGrad.addColorStop(1, `${accent}14`);
 
-      for (const p of visibleYearly) {
-        const x = center + (p.epochMs - currentMs) / mpp;
-        const bin = Math.floor(x / binWidth) + 1;
-        if (bin >= 0 && bin < binCount && p.value > binMax[bin]!) {
-          binMax[bin] = p.value;
+      for (const run of runs) {
+        const binMax = new Float32Array(binCount).fill(-1);
+        for (const p of run) {
+          const x = center + (p.epochMs - currentMs) / mpp;
+          const bin = Math.floor(x / binWidth) + 1;
+          if (bin >= 0 && bin < binCount && p.value > binMax[bin]!) {
+            binMax[bin] = p.value;
+          }
         }
-      }
 
-      const wavePts: { x: number; y: number }[] = [];
-      for (let b = 0; b < binCount; b++) {
-        const v = binMax[b]!;
-        if (v < 0) continue;
-        wavePts.push({
-          x: (b - 0.5) * binWidth,
-          y: h - 10 - v * (h - 24),
-        });
-      }
-
-      if (wavePts.length > 1) {
-        ctx.beginPath();
-        ctx.moveTo(wavePts[0]!.x, h);
-        ctx.lineTo(wavePts[0]!.x, wavePts[0]!.y);
-        for (let i = 1; i < wavePts.length; i++) {
-          ctx.lineTo(wavePts[i]!.x, wavePts[i]!.y);
+        const wavePts: { x: number; y: number }[] = [];
+        for (let b = 0; b < binCount; b++) {
+          const v = binMax[b]!;
+          if (v < 0) continue;
+          wavePts.push({
+            x: (b - 0.5) * binWidth,
+            y: h - 10 - v * (h - 24),
+          });
         }
-        const last = wavePts[wavePts.length - 1]!;
-        ctx.lineTo(last.x, h);
-        ctx.closePath();
 
-        const areaGrad = ctx.createLinearGradient(0, 10, 0, h);
-        areaGrad.addColorStop(0, `${accent}77`);
-        areaGrad.addColorStop(1, `${accent}14`);
-        ctx.fillStyle = areaGrad;
-        ctx.fill();
+        if (wavePts.length > 1) {
+          ctx.beginPath();
+          ctx.moveTo(wavePts[0]!.x, h);
+          ctx.lineTo(wavePts[0]!.x, wavePts[0]!.y);
+          for (let i = 1; i < wavePts.length; i++) {
+            ctx.lineTo(wavePts[i]!.x, wavePts[i]!.y);
+          }
+          const last = wavePts[wavePts.length - 1]!;
+          ctx.lineTo(last.x, h);
+          ctx.closePath();
+          ctx.fillStyle = areaGrad;
+          ctx.fill();
 
-        ctx.beginPath();
-        ctx.moveTo(wavePts[0]!.x, wavePts[0]!.y);
-        for (let i = 1; i < wavePts.length; i++) {
-          ctx.lineTo(wavePts[i]!.x, wavePts[i]!.y);
+          ctx.beginPath();
+          ctx.moveTo(wavePts[0]!.x, wavePts[0]!.y);
+          for (let i = 1; i < wavePts.length; i++) {
+            ctx.lineTo(wavePts[i]!.x, wavePts[i]!.y);
+          }
+          ctx.strokeStyle = accent;
+          ctx.lineWidth = 1.75;
+          ctx.stroke();
         }
-        ctx.strokeStyle = accent;
-        ctx.lineWidth = 1.75;
-        ctx.stroke();
-      }
-    } else if (props.view !== View.Areas) {
-      // Fallback: centered luminous daylight band while yearly stats are loading (omitted in static Areas view)
-      const stepDays = 3;
-      const stepMs = stepDays * 86_400_000;
-      const anchorStart = Math.floor(startMs / stepMs) * stepMs;
-
-      ctx.beginPath();
-      const topPts: { x: number; y: number }[] = [];
-      const botPts: { x: number; y: number }[] = [];
-      for (let tMs = anchorStart; tMs <= endMs + stepMs; tMs += stepMs) {
-        const x = center + (tMs - currentMs) / mpp;
-        const d = new Date(tMs);
-        const startOfYear = Date.UTC(d.getUTCFullYear(), 0, 1);
-        const doy = (tMs - startOfYear) / 86_400_000;
-        const daylightFrac = 0.42 + 0.28 * Math.cos(((doy - 172) / 365.25) * Math.PI * 2);
-        const bandHalf = (h * daylightFrac) / 2;
-        topPts.push({ x, y: h / 2 - bandHalf });
-        botPts.push({ x, y: h / 2 + bandHalf });
-      }
-      if (topPts.length > 1) {
-        ctx.moveTo(topPts[0]!.x, topPts[0]!.y);
-        for (const p of topPts) ctx.lineTo(p.x, p.y);
-        for (let i = botPts.length - 1; i >= 0; i--) ctx.lineTo(botPts[i]!.x, botPts[i]!.y);
-        ctx.closePath();
-
-        const bandGrad = ctx.createLinearGradient(0, 0, 0, h);
-        bandGrad.addColorStop(0, `${accent}33`);
-        bandGrad.addColorStop(0.5, dark ? `${accent}66` : `${accent}88`);
-        bandGrad.addColorStop(1, `${accent}33`);
-        ctx.fillStyle = bandGrad;
-        ctx.fill();
       }
     }
 
@@ -893,7 +906,7 @@ onBeforeUnmount(() => {
       :max-date="maxDate"
       :latest-date="latestDate"
       :accent-hex="accentHex"
-      :hourly-activity="hourlyActivity"
+      :hourly-activity="activeDayHourlyActivity"
       @close="isPickerOpen = false"
       @update:date="handlePickerDateChange"
       @update:hour="handlePickerHourChange"

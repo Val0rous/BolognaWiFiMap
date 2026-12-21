@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import type {
   Area,
   AttendanceByDate,
@@ -24,7 +24,6 @@ import {
 } from "@/utils/utils";
 import { getMovementDistanceMeters, streetRoutes } from "@/scripts/streetRoutes";
 import { t } from "@/i18n";
-import { useSwipeDismiss } from "@/utils/useSwipeDismiss";
 
 const props = withDefaults(
   defineProps<{
@@ -58,10 +57,171 @@ const emit = defineEmits<{
 }>();
 
 const chartScope = ref<"day" | "year">("day");
-const { swipeStyle, swipeListeners } = useSwipeDismiss(() => emit("close"), ".sheet-body", 960);
 const activeYear = computed(() => Number.parseInt(props.date.slice(0, 4), 10) || 2026);
 const discreteHourLabel = computed(() => `${String(props.hour).padStart(2, "0")}:00`);
 const HOURS = Array.from({ length: 24 }, (_, i) => i);
+
+const isOpen = computed(() => props.selectedAreaId !== null || props.selectedMovement !== null);
+
+// Mobile-only (< 960px) 2-detent expandable sheet state:
+// Opens at HALF (min(62dvh, 520px)); swipe UP expands to FULL; swipe DOWN collapses FULL -> HALF, or dismisses HALF.
+const isExpanded = ref(false);
+const dragHeightPx = ref<number | null>(null);
+const dismissOffsetY = ref(0);
+const isSheetDragging = ref(false);
+
+watch(isOpen, (open) => {
+  if (!open) {
+    isExpanded.value = false;
+    dragHeightPx.value = null;
+    dismissOffsetY.value = 0;
+    isSheetDragging.value = false;
+  }
+});
+
+let sheetTouchStartX = 0;
+let sheetTouchStartY = 0;
+let sheetTouchStartTime = 0;
+let sheetBaseHeight = 0;
+let sheetHalfHeight = 0;
+let sheetFullHeight = 0;
+let sheetTracking = false;
+let sheetLocked = false;
+let sheetStartedInScroll = false;
+
+function computeSheetDetents() {
+  const vh = typeof window !== "undefined" ? window.innerHeight : 800;
+  const half = Math.min(vh * 0.62, 520);
+  const full = Math.max(half + 120, vh - 14);
+  return { half, full };
+}
+
+function onSheetTouchStart(e: TouchEvent) {
+  if (typeof window === "undefined" || window.innerWidth >= 960) return;
+  if (e.touches.length !== 1) return;
+  const target = e.target as HTMLElement | null;
+  if (target?.closest("svg, select, input[type='range']")) return;
+
+  const surface = e.currentTarget as HTMLElement | null;
+  const scrollEl = surface?.querySelector(".sheet-body") as HTMLElement | null;
+  sheetStartedInScroll = scrollEl ? scrollEl.contains(target) : false;
+
+  const { half, full } = computeSheetDetents();
+  sheetHalfHeight = half;
+  sheetFullHeight = full;
+  sheetBaseHeight = isExpanded.value ? full : half;
+
+  const touch = e.touches[0]!;
+  sheetTouchStartX = touch.clientX;
+  sheetTouchStartY = touch.clientY;
+  sheetTouchStartTime = performance.now();
+  sheetTracking = true;
+  sheetLocked = false;
+}
+
+function onSheetTouchMove(e: TouchEvent) {
+  if (!sheetTracking || e.touches.length !== 1) return;
+  const touch = e.touches[0]!;
+  const dx = touch.clientX - sheetTouchStartX;
+  const dy = touch.clientY - sheetTouchStartY;
+
+  if (!sheetLocked) {
+    if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy)) {
+      sheetTracking = false;
+      return;
+    }
+    if (Math.abs(dy) <= 6) return;
+
+    const surface = e.currentTarget as HTMLElement | null;
+    const scrollEl = surface?.querySelector(".sheet-body") as HTMLElement | null;
+    const scrollTop = scrollEl?.scrollTop ?? 0;
+
+    if (isExpanded.value) {
+      // At FULL: swipe UP scrolls inner content normally; swipe DOWN collapses only when scrolled to top (or outside body)
+      if (dy < 0) {
+        sheetTracking = false;
+        return;
+      }
+      if (sheetStartedInScroll && scrollTop > 1) {
+        sheetTracking = false;
+        return;
+      }
+    } else {
+      // At HALF: swipe UP anywhere expands the sheet first; swipe DOWN dismisses when at top of scroll (or handle/header)
+      if (dy > 0 && sheetStartedInScroll && scrollTop > 1) {
+        sheetTracking = false;
+        return;
+      }
+    }
+
+    sheetLocked = true;
+    isSheetDragging.value = true;
+  }
+
+  e.preventDefault();
+  const rawHeight = sheetBaseHeight - dy;
+  if (rawHeight >= sheetHalfHeight) {
+    dragHeightPx.value = Math.min(sheetFullHeight, rawHeight);
+    dismissOffsetY.value = 0;
+  } else {
+    dragHeightPx.value = sheetHalfHeight;
+    dismissOffsetY.value = sheetHalfHeight - rawHeight;
+  }
+}
+
+function onSheetTouchEnd() {
+  if (!sheetTracking) return;
+  const wasLocked = sheetLocked;
+  const currentH = dragHeightPx.value ?? sheetBaseHeight;
+  const currentDismiss = dismissOffsetY.value;
+  const elapsed = Math.max(1, performance.now() - sheetTouchStartTime);
+  const deltaFromBase = (sheetBaseHeight - currentH) + currentDismiss; // positive = dragged down, negative = dragged up
+  const velocityY = deltaFromBase / elapsed; // px/ms
+
+  sheetTracking = false;
+  sheetLocked = false;
+  isSheetDragging.value = false;
+  dragHeightPx.value = null;
+  dismissOffsetY.value = 0;
+
+  if (!wasLocked) return;
+
+  if (!isExpanded.value) {
+    // Started at HALF
+    if (currentDismiss > 88 || (currentDismiss > 32 && velocityY > 0.45)) {
+      emit("close");
+    } else if (currentH > sheetHalfHeight + 52 || velocityY < -0.35) {
+      isExpanded.value = true;
+    }
+  } else {
+    // Started at FULL
+    if (currentDismiss > 96) {
+      isExpanded.value = false;
+      emit("close");
+    } else if (currentH < sheetFullHeight - 52 || velocityY > 0.35) {
+      isExpanded.value = false;
+    }
+  }
+}
+
+const sheetDynamicStyle = computed(() => {
+  if (isSheetDragging.value) {
+    return {
+      height: dragHeightPx.value !== null ? `${Math.round(dragHeightPx.value)}px` : undefined,
+      maxHeight: dragHeightPx.value !== null ? `${Math.round(dragHeightPx.value)}px` : undefined,
+      transform: dismissOffsetY.value > 0 ? `translateY(${Math.round(dismissOffsetY.value)}px)` : undefined,
+      transition: "none",
+    };
+  }
+  return undefined;
+});
+
+const sheetTouchListeners = {
+  touchstart: onSheetTouchStart,
+  touchmove: onSheetTouchMove,
+  touchend: onSheetTouchEnd,
+  touchcancel: onSheetTouchEnd,
+};
 
 function stepYearlyHour(delta: number) {
   const next = (props.hour + delta + 24) % 24;
@@ -76,8 +236,6 @@ function handleYearlyHourSelect(e: Event) {
     emit("update:hour", parsed);
   }
 }
-
-const isOpen = computed(() => props.selectedAreaId !== null || props.selectedMovement !== null);
 const isMovementView = computed(
   () => props.view === View.Movements || props.view === View.Medians
 );
@@ -421,8 +579,15 @@ const hourLabel = computed(
 
 <template>
   <Transition name="sheet-slide">
-    <aside v-if="isOpen" class="m3e-sheet" aria-live="polite" :style="swipeStyle" v-on="swipeListeners">
-      <div class="sheet-handle-row">
+    <aside
+      v-if="isOpen"
+      class="m3e-sheet"
+      :class="{ expanded: isExpanded }"
+      aria-live="polite"
+      :style="sheetDynamicStyle"
+      v-on="sheetTouchListeners"
+    >
+      <div class="sheet-handle-row" @click="isExpanded = !isExpanded">
         <span class="sheet-handle" />
       </div>
 
@@ -1084,6 +1249,7 @@ const hourLabel = computed(
   left: 0;
   right: 0;
   bottom: 0;
+  height: min(62dvh, 520px);
   max-height: min(62dvh, 520px);
   display: flex;
   flex-direction: column;
@@ -1091,12 +1257,17 @@ const hourLabel = computed(
   background: var(--md-surface-container-low);
   backdrop-filter: blur(22px) saturate(1.45);
   -webkit-backdrop-filter: blur(22px) saturate(1.45);
-  border: 1px solid var(--md-outline-variant);
-  border-bottom: none;
+  border: none;
   box-shadow: var(--md-shadow-dock);
   color: var(--md-on-surface);
   overflow: hidden;
   padding-bottom: env(safe-area-inset-bottom);
+  transition: height 280ms var(--md-spring), max-height 280ms var(--md-spring), transform 240ms var(--md-spring);
+
+  &.expanded {
+    height: calc(100dvh - max(14px, env(safe-area-inset-top)));
+    max-height: calc(100dvh - max(14px, env(safe-area-inset-top)));
+  }
 
   // Desktop: sleek floating side panel vertically centered on the left,
   // mathematically guaranteed never to collide with TopBar/Attribution or BottomDock
@@ -1108,10 +1279,17 @@ const hourLabel = computed(
     bottom: auto;
     transform: translateY(-50%);
     width: 392px;
+    height: auto;
     max-height: min(600px, calc(100dvh - 284px));
     border-radius: var(--md-shape-sheet);
-    border-bottom: 1px solid var(--md-outline-variant);
+    border: 1px solid var(--md-outline-variant);
     padding-bottom: 0;
+    transition: none;
+
+    &.expanded {
+      height: auto;
+      max-height: min(600px, calc(100dvh - 284px));
+    }
   }
 
   // Wide desktop: left panel (16..408px) is completely clear of the centered 620px BottomDock

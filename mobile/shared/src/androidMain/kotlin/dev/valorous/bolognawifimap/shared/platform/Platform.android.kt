@@ -118,6 +118,11 @@ actual object PlatformContext {
         return "%04d-%02d-%02d".format(Locale.US, y, m, d)
     }
 
+    actual fun currentRomeHour(): Int {
+        val cal = Calendar.getInstance(TimeZone.getTimeZone("Europe/Rome"))
+        return cal.get(Calendar.HOUR_OF_DAY)
+    }
+
     actual fun currentLocalHourMinute(): Pair<Int, Int> {
         val cal = Calendar.getInstance()
         return cal.get(Calendar.HOUR_OF_DAY) to cal.get(Calendar.MINUTE)

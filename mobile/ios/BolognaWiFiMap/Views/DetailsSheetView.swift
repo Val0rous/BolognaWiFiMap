@@ -10,10 +10,25 @@ struct DetailsSheetView: View {
     let state: BolognaUiState
     let isDark: Bool
     let isDesktopPanel: Bool
+    var mobileHalfHeight: CGFloat = 480
+    var mobileFullHeight: CGFloat = 760
     let onClose: () -> Void
 
-    @State private var dragOffsetY: CGFloat = 0
+    @State private var isExpanded: Bool = false
+    @State private var liveDragDelta: CGFloat = 0 // < 0 dragging UP, > 0 dragging DOWN
     @State private var scrollAtTop: Bool = true
+
+    private var currentMobileHeight: CGFloat {
+        let base = isExpanded ? mobileFullHeight : mobileHalfHeight
+        let raw = base - liveDragDelta
+        return min(mobileFullHeight, max(mobileHalfHeight, raw))
+    }
+
+    private var currentDismissOffset: CGFloat {
+        let base = isExpanded ? mobileFullHeight : mobileHalfHeight
+        let raw = base - liveDragDelta
+        return raw < mobileHalfHeight ? (mobileHalfHeight - raw) : 0
+    }
 
     private var primaryText: Color {
         isDark ? Color(hex: 0xF5F7FC) : Color(hex: 0x141820)
@@ -43,7 +58,7 @@ struct DetailsSheetView: View {
 
         VStack(spacing: 0) {
             if !isDesktopPanel {
-                // Draggable top grab handle (always enables swipe down to dismiss)
+                // Draggable top grab handle (swipe UP expands to FULL, swipe DOWN collapses to HALF or dismisses; tap toggles)
                 HStack {
                     Spacer()
                     Capsule()
@@ -54,7 +69,12 @@ struct DetailsSheetView: View {
                 .padding(.top, 10)
                 .padding(.bottom, 8)
                 .contentShape(Rectangle())
-                .gesture(sheetDismissDragGesture)
+                .onTapGesture {
+                    withAnimation(.spring(response: 0.34, dampingFraction: 0.84)) {
+                        isExpanded.toggle()
+                    }
+                }
+                .gesture(sheetDetentDragGesture)
             } else {
                 Spacer().frame(height: 14)
             }
@@ -159,14 +179,19 @@ struct DetailsSheetView: View {
                 .padding(.bottom, 18)
             }
             .coordinateSpace(name: "detailsScroll")
+            .scrollDisabled(!isDesktopPanel && !isExpanded)
             .onPreferenceChange(SheetTopOffsetKey.self) { minY in
                 scrollAtTop = minY >= -2
             }
             .simultaneousGesture(
-                (!isDesktopPanel && scrollAtTop) ? sheetDismissDragGesture : nil
+                (!isDesktopPanel && (!isExpanded || scrollAtTop)) ? sheetDetentDragGesture : nil
             )
         }
-        .frame(maxWidth: isDesktopPanel ? 396 : .infinity, maxHeight: isDesktopPanel ? 580 : 480)
+        .frame(
+            maxWidth: isDesktopPanel ? 396 : .infinity,
+            minHeight: isDesktopPanel ? nil : currentMobileHeight,
+            maxHeight: isDesktopPanel ? 580 : currentMobileHeight
+        )
         .background {
             let shape = isDesktopPanel
                 ? AnyShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
@@ -188,25 +213,52 @@ struct DetailsSheetView: View {
                 )
         )
         .shadow(color: .black.opacity(isDark ? 0.45 : 0.18), radius: 22, y: isDesktopPanel ? 8 : -6)
-        .offset(y: isDesktopPanel ? 0 : dragOffsetY)
+        .offset(y: isDesktopPanel ? 0 : currentDismissOffset)
     }
 
-    private var sheetDismissDragGesture: some Gesture {
-        DragGesture(minimumDistance: 10)
+    private var sheetDetentDragGesture: some Gesture {
+        DragGesture(minimumDistance: 12)
             .onChanged { val in
                 guard !isDesktopPanel else { return }
-                if val.translation.height > 0 && abs(val.translation.height) > abs(val.translation.width) {
-                    dragOffsetY = val.translation.height
+                let dy = val.translation.height
+                let dx = val.translation.width
+                guard abs(dy) > abs(dx) else { return }
+                if isExpanded && dy < 0 {
+                    // Already at FULL: let ScrollView handle upward scrolling
+                    return
                 }
+                liveDragDelta = dy
             }
             .onEnded { val in
                 guard !isDesktopPanel else { return }
-                if dragOffsetY > 96 || val.predictedEndTranslation.height > 200 {
-                    dragOffsetY = 0
-                    onClose()
+                let dy = liveDragDelta
+                let predictedDy = val.predictedEndTranslation.height
+                let dismissOff = currentDismissOffset
+
+                if !isExpanded {
+                    if dismissOff > 92 || predictedDy > 200 {
+                        liveDragDelta = 0
+                        onClose()
+                        return
+                    }
+                    withAnimation(.spring(response: 0.34, dampingFraction: 0.84)) {
+                        if dy < -56 || predictedDy < -140 {
+                            isExpanded = true
+                        }
+                        liveDragDelta = 0
+                    }
                 } else {
-                    withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
-                        dragOffsetY = 0
+                    if dismissOff > 96 {
+                        liveDragDelta = 0
+                        isExpanded = false
+                        onClose()
+                        return
+                    }
+                    withAnimation(.spring(response: 0.34, dampingFraction: 0.84)) {
+                        if dy > 56 || predictedDy > 140 {
+                            isExpanded = false
+                        }
+                        liveDragDelta = 0
                     }
                 }
             }

@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -25,6 +26,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -69,6 +71,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -115,18 +118,120 @@ fun DetailsBottomSheet(
     val scrollState = rememberScrollState()
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
+    val screenHeightPx = with(density) { LocalConfiguration.current.screenHeightDp.dp.toPx() }
+    val statusBarTopPx = WindowInsets.statusBars.getTop(density).toFloat()
+    val halfHeightPx = minOf(screenHeightPx * 0.62f, with(density) { 500.dp.toPx() })
+    val fullHeightPx = (screenHeightPx - statusBarTopPx - with(density) { 12.dp.toPx() })
+        .coerceAtLeast(halfHeightPx + with(density) { 120.dp.toPx() })
     val dismissThresholdPx = with(density) { 96.dp.toPx() }
-    val flingThresholdPx = with(density) { 650.dp.toPx() }
+    val flingThresholdPx = with(density) { 520.dp.toPx() }
+
+    // 2-detent mobile sheet: opens at HALF (showing map/area), swipe UP expands to FULL,
+    // swipe DOWN collapses FULL -> HALF, or dismisses from HALF!
+    var isExpanded by remember { mutableStateOf(false) }
+    val sheetHeightPx = remember(halfHeightPx) { Animatable(halfHeightPx) }
     val dragOffsetY = remember { Animatable(0f) }
 
-    // Swipe-down-to-dismiss NestedScrollConnection: only engages when inner scroll is at top (scrollState.value == 0)
-    val nestedScrollConnection = remember(scrollState) {
+    fun applyVerticalDelta(deltaY: Float): Float {
+        // deltaY < 0 = dragging UP, deltaY > 0 = dragging DOWN
+        var remaining = deltaY
+        var consumed = 0f
+
+        if (remaining < 0f) {
+            // Pulling UP: first cancel any dismiss offset
+            if (dragOffsetY.value > 0f) {
+                val nextOff = (dragOffsetY.value + remaining).coerceAtLeast(0f)
+                val used = nextOff - dragOffsetY.value
+                scope.launch { dragOffsetY.snapTo(nextOff) }
+                remaining -= used
+                consumed += used
+            }
+            // Then grow sheetHeightPx from HALF -> FULL before letting inner content scroll
+            if (remaining < 0f && sheetHeightPx.value < fullHeightPx) {
+                val nextH = (sheetHeightPx.value - remaining).coerceAtMost(fullHeightPx)
+                val used = -(nextH - sheetHeightPx.value)
+                scope.launch { sheetHeightPx.snapTo(nextH) }
+                consumed += used
+            }
+        } else if (remaining > 0f) {
+            // Pulling DOWN: first shrink sheetHeightPx from FULL -> HALF
+            if (sheetHeightPx.value > halfHeightPx) {
+                val nextH = (sheetHeightPx.value - remaining).coerceAtLeast(halfHeightPx)
+                val used = sheetHeightPx.value - nextH
+                scope.launch { sheetHeightPx.snapTo(nextH) }
+                remaining -= used
+                consumed += used
+            }
+            // Any leftover downward drag below HALF translates toward dismiss
+            if (remaining > 0f) {
+                val nextOff = (dragOffsetY.value + remaining).coerceAtLeast(0f)
+                val used = nextOff - dragOffsetY.value
+                scope.launch { dragOffsetY.snapTo(nextOff) }
+                consumed += used
+            }
+        }
+        return consumed
+    }
+
+    suspend fun settleSheet(velocityY: Float) {
+        val h = sheetHeightPx.value
+        val off = dragOffsetY.value
+        val springSpec = spring<Float>(dampingRatio = 0.82f, stiffness = 420f)
+        val midThreshold = (fullHeightPx - halfHeightPx) * 0.35f
+
+        if (!isExpanded) {
+            when {
+                off > dismissThresholdPx || (off > 24f && velocityY > flingThresholdPx) -> {
+                    onClose()
+                    dragOffsetY.snapTo(0f)
+                    sheetHeightPx.snapTo(halfHeightPx)
+                    return
+                }
+                h > halfHeightPx + midThreshold || velocityY < -flingThresholdPx -> {
+                    isExpanded = true
+                    dragOffsetY.animateTo(0f, springSpec)
+                    sheetHeightPx.animateTo(fullHeightPx, springSpec)
+                }
+                else -> {
+                    dragOffsetY.animateTo(0f, springSpec)
+                    sheetHeightPx.animateTo(halfHeightPx, springSpec)
+                }
+            }
+        } else {
+            when {
+                off > dismissThresholdPx -> {
+                    isExpanded = false
+                    onClose()
+                    dragOffsetY.snapTo(0f)
+                    sheetHeightPx.snapTo(halfHeightPx)
+                    return
+                }
+                h < fullHeightPx - midThreshold || velocityY > flingThresholdPx -> {
+                    isExpanded = false
+                    dragOffsetY.animateTo(0f, springSpec)
+                    sheetHeightPx.animateTo(halfHeightPx, springSpec)
+                }
+                else -> {
+                    dragOffsetY.animateTo(0f, springSpec)
+                    sheetHeightPx.animateTo(fullHeightPx, springSpec)
+                }
+            }
+        }
+    }
+
+    // Unified NestedScrollConnection:
+    // - Swipe UP anywhere while not yet FULL expands the sheet FIRST before scrolling inner content
+    // - Swipe DOWN once scrolled to top collapses FULL -> HALF, or dismisses HALF
+    val nestedScrollConnection = remember(scrollState, halfHeightPx, fullHeightPx) {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (available.y < 0f && dragOffsetY.value > 0f) {
-                    val next = (dragOffsetY.value + available.y).coerceAtLeast(0f)
-                    val consumed = next - dragOffsetY.value
-                    scope.launch { dragOffsetY.snapTo(next) }
+                if (source != NestedScrollSource.UserInput) return Offset.Zero
+                if (available.y < 0f && (dragOffsetY.value > 0f || sheetHeightPx.value < fullHeightPx - 1f)) {
+                    val consumed = applyVerticalDelta(available.y)
+                    return Offset(0f, consumed)
+                }
+                if (available.y > 0f && dragOffsetY.value > 0f) {
+                    val consumed = applyVerticalDelta(available.y)
                     return Offset(0f, consumed)
                 }
                 return Offset.Zero
@@ -134,21 +239,19 @@ fun DetailsBottomSheet(
 
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
                 if (available.y > 0f && scrollState.value == 0 && source == NestedScrollSource.UserInput) {
-                    val next = (dragOffsetY.value + available.y).coerceAtLeast(0f)
-                    scope.launch { dragOffsetY.snapTo(next) }
-                    return Offset(0f, available.y)
+                    val used = applyVerticalDelta(available.y)
+                    return Offset(0f, used)
                 }
                 return Offset.Zero
             }
 
             override suspend fun onPreFling(available: Velocity): Velocity {
-                if (dragOffsetY.value > 0f) {
-                    if (dragOffsetY.value > dismissThresholdPx || available.y > flingThresholdPx) {
-                        onClose()
-                        dragOffsetY.snapTo(0f)
-                    } else {
-                        dragOffsetY.animateTo(0f, spring(dampingRatio = 0.8f, stiffness = 500f))
-                    }
+                val movingBetweenDetents = dragOffsetY.value > 0f ||
+                    (sheetHeightPx.value > halfHeightPx + 1f && sheetHeightPx.value < fullHeightPx - 1f) ||
+                    (isExpanded && scrollState.value == 0 && available.y > flingThresholdPx) ||
+                    (!isExpanded && available.y < -flingThresholdPx)
+                if (movingBetweenDetents) {
+                    settleSheet(available.y)
                     return available
                 }
                 return Velocity.Zero
@@ -161,14 +264,20 @@ fun DetailsBottomSheet(
         color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.98f),
         shadowElevation = 16.dp,
         modifier = modifier
-            .then(if (isDesktopPanel) Modifier.width(396.dp).heightIn(max = 580.dp) else Modifier.fillMaxWidth().heightIn(max = 500.dp))
             .then(
-                if (isDesktopPanel) Modifier
-                else Modifier
-                    .offset { IntOffset(0, dragOffsetY.value.roundToInt()) }
-                    .nestedScroll(nestedScrollConnection)
-            )
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, sheetShape),
+                if (isDesktopPanel) {
+                    Modifier
+                        .width(396.dp)
+                        .heightIn(max = 580.dp)
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, sheetShape)
+                } else {
+                    Modifier
+                        .fillMaxWidth()
+                        .height(with(density) { sheetHeightPx.value.toDp() })
+                        .offset { IntOffset(0, dragOffsetY.value.roundToInt()) }
+                        .nestedScroll(nestedScrollConnection)
+                }
+            ),
     ) {
         Column(
             modifier = Modifier
@@ -176,31 +285,31 @@ fun DetailsBottomSheet(
                 .then(if (isDesktopPanel) Modifier else Modifier.navigationBarsPadding()),
         ) {
             if (!isDesktopPanel) {
-                // Grab handle + draggable top zone (always allows swipe-down to dismiss)
+                // Grab handle + draggable top zone (swipe UP expands to FULL, swipe DOWN collapses to HALF or dismisses; tap toggles)
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .pointerInput(Unit) {
+                        .clickable {
+                            scope.launch {
+                                val target = if (isExpanded) halfHeightPx else fullHeightPx
+                                isExpanded = !isExpanded
+                                sheetHeightPx.animateTo(target, spring(dampingRatio = 0.82f, stiffness = 420f))
+                            }
+                        }
+                        .pointerInput(halfHeightPx, fullHeightPx) {
+                            var lastVelocityY = 0f
                             detectVerticalDragGestures(
                                 onDragEnd = {
-                                    scope.launch {
-                                        if (dragOffsetY.value > dismissThresholdPx) {
-                                            onClose()
-                                            dragOffsetY.snapTo(0f)
-                                        } else {
-                                            dragOffsetY.animateTo(0f, spring(dampingRatio = 0.8f, stiffness = 500f))
-                                        }
-                                    }
+                                    scope.launch { settleSheet(lastVelocityY) }
                                 },
                                 onDragCancel = {
-                                    scope.launch { dragOffsetY.animateTo(0f, spring()) }
+                                    scope.launch { settleSheet(0f) }
                                 },
                                 onVerticalDrag = { change, dragAmount ->
                                     change.consume()
-                                    scope.launch {
-                                        dragOffsetY.snapTo((dragOffsetY.value + dragAmount).coerceAtLeast(0f))
-                                    }
+                                    lastVelocityY = dragAmount * 60f
+                                    applyVerticalDelta(dragAmount)
                                 },
                             )
                         }

@@ -56,6 +56,12 @@ data class YearlyCurvePoint(
     val value: Double,
 )
 
+data class AreaPreviewRecap(
+    val title: String,
+    val badge: String,
+    val detail: String,
+)
+
 data class BolognaUiState(
     val areas: List<Area> = emptyList(),
     val metadata: DateRangeMetadata? = null,
@@ -88,6 +94,7 @@ data class BolognaUiState(
     val activeArcs: List<ActiveMovementArc> = emptyList(),
     val timeMachineCurve: List<Double> = emptyList(),
     val hourlyActivity: List<Double> = emptyList(),
+    val hourlyActivityPoints: List<YearlyCurvePoint> = emptyList(),
     val yearlyActivityPoints: List<YearlyCurvePoint> = emptyList(),
     val isLoadingData: Boolean = false,
     val isLoadingYearly: Boolean = false,
@@ -113,11 +120,22 @@ data class BolognaUiState(
     val hasSelection: Boolean get() = selectedAreaId != null || selectedMovement != null
     val currentYear: Int get() = GeoMath.parseIsoDate(date)?.first ?: PlatformContext.currentUtcYear()
     val currentYearlyPayload: YearlyStatsPayload? get() = yearlyCache["$currentYear:$yearlySlot"]
-    val minDate: String get() = when (view) {
-        ViewType.Movements, ViewType.Medians -> metadata?.movements?.minDate ?: "2021-01-01"
-        else -> metadata?.crowdingAttendance?.minDate ?: "2021-01-01"
+    val minDate: String get() {
+        val candidate = when (view) {
+            ViewType.Movements, ViewType.Medians -> metadata?.movements?.minDate
+            else -> metadata?.crowdingAttendance?.minDate
+        }
+        return if (candidate != null && candidate < "2021-01-01") candidate else "2021-01-01"
     }
-    val maxDate: String get() = latestDate.ifEmpty { date }
+    val maxDate: String get() {
+        val candidates = listOfNotNull(
+            latestDate.ifEmpty { null },
+            metadata?.crowdingAttendance?.maxDate,
+            metadata?.movements?.maxDate,
+            date.ifEmpty { null },
+        )
+        return candidates.maxOrNull() ?: date
+    }
     val isAtLatest: Boolean get() = date == latestDate && hour == latestHour && minute == latestMinute
     val hasReverseMovement: Boolean get() {
         val m = selectedMovement ?: return false
@@ -149,7 +167,7 @@ class BolognaMapStore(
         } ?: AppSettings()
         val seenGuide = storage.getString(SEEN_GUIDE_KEY) == "1"
         val locale = savedSettings.locale ?: PlatformContext.systemLocale()
-        val initialDate = computeLatestExpectedDate()
+        val initialDate = computeLatestExpectedDate(ViewType.Crowding)
         val (h, m) = PlatformContext.currentLocalHourMinute()
         val minute = if (savedSettings.dataMode == DataDisplayMode.Interpolated) m else 0
 
@@ -174,7 +192,14 @@ class BolognaMapStore(
             val metaJob = launch {
                 val meta = api.fetchMetadata()
                 if (meta != null) {
-                    _state.update { it.copy(metadata = meta) }
+                    val bootDate = computeLatestExpectedDate(ViewType.Crowding)
+                    _state.update { cur ->
+                        val nextState = cur.copy(metadata = meta)
+                        val resolvedLatest = latestDateForView(nextState)
+                        // If user hasn't scrubbed away from the initial boot date yet, align to actual published latest
+                        val updatedDate = if (cur.date == bootDate) resolvedLatest else cur.date
+                        nextState.copy(date = updatedDate, latestDate = resolvedLatest)
+                    }
                 }
             }
             val routesJob = launch {
@@ -208,21 +233,27 @@ class BolognaMapStore(
         scope.cancel()
     }
 
-    fun computeLatestExpectedDate(): String {
+    fun computeLatestExpectedDate(view: ViewType = _state.value.view): String {
         val romeToday = PlatformContext.currentRomeIsoDate()
-        val lagDays = if (PlatformContext.currentUtcHour() < 10) -4 else -3
+        // Covers BOTH 00:00..00:59/01:59 Rome time (when UTC is still 22..23 of prev day) AND 00:00..09:59 UTC
+        val beforePublish = PlatformContext.currentUtcHour() < 10 || PlatformContext.currentRomeHour() < 10
+        val lagDays = when (view) {
+            ViewType.Movements, ViewType.Medians -> if (beforePublish) -4 else -3
+            else -> if (beforePublish) -3 else -2
+        }
         return GeoMath.calculateDate(romeToday, lagDays)
     }
 
-    fun latestDateForActiveView(): String {
-        val s = _state.value
+    private fun latestDateForView(s: BolognaUiState): String {
         val meta = s.metadata
         val maxDate = when (s.view) {
             ViewType.Movements, ViewType.Medians -> meta?.movements?.maxDate
             else -> meta?.crowdingAttendance?.maxDate
         }
-        return maxDate ?: computeLatestExpectedDate()
+        return maxDate ?: computeLatestExpectedDate(s.view)
     }
+
+    fun latestDateForActiveView(): String = latestDateForView(_state.value)
 
     // --- User Actions ---
 
@@ -473,6 +504,7 @@ class BolognaMapStore(
     fun setDataMode(mode: DataDisplayMode) = updateSettings { it.copy(dataMode = mode) }
     fun setTimeScrubMode(mode: TimeScrubMode) = updateSettings { it.copy(timeScrubMode = mode) }
     fun setMovementPathMode(mode: MovementPathMode) = updateSettings { it.copy(movementPathMode = mode) }
+    fun setFullStreetWidth(enabled: Boolean) = updateSettings { it.copy(fullStreetWidth = enabled) }
     fun setAmbientAnimations(enabled: Boolean) = updateSettings { it.copy(ambientAnimations = enabled) }
     fun setTimelapseSpeed(speed: Double) = updateSettings { it.copy(timelapseSpeed = speed) }
 
@@ -754,6 +786,7 @@ class BolognaMapStore(
             mediansByDate = s.mediansByDate,
             selectedMovement = s.selectedMovement,
             pathMode = s.settings.movementPathMode,
+            fullStreetWidth = s.settings.fullStreetWidth,
             streetRoutes = s.streetRoutes,
             router = router,
         )
@@ -770,15 +803,15 @@ class BolognaMapStore(
 
     private fun rebuildCurveAndSnackbar() {
         val s = _state.value
-        val hourly = computeHourlyActivity(s)
+        val hourlyPts = computeHourlyActivityPoints(s)
         val yearlyPts = computeYearlyActivityPoints(s)
-        val curve = if (s.chartRange == ChartRange.Year) yearlyPts.map { it.value } else hourly
+        val curve = if (s.chartRange == ChartRange.Year) yearlyPts.map { it.value } else hourlyPts.map { it.value }
         val snack = computeSnackbar(s)
         val latestD = latestDateForActiveView()
         _state.update {
             it.copy(
                 timeMachineCurve = curve,
-                hourlyActivity = hourly,
+                hourlyActivityPoints = hourlyPts,
                 yearlyActivityPoints = yearlyPts,
                 latestDate = latestD,
                 snackbar = snack,
@@ -786,93 +819,168 @@ class BolognaMapStore(
         }
     }
 
+    /**
+     * Merge ALL cached years for the active yearlySlot (zero extra API calls!),
+     * omitting empty/zero days so the Year TimeMachine ribbon flows continuously
+     * across adjacent cached years and stays blank across uncached gaps.
+     */
     private fun computeYearlyActivityPoints(s: BolognaUiState): List<YearlyCurvePoint> {
         if (s.view == ViewType.Areas) return emptyList()
-        val payload = s.currentYearlyPayload ?: return emptyList()
-        val series = when {
-            s.selectedMovement != null -> {
-                val pair = payload.pairs?.get("${s.selectedMovement.fromId}|${s.selectedMovement.toId}")
-                if (s.view == ViewType.Medians) pair?.m else pair?.p
-            }
-            s.selectedAreaId != null -> {
-                val z = payload.zones[s.selectedAreaId]
-                when (s.view) {
-                    ViewType.Crowding -> z?.c
-                    ViewType.Attendance -> z?.a
-                    ViewType.Movements, ViewType.Medians -> z?.let { zs ->
-                        zs.inflow.indices.map { i -> zs.inflow[i] + (zs.out.getOrNull(i) ?: 0.0) }
+        val suffix = ":${s.yearlySlot}"
+        val loadedYears = s.yearlyCache.keys
+            .filter { it.endsWith(suffix) }
+            .mapNotNull { it.removeSuffix(suffix).toIntOrNull() }
+            .sorted()
+        if (loadedYears.isEmpty()) return emptyList()
+
+        val rawPoints = ArrayList<YearlyCurvePoint>(loadedYears.size * 365)
+        var peak = 0.0
+
+        for (yr in loadedYears) {
+            val payload = s.yearlyCache["$yr$suffix"] ?: continue
+            val series = when {
+                s.selectedMovement != null -> {
+                    val pair = payload.pairs?.get("${s.selectedMovement.fromId}|${s.selectedMovement.toId}")
+                    if (s.view == ViewType.Medians) pair?.m else pair?.p
+                }
+                s.selectedAreaId != null -> {
+                    val z = payload.zones[s.selectedAreaId]
+                    when (s.view) {
+                        ViewType.Crowding -> z?.c
+                        ViewType.Attendance -> z?.a
+                        ViewType.Movements, ViewType.Medians -> z?.let { zs ->
+                            zs.inflow.indices.map { i -> zs.inflow[i] + (zs.out.getOrNull(i) ?: 0.0) }
+                        }
+                        ViewType.Areas -> null
                     }
+                }
+                else -> when (s.view) {
+                    ViewType.Crowding -> payload.city.crowding
+                    ViewType.Attendance -> payload.city.attendance
+                    ViewType.Movements, ViewType.Medians -> payload.city.movements
                     ViewType.Areas -> null
                 }
+            } ?: continue
+
+            val count = minOf(payload.dates.size, series.size)
+            for (i in 0 until count) {
+                val v = series[i]
+                if (!v.isFinite() || v <= 0.0) continue
+                if (v > peak) peak = v
+                rawPoints.add(
+                    YearlyCurvePoint(
+                        epochMs = GeoMath.dateHourToEpochMs(payload.dates[i], 12, 0),
+                        value = v,
+                    )
+                )
             }
-            else -> when (s.view) {
-                ViewType.Crowding -> payload.city.crowding
-                ViewType.Attendance -> payload.city.attendance
-                ViewType.Movements, ViewType.Medians -> payload.city.movements
-                ViewType.Areas -> null
-            }
-        } ?: return emptyList()
-        val maxVal = series.maxOrNull()?.takeIf { it > 0.0 } ?: return emptyList()
-        val count = minOf(payload.dates.size, series.size)
-        return (0 until count).map { i ->
-            YearlyCurvePoint(
-                epochMs = GeoMath.dateHourToEpochMs(payload.dates[i], 12, 0),
-                value = (series[i] / maxVal).coerceIn(0.0, 1.0),
-            )
         }
+
+        if (peak <= 0.0 || rawPoints.isEmpty()) return emptyList()
+        rawPoints.sortBy { it.epochMs }
+        return rawPoints.map { YearlyCurvePoint(it.epochMs, (it.value / peak).coerceIn(0.0, 1.0)) }
     }
 
-    private fun computeHourlyActivity(s: BolognaUiState): List<Double> {
+    /**
+     * Build continuous multi-day hourly activity points strictly from dates ALREADY in memory cache
+     * (zero extra API calls!). Empty/unloaded days are omitted so the Day TimeMachine never draws
+     * flat zero lines or placeholder motifs.
+     */
+    private fun computeHourlyActivityPoints(s: BolognaUiState): List<YearlyCurvePoint> {
         if (s.view == ViewType.Areas) return emptyList()
 
-        // Day 24h curve (matches Details sheet when an area/arc is selected, or citywide otherwise)
-        val raw = DoubleArray(24)
-        when {
-            s.selectedMovement != null -> {
-                val m = s.selectedMovement
-                val series = if (s.view == ViewType.Medians) {
-                    s.mediansByDate[s.date]?.get(m.fromId)?.get(m.toId)
-                } else {
-                    s.movementsByDate[s.date]?.get(m.fromId)?.get(m.toId)
-                }
-                if (series != null) {
-                    for (h in 0 until minOf(24, series.size)) raw[h] = maxOf(0.0, series[h])
-                }
-            }
-            s.selectedAreaId != null -> {
-                val z = s.selectedAreaId
-                when (s.view) {
-                    ViewType.Crowding -> s.crowdingByDate[s.date]?.get(z)?.forEachIndexed { h, v -> if (h < 24) raw[h] = maxOf(0.0, v) }
-                    ViewType.Attendance -> s.attendanceByDate[s.date]?.get(z)?.forEachIndexed { h, v -> if (h < 24) raw[h] = maxOf(0.0, v) }
-                    ViewType.Movements, ViewType.Medians -> {
-                        val (inf, outf) = zoneHourlyFlow(z)
-                        for (h in 0 until 24) raw[h] = inf[h] + outf[h]
+        val cachedDates = when (s.view) {
+            ViewType.Crowding -> s.crowdingByDate.keys
+            ViewType.Attendance -> s.attendanceByDate.keys
+            ViewType.Movements -> s.movementsByDate.keys
+            ViewType.Medians -> s.mediansByDate.keys
+            ViewType.Areas -> emptySet()
+        }.sorted()
+        if (cachedDates.isEmpty()) return emptyList()
+
+        val rawPoints = ArrayList<YearlyCurvePoint>(cachedDates.size * 24)
+        var peak = 0.0
+
+        for (d in cachedDates) {
+            val raw = DoubleArray(24)
+            when {
+                s.selectedMovement != null -> {
+                    val m = s.selectedMovement
+                    val series = if (s.view == ViewType.Medians) {
+                        s.mediansByDate[d]?.get(m.fromId)?.get(m.toId)
+                    } else {
+                        s.movementsByDate[d]?.get(m.fromId)?.get(m.toId)
                     }
-                    ViewType.Areas -> {}
+                    if (series != null) {
+                        for (h in 0 until minOf(24, series.size)) raw[h] = maxOf(0.0, series[h])
+                    }
                 }
-            }
-            else -> {
-                when (s.view) {
-                    ViewType.Crowding -> s.crowdingByDate[s.date]?.values?.forEach { arr ->
-                        for (h in 0 until minOf(24, arr.size)) raw[h] += maxOf(0.0, arr[h])
-                    }
-                    ViewType.Attendance -> s.attendanceByDate[s.date]?.values?.forEach { arr ->
-                        for (h in 0 until minOf(24, arr.size)) raw[h] += maxOf(0.0, arr[h])
-                    }
-                    ViewType.Movements, ViewType.Medians -> {
-                        val map = if (s.view == ViewType.Medians) s.mediansByDate[s.date] else s.movementsByDate[s.date]
-                        map?.values?.forEach { dests ->
-                            dests.values.forEach { arr ->
-                                for (h in 0 until minOf(24, arr.size)) raw[h] += maxOf(0.0, arr[h])
+                s.selectedAreaId != null -> {
+                    val z = s.selectedAreaId
+                    when (s.view) {
+                        ViewType.Crowding -> s.crowdingByDate[d]?.get(z)?.forEachIndexed { h, v -> if (h < 24) raw[h] = maxOf(0.0, v) }
+                        ViewType.Attendance -> s.attendanceByDate[d]?.get(z)?.forEachIndexed { h, v -> if (h < 24) raw[h] = maxOf(0.0, v) }
+                        ViewType.Movements, ViewType.Medians -> {
+                            val daily = s.movementsByDate[d]
+                            if (daily != null) {
+                                for ((fromId, dests) in daily) {
+                                    if (fromId == z) {
+                                        for ((toId, series) in dests) {
+                                            if (toId == fromId) continue
+                                            for (h in 0 until minOf(24, series.size)) {
+                                                if (series[h] > 0.0) raw[h] += series[h]
+                                            }
+                                        }
+                                    } else {
+                                        val series = dests[z] ?: continue
+                                        for (h in 0 until minOf(24, series.size)) {
+                                            if (series[h] > 0.0) raw[h] += series[h]
+                                        }
+                                    }
+                                }
                             }
                         }
+                        ViewType.Areas -> {}
                     }
-                    ViewType.Areas -> {}
+                }
+                else -> {
+                    when (s.view) {
+                        ViewType.Crowding -> s.crowdingByDate[d]?.values?.forEach { arr ->
+                            for (h in 0 until minOf(24, arr.size)) raw[h] += maxOf(0.0, arr[h])
+                        }
+                        ViewType.Attendance -> s.attendanceByDate[d]?.values?.forEach { arr ->
+                            for (h in 0 until minOf(24, arr.size)) raw[h] += maxOf(0.0, arr[h])
+                        }
+                        ViewType.Movements, ViewType.Medians -> {
+                            val map = if (s.view == ViewType.Medians) s.mediansByDate[d] else s.movementsByDate[d]
+                            map?.values?.forEach { dests ->
+                                dests.values.forEach { arr ->
+                                    for (h in 0 until minOf(24, arr.size)) raw[h] += maxOf(0.0, arr[h])
+                                }
+                            }
+                        }
+                        ViewType.Areas -> {}
+                    }
                 }
             }
+
+            val dayPeak = raw.maxOrNull() ?: 0.0
+            if (dayPeak <= 0.0) continue
+            if (dayPeak > peak) peak = dayPeak
+
+            val baseMs = GeoMath.dateHourToEpochMs(d, 0, 0)
+            for (h in 0 until 24) {
+                rawPoints.add(
+                    YearlyCurvePoint(
+                        epochMs = baseMs + h * 3_600_000L,
+                        value = raw[h],
+                    )
+                )
+            }
         }
-        val maxVal = raw.maxOrNull()?.takeIf { it > 0.0 } ?: return emptyList()
-        return raw.map { (it / maxVal).coerceIn(0.0, 1.0) }
+
+        if (peak <= 0.0 || rawPoints.isEmpty()) return emptyList()
+        return rawPoints.map { YearlyCurvePoint(it.epochMs, (it.value / peak).coerceIn(0.0, 1.0)) }
     }
 
     private fun computeSnackbar(s: BolognaUiState): DockSnackbar? {
@@ -918,5 +1026,190 @@ class BolognaMapStore(
     companion object {
         private const val SETTINGS_KEY = "app_settings_v1"
         private const val SEEN_GUIDE_KEY = "seen_guide_v1"
+
+        /**
+         * Build the brief preview recap for an area (matching Web's hover tooltip in `Map.vue`),
+         * shared identically by Android and iOS long-press map previews.
+         */
+        fun buildAreaPreview(state: BolognaUiState, zoneId: String): AreaPreviewRecap? {
+            val area = state.areas.firstOrNull { it.zoneId == zoneId } ?: return null
+            val s = state.strings
+            val nextDate = if (state.hour == 23 && state.interpolated && state.minute > 0) {
+                GeoMath.calculateDate(state.date, 1)
+            } else {
+                null
+            }
+            val crowdVal = GeoMath.sampleHourlyValue(
+                series = state.crowdingByDate[state.date]?.get(zoneId),
+                hour = state.hour,
+                minute = state.minute,
+                interpolated = state.interpolated,
+                nextDayHour0 = nextDate?.let { state.crowdingByDate[it]?.get(zoneId)?.firstOrNull() },
+            )
+            val attVal = GeoMath.sampleHourlyValue(
+                series = state.attendanceByDate[state.date]?.get(zoneId),
+                hour = state.hour,
+                minute = state.minute,
+                interpolated = state.interpolated,
+                nextDayHour0 = nextDate?.let { state.attendanceByDate[it]?.get(zoneId)?.firstOrNull() },
+            )
+            val crowd = if (crowdVal.isFinite() && crowdVal > 0.0) crowdVal.roundToInt() else 0
+            val att = if (attVal.isFinite() && attVal > 0.0) attVal.roundToInt() else 0
+
+            var badge = ""
+            var detail = ""
+
+            when (state.view) {
+                ViewType.Crowding -> {
+                    badge = if (crowd > 0) "$crowd" else s.noData
+                    detail = if (crowd > 0) s.crowding else ""
+                }
+                ViewType.Attendance -> {
+                    badge = if (att > 0) "$att" else s.noData
+                    detail = if (att > 0) s.attendance else ""
+                }
+                ViewType.Movements, ViewType.Medians -> {
+                    val daily = state.movementsByDate[state.date]
+                    val nextDay = nextDate?.let { state.movementsByDate[it] }
+                    var inflow = 0.0
+                    var outflow = 0.0
+                    if (daily != null) {
+                        for ((fromId, dests) in daily) {
+                            if (fromId == zoneId) {
+                                for ((toId, series) in dests) {
+                                    if (toId == fromId) continue
+                                    val v = GeoMath.sampleHourlyValue(
+                                        series, state.hour, state.minute, state.interpolated,
+                                        nextDay?.get(fromId)?.get(toId)?.firstOrNull(),
+                                    )
+                                    if (v.isFinite() && v > 0.0) outflow += v
+                                }
+                            } else {
+                                val series = dests[zoneId] ?: continue
+                                val v = GeoMath.sampleHourlyValue(
+                                    series, state.hour, state.minute, state.interpolated,
+                                    nextDay?.get(fromId)?.get(zoneId)?.firstOrNull(),
+                                )
+                                if (v.isFinite() && v > 0.0) inflow += v
+                            }
+                        }
+                    }
+                    val total = inflow + outflow
+                    if (total > 0.0) {
+                        val net = (inflow - outflow).roundToInt()
+                        badge = if (net > 0) "+$net" else "$net"
+                        detail = when {
+                            net > 0 -> s.filling
+                            net < 0 -> s.emptying
+                            else -> s.balanced
+                        }
+                    } else {
+                        badge = s.noData
+                        detail = s.netFlow
+                    }
+                }
+                ViewType.Areas -> {
+                    if (crowd > 0 && att > 0) {
+                        badge = "$crowd"
+                        detail = "${s.crowding} · $att ${s.attendance}"
+                    } else if (crowd > 0) {
+                        badge = "$crowd"
+                        detail = s.crowding
+                    } else if (att > 0) {
+                        badge = "$att"
+                        detail = s.attendance
+                    }
+                }
+            }
+
+            return AreaPreviewRecap(
+                title = area.zoneName,
+                badge = badge,
+                detail = detail,
+            )
+        }
+
+        /**
+         * Build the brief preview recap for a movement O-D arc (matching Web's hover tooltip in `Map.vue`).
+         */
+        fun buildMovementPreview(state: BolognaUiState, fromId: String, toId: String): AreaPreviewRecap? {
+            if (fromId.isEmpty() || toId.isEmpty()) return null
+            val fromName = state.areas.firstOrNull { it.zoneId == fromId }?.zoneName ?: fromId
+            val toName = state.areas.firstOrNull { it.zoneId == toId }?.zoneName ?: toId
+            val s = state.strings
+            val nextDate = if (state.hour == 23 && state.interpolated && state.minute > 0) {
+                GeoMath.calculateDate(state.date, 1)
+            } else null
+
+            val passVal = GeoMath.sampleHourlyValue(
+                series = state.movementsByDate[state.date]?.get(fromId)?.get(toId),
+                hour = state.hour,
+                minute = state.minute,
+                interpolated = state.interpolated,
+                nextDayHour0 = nextDate?.let { state.movementsByDate[it]?.get(fromId)?.get(toId)?.firstOrNull() },
+            )
+            val medVal = GeoMath.sampleHourlyMedian(
+                series = state.mediansByDate[state.date]?.get(fromId)?.get(toId),
+                hour = state.hour,
+                minute = state.minute,
+                interpolated = state.interpolated,
+                nextDayHour0 = nextDate?.let { state.mediansByDate[it]?.get(fromId)?.get(toId)?.firstOrNull() },
+            )
+            val pass = if (passVal.isFinite() && passVal > 0.0) passVal.roundToInt() else 0
+            val med = if (medVal.isFinite() && medVal > 0.0) medVal.roundToInt() else 0
+
+            val badge: String
+            val detail: String
+            if (state.view == ViewType.Medians) {
+                badge = if (med > 0) GeoMath.formatDurationSeconds(med.toDouble()) else s.noData
+                detail = if (pass > 0) "$pass ${s.passengers.lowercase()}" else ""
+            } else {
+                badge = if (pass > 0) "$pass" else s.noData
+                detail = if (pass > 0) {
+                    val base = s.passengers.lowercase()
+                    if (med > 0) "$base · ${GeoMath.formatDurationSeconds(med.toDouble())}" else base
+                } else ""
+            }
+
+            return AreaPreviewRecap(
+                title = "$fromName → $toName",
+                badge = badge,
+                detail = detail,
+            )
+        }
+
+        /**
+         * Build the brief preview recap for an aggregated street corridor segment (matching Web's hover tooltip).
+         */
+        fun buildCorridorPreview(
+            state: BolognaUiState,
+            streetName: String,
+            fromId: String,
+            toId: String,
+            value: Double,
+        ): AreaPreviewRecap? {
+            if (fromId.isEmpty() || toId.isEmpty()) return null
+            val fromName = state.areas.firstOrNull { it.zoneId == fromId }?.zoneName ?: fromId
+            val toName = state.areas.firstOrNull { it.zoneId == toId }?.zoneName ?: toId
+            val s = state.strings
+            val streetTitle = streetName.ifBlank { s.unnamedStreet }
+            val rounded = if (value.isFinite() && value > 0.0) value.roundToInt() else 0
+
+            val badge: String
+            val detail: String
+            if (state.view == ViewType.Medians) {
+                badge = if (rounded > 0) GeoMath.formatDurationSeconds(rounded.toDouble()) else s.noData
+                detail = "$fromName → $toName"
+            } else {
+                badge = if (rounded > 0) "$rounded" else s.noData
+                detail = "${s.corridorFlow} · $fromName → $toName"
+            }
+
+            return AreaPreviewRecap(
+                title = streetTitle,
+                badge = badge,
+                detail = detail,
+            )
+        }
     }
 }

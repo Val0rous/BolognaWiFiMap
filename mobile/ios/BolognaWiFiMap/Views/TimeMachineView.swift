@@ -161,42 +161,58 @@ struct TimeMachineView: View {
                                 )
                             }
 
-                            // 1B. Smooth 24h activity wave (omitted in Areas view)
-                            let activity = state.hourlyActivity.map { $0.doubleValue }
-                            if activity.count == 24 && state.view != .areas {
-                                let dayBaseMs = Double(GeoMath.shared.dateHourToEpochMs(dateStr: state.date, hour: 0, minute: 0))
-                                let pts: [CGPoint] = (0..<24).map { hr in
-                                    let ptMs = dayBaseMs + Double(hr) * kMsPerHour
-                                    let x = center + CGFloat((ptMs - curMs) / mpp)
-                                    let v = min(max(activity[hr], 0), 1)
-                                    let y = ch - 4 - CGFloat(v) * (ch - 20)
-                                    return CGPoint(x: x, y: y)
+                            // 1B. Continuous multi-day activity wave strictly from cached days (split cleanly across uncached gaps)
+                            let hourlyPts = state.hourlyActivityPoints
+                            if hourlyPts.count > 1 && state.view != .areas {
+                                let visible = hourlyPts.filter {
+                                    Double($0.epochMs) >= startMs - 2 * kMsPerHour && Double($0.epochMs) <= endMs + 2 * kMsPerHour
                                 }
-                                var fillP = Path()
-                                var lineP = Path()
-                                fillP.move(to: CGPoint(x: pts[0].x, y: ch))
-                                fillP.addLine(to: pts[0])
-                                lineP.move(to: pts[0])
-                                for i in 0..<(pts.count - 1) {
-                                    let c = pts[i], n = pts[i + 1]
-                                    let mid = CGPoint(x: (c.x + n.x) / 2, y: (c.y + n.y) / 2)
-                                    fillP.addQuadCurve(to: mid, control: c)
-                                    lineP.addQuadCurve(to: mid, control: c)
-                                }
-                                fillP.addLine(to: pts.last!)
-                                fillP.addLine(to: CGPoint(x: pts.last!.x, y: ch))
-                                fillP.closeSubpath()
-                                lineP.addLine(to: pts.last!)
+                                if visible.count > 1 {
+                                    var segments: [[CGPoint]] = []
+                                    var curSeg: [CGPoint] = []
+                                    var prevEpoch: Double = -.infinity
+                                    for p in visible {
+                                        let ep = Double(p.epochMs)
+                                        if !curSeg.isEmpty && ep - prevEpoch > 5_400_000.0 {
+                                            if curSeg.count > 1 { segments.append(curSeg) }
+                                            curSeg = []
+                                        }
+                                        let x = center + CGFloat((ep - curMs) / mpp)
+                                        let v = min(max(p.value, 0), 1)
+                                        let y = ch - 4 - CGFloat(v) * (ch - 20)
+                                        curSeg.append(CGPoint(x: x, y: y))
+                                        prevEpoch = ep
+                                    }
+                                    if curSeg.count > 1 { segments.append(curSeg) }
 
-                                layer.fill(
-                                    fillP,
-                                    with: .linearGradient(
-                                        Gradient(colors: [accent.opacity(0.47), accent.opacity(0.08)]),
-                                        startPoint: CGPoint(x: 0, y: 10),
-                                        endPoint: CGPoint(x: 0, y: ch)
-                                    )
-                                )
-                                layer.stroke(lineP, with: .color(accent), style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                                    for pts in segments {
+                                        var fillP = Path()
+                                        var lineP = Path()
+                                        fillP.move(to: CGPoint(x: pts[0].x, y: ch))
+                                        fillP.addLine(to: pts[0])
+                                        lineP.move(to: pts[0])
+                                        for i in 0..<(pts.count - 1) {
+                                            let c = pts[i], n = pts[i + 1]
+                                            let mid = CGPoint(x: (c.x + n.x) / 2, y: (c.y + n.y) / 2)
+                                            fillP.addQuadCurve(to: mid, control: c)
+                                            lineP.addQuadCurve(to: mid, control: c)
+                                        }
+                                        fillP.addLine(to: pts.last!)
+                                        fillP.addLine(to: CGPoint(x: pts.last!.x, y: ch))
+                                        fillP.closeSubpath()
+                                        lineP.addLine(to: pts.last!)
+
+                                        layer.fill(
+                                            fillP,
+                                            with: .linearGradient(
+                                                Gradient(colors: [accent.opacity(0.47), accent.opacity(0.08)]),
+                                                startPoint: CGPoint(x: 0, y: 10),
+                                                endPoint: CGPoint(x: 0, y: ch)
+                                            )
+                                        )
+                                        layer.stroke(lineP, with: .color(accent), style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                                    }
+                                }
                             }
 
                             // 1C. Hourly ticks + 2-hour outlined labels + midnight date
@@ -235,34 +251,48 @@ struct TimeMachineView: View {
                             )
 
                             let yearlyPts = state.yearlyActivityPoints
-                            if yearlyPts.count > 2 && state.view != .areas {
+                            if yearlyPts.count > 1 && state.view != .areas {
                                 let visible = yearlyPts.filter {
                                     Double($0.epochMs) >= startMs - 7 * kMsPerDay && Double($0.epochMs) <= endMs + 7 * kMsPerDay
                                 }
                                 if visible.count > 1 {
-                                    let pts: [CGPoint] = visible.map { p in
-                                        let x = center + CGFloat((Double(p.epochMs) - curMs) / mpp)
+                                    // Split into contiguous data runs (break on gaps > 4 days so uncached years/outages stay blank)
+                                    var segments: [[CGPoint]] = []
+                                    var curSeg: [CGPoint] = []
+                                    var prevEpoch: Double = -.infinity
+                                    for p in visible {
+                                        let ep = Double(p.epochMs)
+                                        if !curSeg.isEmpty && ep - prevEpoch > 4 * kMsPerDay {
+                                            if curSeg.count > 1 { segments.append(curSeg) }
+                                            curSeg = []
+                                        }
+                                        let x = center + CGFloat((ep - curMs) / mpp)
                                         let y = ch - 10 - CGFloat(min(max(p.value, 0), 1)) * (ch - 24)
-                                        return CGPoint(x: x, y: y)
+                                        curSeg.append(CGPoint(x: x, y: y))
+                                        prevEpoch = ep
                                     }
-                                    var fillP = Path()
-                                    var lineP = Path()
-                                    fillP.move(to: CGPoint(x: pts[0].x, y: ch))
-                                    pts.forEach { fillP.addLine(to: $0) }
-                                    fillP.addLine(to: CGPoint(x: pts.last!.x, y: ch))
-                                    fillP.closeSubpath()
-                                    lineP.move(to: pts[0])
-                                    pts.dropFirst().forEach { lineP.addLine(to: $0) }
+                                    if curSeg.count > 1 { segments.append(curSeg) }
 
-                                    layer.fill(
-                                        fillP,
-                                        with: .linearGradient(
-                                            Gradient(colors: [accent.opacity(0.47), accent.opacity(0.08)]),
-                                            startPoint: CGPoint(x: 0, y: 10),
-                                            endPoint: CGPoint(x: 0, y: ch)
+                                    for pts in segments {
+                                        var fillP = Path()
+                                        var lineP = Path()
+                                        fillP.move(to: CGPoint(x: pts[0].x, y: ch))
+                                        pts.forEach { fillP.addLine(to: $0) }
+                                        fillP.addLine(to: CGPoint(x: pts.last!.x, y: ch))
+                                        fillP.closeSubpath()
+                                        lineP.move(to: pts[0])
+                                        pts.dropFirst().forEach { lineP.addLine(to: $0) }
+
+                                        layer.fill(
+                                            fillP,
+                                            with: .linearGradient(
+                                                Gradient(colors: [accent.opacity(0.47), accent.opacity(0.08)]),
+                                                startPoint: CGPoint(x: 0, y: 10),
+                                                endPoint: CGPoint(x: 0, y: ch)
+                                            )
                                         )
-                                    )
-                                    layer.stroke(lineP, with: .color(accent), lineWidth: 1.75)
+                                        layer.stroke(lineP, with: .color(accent), lineWidth: 1.75)
+                                    }
                                 }
                             }
 

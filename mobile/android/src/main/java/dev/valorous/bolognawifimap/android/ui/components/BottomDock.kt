@@ -5,6 +5,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -12,13 +13,21 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
+import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.Map
+import androidx.compose.material.icons.rounded.Percent
+import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -26,8 +35,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.valorous.bolognawifimap.android.ui.theme.BolognaColors
@@ -65,7 +78,7 @@ fun BottomDock(
             .navigationBarsPadding()
             .padding(horizontal = 12.dp, vertical = 10.dp),
     ) {
-        // Floating pill snackbar matching Web `.dock-snackbar`
+        // Floating snackbar matching Web `.dock-snackbar` with tinted squircle view icon
         AnimatedVisibility(
             visible = state.snackbar != null,
             enter = fadeIn() + slideInVertically { it / 2 },
@@ -73,7 +86,28 @@ fun BottomDock(
         ) {
             state.snackbar?.let { snack ->
                 val pillShape = RoundedCornerShape(999.dp)
-                val dotColor = if (snack.actionType == SnackbarAction.Retry) Color(0xFFE53935) else accent
+                val isError = snack.actionType == SnackbarAction.Retry
+                val iconBg = if (isError) {
+                    if (isDark) Color(0xFF5C4100) else Color(0xFFFEF3C7)
+                } else {
+                    BolognaColors.containerFor(state.view, isDark)
+                }
+                val iconFg = if (isError) {
+                    if (isDark) Color(0xFFFDE68A) else Color(0xFFB45309)
+                } else {
+                    BolognaColors.onContainerFor(state.view, isDark)
+                }
+                val iconVector = if (isError) {
+                    Icons.Rounded.WarningAmber
+                } else {
+                    when (state.view) {
+                        ViewType.Crowding -> Icons.Rounded.Groups
+                        ViewType.Attendance -> Icons.Rounded.BarChart
+                        ViewType.Movements -> Icons.AutoMirrored.Rounded.DirectionsWalk
+                        ViewType.Medians -> Icons.Rounded.Percent
+                        ViewType.Areas -> Icons.Rounded.Map
+                    }
+                }
                 Surface(
                     shape = pillShape,
                     color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.96f),
@@ -85,27 +119,67 @@ fun BottomDock(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(9.dp),
-                        modifier = Modifier.padding(start = 14.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.padding(start = 9.dp, end = 10.dp, top = 7.dp, bottom = 7.dp),
                     ) {
                         Box(
+                            contentAlignment = Alignment.Center,
                             modifier = Modifier
-                                .size(8.dp)
-                                .background(dotColor, CircleShape),
-                        )
+                                .size(28.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(iconBg),
+                        ) {
+                            Icon(
+                                imageVector = iconVector,
+                                contentDescription = null,
+                                tint = iconFg,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            if (!isError) {
+                                Canvas(modifier = Modifier.fillMaxSize()) {
+                                    val pad = size.width * 0.21f
+                                    val start = Offset(pad, pad)
+                                    val end = Offset(size.width - pad, size.height - pad)
+                                    drawLine(
+                                        color = iconBg,
+                                        start = start,
+                                        end = end,
+                                        strokeWidth = 3.6.dp.toPx(),
+                                        cap = StrokeCap.Round,
+                                    )
+                                    drawLine(
+                                        color = iconFg,
+                                        start = start,
+                                        end = end,
+                                        strokeWidth = 1.9.dp.toPx(),
+                                        cap = StrokeCap.Round,
+                                    )
+                                }
+                            }
+                        }
                         Text(
                             text = snack.message,
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.Medium,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontSize = 12.5.sp,
+                                lineHeight = 16.sp,
+                                letterSpacing = (-0.1).sp,
+                                fontWeight = FontWeight.Medium,
+                                lineBreak = LineBreak.Heading,
+                            ),
                             color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false),
                         )
                         snack.actionLabel?.let { label ->
                             Text(
                                 text = label,
                                 fontSize = 12.sp,
+                                lineHeight = 15.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = accent,
+                                maxLines = 1,
+                                softWrap = false,
                                 modifier = Modifier
                                     .clip(pillShape)
                                     .background(MaterialTheme.colorScheme.surfaceContainerHigh)
@@ -116,7 +190,7 @@ fun BottomDock(
                                             SnackbarAction.None -> Unit
                                         }
                                     }
-                                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                                    .padding(horizontal = 11.dp, vertical = 5.dp),
                             )
                         }
                     }

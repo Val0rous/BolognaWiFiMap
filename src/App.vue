@@ -24,7 +24,7 @@ import Maps, { type MapsType } from "@/utils/maps";
 import { isContinuousTime, settings } from "@/utils/settings";
 import { isBottomSheetSurfaceActive } from "@/utils/theme";
 import { isInstallModalOpen } from "@/utils/pwa";
-import { calculateDate, getCurrentTime, getLatestExpectedDate } from "@/utils/utils";
+import { calculateDate, dateHourToEpochMs, getCurrentTime, getLatestExpectedDate } from "@/utils/utils";
 import {
   fetchAreas,
   fetchCrowdingAttendance,
@@ -132,14 +132,31 @@ const handleCloseGuide = () => {
   }
 };
 
-// Respect Bologna's daily publish schedule: 3 days ago, or 4 days ago before daily updates publish (<10:00 UTC)
-const expectedLatest = getLatestExpectedDate();
+// Respect Bologna's daily publish schedule (Europe/Rome calendar day, published ~09:30–10:00 UTC):
+// - Crowding / Attendance: 2 days ago (3 between Rome midnight and publish)
+// - Movements / Medians:   3 days ago (4 between Rome midnight and publish)
+const expectedCrowdingLatest = getLatestExpectedDate("crowding");
+const expectedMovementsLatest = getLatestExpectedDate("movements");
 const minDate = ref<string>("2021-01-01");
-const maxDate = ref<string>(expectedLatest);
-const latestDate = ref<string>(expectedLatest);
 const maxCrowdingDate = ref<string | null>(null);
 const maxMovementsDate = ref<string | null>(null);
-const date = ref<string>(expectedLatest);
+const date = ref<string>(expectedCrowdingLatest);
+
+const latestDate = computed<string>(() => {
+  if (view.value === View.Movements || view.value === View.Medians) {
+    return maxMovementsDate.value ?? expectedMovementsLatest;
+  }
+  return maxCrowdingDate.value ?? expectedCrowdingLatest;
+});
+
+const maxDate = computed<string>(() => {
+  const candidates = [
+    expectedCrowdingLatest,
+    maxCrowdingDate.value,
+    maxMovementsDate.value,
+  ].filter((d): d is string => Boolean(d));
+  return candidates.sort()[candidates.length - 1] ?? expectedCrowdingLatest;
+});
 
 // Default time & reset target = exact current local time when Interpolated + Continuous, else HH:00
 const initialTime = getCurrentTime(isContinuousTime.value);
@@ -229,6 +246,7 @@ const yearlyActivity = computed<{ epochMs: number; value: number }[]>(() => {
       if (!p) continue;
       for (let i = 0; i < payload.dates.length; i++) {
         const v = view.value === View.Medians ? (p.m[i] ?? 0) : (p.p[i] ?? 0);
+        if (v <= 0) continue;
         if (v > peak) peak = v;
         rawPoints.push({
           epochMs: Date.parse(`${payload.dates[i]}T12:00:00Z`),
@@ -245,6 +263,7 @@ const yearlyActivity = computed<{ epochMs: number; value: number }[]>(() => {
             : view.value === View.Movements || view.value === View.Medians
               ? (z.in[i] ?? 0) + (z.out[i] ?? 0)
               : (z.c[i] ?? 0);
+        if (v <= 0) continue;
         if (v > peak) peak = v;
         rawPoints.push({
           epochMs: Date.parse(`${payload.dates[i]}T12:00:00Z`),
@@ -261,6 +280,7 @@ const yearlyActivity = computed<{ epochMs: number; value: number }[]>(() => {
 
       for (let i = 0; i < payload.dates.length; i++) {
         const v = series[i] ?? 0;
+        if (v <= 0) continue;
         if (v > peak) peak = v;
         rawPoints.push({
           epochMs: Date.parse(`${payload.dates[i]}T12:00:00Z`),
@@ -271,6 +291,7 @@ const yearlyActivity = computed<{ epochMs: number; value: number }[]>(() => {
   }
 
   if (peak <= 0) return [];
+  rawPoints.sort((a, b) => a.epochMs - b.epochMs);
   return rawPoints.map((p) => ({ epochMs: p.epochMs, value: p.value / peak }));
 });
 
@@ -325,7 +346,7 @@ const dockSnackbar = computed<DockSnackbar | null>(() => {
 
   if (failedDates.value.has(d)) {
     return {
-      message: t("snackbar.fetchError").replace("{date}", d),
+      message: t("snackbar.fetchError"),
       isPending: false,
       jumpDate: null,
       isError: true,
@@ -353,12 +374,12 @@ const dockSnackbar = computed<DockSnackbar | null>(() => {
 
     const metric = view.value === View.Crowding ? t("views.crowding") : t("views.attendance");
     const isPending =
-      Boolean(maxCrowdingDate.value && d > maxCrowdingDate.value) || d > expectedLatest;
+      Boolean(maxCrowdingDate.value && d > maxCrowdingDate.value) || d > expectedCrowdingLatest;
     const template = isPending ? t("snackbar.notPublishedYet") : t("snackbar.noData");
-    const jumpTarget = isPending ? (maxCrowdingDate.value ?? latestDate.value) : null;
+    const jumpTarget = isPending ? (maxCrowdingDate.value ?? expectedCrowdingLatest) : null;
 
     return {
-      message: template.replace("{metric}", metric).replace("{date}", d),
+      message: template.replace("{metric}", metric),
       isPending,
       jumpDate: jumpTarget && jumpTarget !== d ? jumpTarget : null,
     };
@@ -389,12 +410,12 @@ const dockSnackbar = computed<DockSnackbar | null>(() => {
 
     const metric = view.value === View.Movements ? t("views.movements") : t("views.medians");
     const isPending =
-      Boolean(maxMovementsDate.value && d > maxMovementsDate.value) || d > expectedLatest;
+      Boolean(maxMovementsDate.value && d > maxMovementsDate.value) || d > expectedMovementsLatest;
     const template = isPending ? t("snackbar.notPublishedYet") : t("snackbar.noData");
-    const jumpTarget = isPending ? (maxMovementsDate.value ?? latestDate.value) : null;
+    const jumpTarget = isPending ? (maxMovementsDate.value ?? expectedMovementsLatest) : null;
 
     return {
-      message: template.replace("{metric}", metric).replace("{date}", d),
+      message: template.replace("{metric}", metric),
       isPending,
       jumpDate: jumpTarget && jumpTarget !== d ? jumpTarget : null,
     };
@@ -403,95 +424,123 @@ const dockSnackbar = computed<DockSnackbar | null>(() => {
   return null;
 });
 
-// Compute normalized 24-hour activity curve (0..1) for TimeMachine ribbon,
-// matching the selected Area or Movement in Details (or city-wide when nothing is selected).
-// Returns [] in Areas mode (static coverage polygons have no time-series metric).
-const hourlyActivity = computed<number[]>(() => {
+// Compute continuous multi-day normalized hourly activity points (epochMs -> 0..1)
+// strictly from dates ALREADY present in local memory cache (zero extra API requests!).
+// Empty/unloaded days are omitted so the TimeMachine never renders flat zero or placeholder waves.
+const hourlyActivity = computed<{ epochMs: number; value: number }[]>(() => {
   if (view.value === View.Areas) return [];
-  const totals = new Array<number>(24).fill(0);
-  const d = date.value;
   const selZone = selectedAreaId.value;
   const selMov = selectedMovement.value;
 
-  if (selMov) {
-    const arr =
-      view.value === View.Medians
-        ? medians.value[d]?.[selMov.fromId]?.[selMov.toId]
-        : movements.value[d]?.[selMov.fromId]?.[selMov.toId];
-    if (arr) {
-      for (let h = 0; h < 24; h++) totals[h] = arr[h] ?? 0;
-    }
-  } else if (selZone) {
-    if (view.value === View.Crowding) {
-      const arr = crowding.value[d]?.[selZone];
+  const isMov = view.value === View.Movements || view.value === View.Medians;
+  const sourceCache = isMov
+    ? view.value === View.Medians
+      ? medians.value
+      : movements.value
+    : view.value === View.Attendance
+      ? attendance.value
+      : crowding.value;
+
+  const cachedDates = Object.keys(sourceCache).sort();
+  if (cachedDates.length === 0) return [];
+
+  const rawPoints: { epochMs: number; value: number }[] = [];
+  let peak = 0;
+
+  for (const d of cachedDates) {
+    const totals = new Array<number>(24).fill(0);
+
+    if (selMov) {
+      const arr =
+        view.value === View.Medians
+          ? medians.value[d]?.[selMov.fromId]?.[selMov.toId]
+          : movements.value[d]?.[selMov.fromId]?.[selMov.toId];
       if (arr) {
         for (let h = 0; h < 24; h++) totals[h] = arr[h] ?? 0;
       }
-    } else if (view.value === View.Attendance) {
-      const arr = attendance.value[d]?.[selZone];
-      if (arr) {
-        for (let h = 0; h < 24; h++) totals[h] = arr[h] ?? 0;
-      }
-    } else if (view.value === View.Movements || view.value === View.Medians) {
-      const daily = movements.value[d];
-      if (daily) {
-        for (const fromId of Object.keys(daily)) {
-          const dests = daily[fromId];
-          if (!dests) continue;
-          if (fromId === selZone) {
-            for (const toId of Object.keys(dests)) {
-              if (toId === fromId) continue;
-              const arr = dests[toId];
+    } else if (selZone) {
+      if (view.value === View.Crowding) {
+        const arr = crowding.value[d]?.[selZone];
+        if (arr) {
+          for (let h = 0; h < 24; h++) totals[h] = arr[h] ?? 0;
+        }
+      } else if (view.value === View.Attendance) {
+        const arr = attendance.value[d]?.[selZone];
+        if (arr) {
+          for (let h = 0; h < 24; h++) totals[h] = arr[h] ?? 0;
+        }
+      } else if (isMov) {
+        const daily = movements.value[d];
+        if (daily) {
+          for (const fromId of Object.keys(daily)) {
+            const dests = daily[fromId];
+            if (!dests) continue;
+            if (fromId === selZone) {
+              for (const toId of Object.keys(dests)) {
+                if (toId === fromId) continue;
+                const arr = dests[toId];
+                if (!arr) continue;
+                for (let h = 0; h < 24; h++) totals[h] = (totals[h] ?? 0) + (arr[h] ?? 0);
+              }
+            } else if (dests[selZone]) {
+              const arr = dests[selZone];
               if (!arr) continue;
               for (let h = 0; h < 24; h++) totals[h] = (totals[h] ?? 0) + (arr[h] ?? 0);
             }
-          } else if (dests[selZone]) {
-            const arr = dests[selZone];
+          }
+        }
+      }
+    } else if (view.value === View.Crowding) {
+      const dayMap = crowding.value[d];
+      if (dayMap) {
+        for (const zoneId of Object.keys(dayMap)) {
+          const arr = dayMap[zoneId];
+          if (!arr) continue;
+          for (let h = 0; h < 24; h++) totals[h] = (totals[h] ?? 0) + (arr[h] ?? 0);
+        }
+      }
+    } else if (view.value === View.Attendance) {
+      const dayMap = attendance.value[d];
+      if (dayMap) {
+        for (const zoneId of Object.keys(dayMap)) {
+          const arr = dayMap[zoneId];
+          if (!arr) continue;
+          for (let h = 0; h < 24; h++) totals[h] = (totals[h] ?? 0) + (arr[h] ?? 0);
+        }
+      }
+    } else if (isMov) {
+      const dayMap = view.value === View.Movements ? movements.value[d] : medians.value[d];
+      if (dayMap) {
+        for (const fromId of Object.keys(dayMap)) {
+          const dests = dayMap[fromId];
+          if (!dests) continue;
+          for (const toId of Object.keys(dests)) {
+            const arr = dests[toId];
             if (!arr) continue;
             for (let h = 0; h < 24; h++) totals[h] = (totals[h] ?? 0) + (arr[h] ?? 0);
           }
         }
       }
     }
-  } else if (view.value === View.Crowding) {
-    const dayMap = crowding.value[d];
-    if (dayMap) {
-      for (const zoneId of Object.keys(dayMap)) {
-        const arr = dayMap[zoneId];
-        if (!arr) continue;
-        for (let h = 0; h < 24; h++) totals[h] = (totals[h] ?? 0) + (arr[h] ?? 0);
-      }
+
+    let dayPeak = 0;
+    for (let h = 0; h < 24; h++) {
+      if ((totals[h] ?? 0) > dayPeak) dayPeak = totals[h] ?? 0;
     }
-  } else if (view.value === View.Attendance) {
-    const dayMap = attendance.value[d];
-    if (dayMap) {
-      for (const zoneId of Object.keys(dayMap)) {
-        const arr = dayMap[zoneId];
-        if (!arr) continue;
-        for (let h = 0; h < 24; h++) totals[h] = (totals[h] ?? 0) + (arr[h] ?? 0);
-      }
-    }
-  } else if (view.value === View.Movements || view.value === View.Medians) {
-    const dayMap = view.value === View.Movements ? movements.value[d] : medians.value[d];
-    if (dayMap) {
-      for (const fromId of Object.keys(dayMap)) {
-        const dests = dayMap[fromId];
-        if (!dests) continue;
-        for (const toId of Object.keys(dests)) {
-          const arr = dests[toId];
-          if (!arr) continue;
-          for (let h = 0; h < 24; h++) totals[h] = (totals[h] ?? 0) + (arr[h] ?? 0);
-        }
-      }
+    if (dayPeak <= 0) continue;
+    if (dayPeak > peak) peak = dayPeak;
+
+    const baseMs = dateHourToEpochMs(d, 0, 0);
+    for (let h = 0; h < 24; h++) {
+      rawPoints.push({
+        epochMs: baseMs + h * 3_600_000,
+        value: totals[h] ?? 0,
+      });
     }
   }
 
-  let peak = 0;
-  for (const v of totals) {
-    if (v > peak) peak = v;
-  }
-  if (peak <= 0) return totals;
-  return totals.map((v) => v / peak);
+  if (peak <= 0) return [];
+  return rawPoints.map((p) => ({ epochMs: p.epochMs, value: p.value / peak }));
 });
 
 const handleResetToLatest = () => {
@@ -548,17 +597,13 @@ watch(date, (newDate) => {
   }, 120);
 });
 
-// Load precompiled yearly slice JSON for active year & slot (plus previous year for Year-mode boundary continuity)
+// Load precompiled yearly slice JSON for active year & slot only (no speculative extra-year requests)
 let yearlyFetchTimer: ReturnType<typeof setTimeout> | null = null;
 watch([activeYear, activeYearlySlot], ([yr, slot]) => {
   if (yearlyFetchTimer) clearTimeout(yearlyFetchTimer);
   const key = `${yr}:${slot}`;
-  const minYr = Number.parseInt(minDate.value.slice(0, 4), 10) || 2021;
   const run = () => {
     void loadYearlySlice(yr, slot);
-    if (yr - 1 >= minYr && !yearlyStats.value[`${yr - 1}:${slot}`]) {
-      void loadYearlySlice(yr - 1, slot);
-    }
   };
   if (yearlyStats.value[key]) {
     run();
@@ -608,15 +653,12 @@ onMounted(async () => {
       maxCrowdingDate.value = dbMaxCrowd;
       maxMovementsDate.value = dbMaxMov;
 
-      if (earliest) minDate.value = earliest;
+      // Keep full 2021-01-01 archive start date available in TimeMachine & date picker
+      if (earliest && earliest < minDate.value) minDate.value = earliest;
 
-      const dbLatest = dbMaxCrowd ?? dbMaxMov;
-      if (dbLatest) {
-        // Allow scrubbing up to the newest available DB date, while default/reset stays at 3/4 days ago
-        maxDate.value = dbLatest > expectedLatest ? dbLatest : expectedLatest;
-        const defaultDate = dbLatest < expectedLatest ? dbLatest : expectedLatest;
-        latestDate.value = defaultDate;
-        date.value = defaultDate;
+      // Sync initial boot date to actual published latest date if user hasn't scrubbed away yet
+      if (date.value === expectedCrowdingLatest) {
+        date.value = latestDate.value;
       }
     }
 
@@ -624,10 +666,6 @@ onMounted(async () => {
       loadDateData(date.value),
       loadYearlySlice(activeYear.value, activeYearlySlot.value),
     ]);
-    const minYr = Number.parseInt(minDate.value.slice(0, 4), 10) || 2021;
-    if (activeYear.value - 1 >= minYr) {
-      void loadYearlySlice(activeYear.value - 1, activeYearlySlot.value);
-    }
   } finally {
     isBootLoading.value = false;
   }

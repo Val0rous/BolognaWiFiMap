@@ -141,15 +141,22 @@ struct ContentView: View {
                     .padding(.bottom, 16)
                     .transition(.move(edge: .leading).combined(with: .opacity))
                 } else {
-                    VStack {
-                        Spacer()
-                        DetailsSheetView(
-                            store: store,
-                            state: state,
-                            isDark: isDark,
-                            isDesktopPanel: false,
-                            onClose: { store.clearSelection(restoreCamera: true) }
-                        )
+                    GeometryReader { geo in
+                        let halfH = min(geo.size.height * 0.62, 500)
+                        let fullH = max(halfH + 120, geo.size.height - geo.safeAreaInsets.top - 12)
+                        VStack {
+                            Spacer()
+                            DetailsSheetView(
+                                store: store,
+                                state: state,
+                                isDark: isDark,
+                                isDesktopPanel: false,
+                                mobileHalfHeight: halfH,
+                                mobileFullHeight: fullH,
+                                onClose: { store.clearSelection(restoreCamera: true) }
+                            )
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                     .ignoresSafeArea(edges: .bottom)
                     .transition(.move(edge: .bottom).combined(with: .opacity))

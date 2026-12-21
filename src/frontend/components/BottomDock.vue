@@ -4,6 +4,11 @@ import View, { type ViewType } from "@/utils/views";
 import { t } from "@/i18n";
 import TimeMachine from "./TimeMachine.vue";
 import Navbar from "./Navbar.vue";
+import IconMap from "@/components/icons/IconMap.vue";
+import IconCrowding from "@/components/icons/IconCrowding.vue";
+import IconAttendance from "@/components/icons/IconAttendance.vue";
+import IconPassengers from "@/components/icons/IconPassengers.vue";
+import IconMedians from "@/components/icons/IconMedians.vue";
 
 export interface DockSnackbar {
   message: string;
@@ -22,7 +27,7 @@ const props = defineProps<{
   latestHour: number;
   latestMinute: number;
   view: ViewType;
-  hourlyActivity: number[];
+  hourlyActivity: { epochMs: number; value: number }[];
   yearlyActivity: { epochMs: number; value: number }[];
   snackbar: DockSnackbar | null;
 }>();
@@ -51,6 +56,37 @@ const snackbarAccent = computed(() => {
       return "var(--view-areas)";
   }
 });
+
+const snackbarViewClass = computed(() => {
+  if (props.snackbar?.isError) return "warning";
+  switch (props.view) {
+    case View.Crowding:
+      return "crowding";
+    case View.Attendance:
+      return "attendance";
+    case View.Movements:
+      return "movements";
+    case View.Medians:
+      return "medians";
+    default:
+      return "areas";
+  }
+});
+
+const snackbarIconComponent = computed(() => {
+  switch (props.view) {
+    case View.Crowding:
+      return IconCrowding;
+    case View.Attendance:
+      return IconAttendance;
+    case View.Movements:
+      return IconPassengers;
+    case View.Medians:
+      return IconMedians;
+    default:
+      return IconMap;
+  }
+});
 </script>
 
 <template>
@@ -64,9 +100,43 @@ const snackbarAccent = computed(() => {
           aria-live="polite"
         >
           <span
-            class="snackbar-dot"
-            :style="{ backgroundColor: snackbar.isError ? '#e53935' : snackbarAccent }"
-          />
+            class="snackbar-icon"
+            :class="snackbarViewClass"
+            aria-hidden="true"
+          >
+            <svg
+              v-if="snackbar.isError"
+              viewBox="0 -960 960 960"
+              fill="currentColor"
+            >
+              <path
+                d="M109-120q-11 0-20-5.5T75-140q-5-9-5.5-19.5T75-180l370-640q6-10 15.5-15t19.5-5q10 0 19.5 5t15.5 15l370 640q6 10 5.5 20.5T885-140q-5 9-14 14.5t-20 5.5H109Zm371-120q17 0 28.5-11.5T520-280q0-17-11.5-28.5T480-320q-17 0-28.5 11.5T440-280q0 17 11.5 28.5T480-240Zm0-120q17 0 28.5-11.5T520-400v-120q0-17-11.5-28.5T480-560q-17 0-28.5 11.5T440-520v120q0 17 11.5 28.5T480-360Z"
+              />
+            </svg>
+            <template v-else>
+              <component :is="snackbarIconComponent" />
+              <svg class="snackbar-slash" viewBox="0 0 28 28" fill="none">
+                <line
+                  x1="6"
+                  y1="6"
+                  x2="22"
+                  y2="22"
+                  stroke="var(--slash-knockout)"
+                  stroke-width="3.6"
+                  stroke-linecap="round"
+                />
+                <line
+                  x1="6"
+                  y1="6"
+                  x2="22"
+                  y2="22"
+                  stroke="currentColor"
+                  stroke-width="1.9"
+                  stroke-linecap="round"
+                />
+              </svg>
+            </template>
+          </span>
           <span class="snackbar-text">{{ snackbar.message }}</span>
           <button
             v-if="snackbar.isError"
@@ -146,9 +216,9 @@ const snackbarAccent = computed(() => {
   pointer-events: auto;
   display: inline-flex;
   align-items: center;
-  gap: 9px;
+  gap: 10px;
   max-width: 100%;
-  padding: 8px 12px 8px 14px;
+  padding: 7px 10px 7px 9px;
   border-radius: var(--md-shape-pill);
   background: var(--md-surface-container-low);
   backdrop-filter: blur(20px) saturate(1.45);
@@ -157,23 +227,78 @@ const snackbarAccent = computed(() => {
   box-shadow: var(--md-shadow-dock);
   color: var(--md-on-surface);
   font-size: 12.5px;
-  line-height: 1.3;
+  line-height: 1.25;
 
-  .snackbar-dot {
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
+  .snackbar-icon {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 10px;
     flex-shrink: 0;
+
+    :deep(svg:not(.snackbar-slash)) {
+      width: 16px;
+      height: 16px;
+    }
+
+    .snackbar-slash {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+    }
+
+    &.areas {
+      --slash-knockout: var(--view-areas-container);
+      background: var(--view-areas-container);
+      color: var(--view-areas-on-container);
+    }
+    &.crowding {
+      --slash-knockout: var(--view-crowding-container);
+      background: var(--view-crowding-container);
+      color: var(--view-crowding-on-container);
+    }
+    &.attendance {
+      --slash-knockout: var(--view-attendance-container);
+      background: var(--view-attendance-container);
+      color: var(--view-attendance-on-container);
+    }
+    &.movements {
+      --slash-knockout: var(--view-movements-container);
+      background: var(--view-movements-container);
+      color: var(--view-movements-on-container);
+    }
+    &.medians {
+      --slash-knockout: var(--view-medians-container);
+      background: var(--view-medians-container);
+      color: var(--view-medians-on-container);
+    }
+    &.warning {
+      background: #fef3c7;
+      color: #b45309;
+
+      :global(html.dark) & {
+        background: #5c4100;
+        color: #fde68a;
+      }
+    }
   }
 
   .snackbar-text {
     font-weight: 500;
+    letter-spacing: -0.01em;
+    text-wrap: balance;
     color: var(--md-on-surface);
   }
 
   .snackbar-action {
     flex-shrink: 0;
-    padding: 4px 10px;
+    white-space: nowrap;
+    padding: 5px 11px;
     border-radius: var(--md-shape-pill);
     border: none;
     background: var(--md-surface-container-high);

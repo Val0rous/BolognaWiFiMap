@@ -16,7 +16,7 @@ const en = {
     intro:
       "Open Data is public information published freely by institutions under open licenses, so anyone can access, analyze, verify, and build services on top of it without restrictions.",
     bolognaDetail:
-      "Every metric on this map comes from Comune di Bologna's public Wi-Fi datasets: anonymous, aggregated hourly measurements of crowding, attendance, and origin-destination pedestrian flows across 81 city areas, updated daily since 2021.",
+      "Every metric on this map comes directly from Comune di Bologna's public Wi-Fi Open Data, already anonymized and aggregated by zone before publication. Measurements span 81 city areas since 2021 and sync daily, though they are not live: upstream datasets are published with a 2 to 4 day delay.",
     datasetsTitle: "Datasets powering this map",
     datasetCrowdingTitle: "Crowding (Affollamento)",
     datasetCrowding: "Average simultaneous presence measured inside each Wi-Fi area every hour.",
@@ -32,7 +32,7 @@ const en = {
     tabAbout: "About",
     openBtn: "About & how to use Bologna Wi-Fi Map",
     subtitle:
-      "Explore how crowds gather and move across 81 Bologna public Wi-Fi zones, hour by hour from 2021 to today.",
+      "Explore how crowds gather and move across 81 Bologna public Wi-Fi zones, hour by hour since 2021 (published with a 2 to 4 day delay).",
     viewsTitle: "Map Views",
     areasDesc: "All 81 Wi-Fi coverage zones across Bologna. Tap any polygon to inspect its daily and yearly activity.",
     crowdingDesc: "Simultaneous density per zone. Brighter orange and a warm glow highlight the busiest spots.",
@@ -67,7 +67,7 @@ const en = {
       "Built with Vue 3, TypeScript, Hono on Cloudflare Workers, D1 SQLite, and R2 storage with daily automated sync.",
     archPrivacyTitle: "Privacy-first",
     archPrivacyDesc:
-      "Zero ads, zero analytics, and zero cookies. Visited days and charts are cached strictly on your device.",
+      "Zero ads, zero analytics, and zero cookies. All Wi-Fi metrics arrive already anonymized from Bologna Open Data, and cached days stay strictly on your device.",
     sourceCode: "Source code",
     followGithub: "Follow me on GitHub",
     attributionsLabel: "Map & Data Attributions",
@@ -121,6 +121,8 @@ const en = {
     modeArteries: "Streets",
     modeHybrid: "Hybrid",
     modeArcs: "Arcs",
+    fullStreetWidth: "Full street width",
+    fullStreetWidthDesc: "Scale street paths to match real street widths when legible",
     skyline3d: "3D Living Skyline",
     skyline3dDesc: "Extrude Wi-Fi zones vertically based on activity across all 4 data views",
     ambientAnimations: "Ambient animations",
@@ -141,7 +143,11 @@ const en = {
     morning: "Morning",
     afternoon: "Afternoon",
     evening: "Evening",
+    hour: "Hour",
     minutes: "Minutes",
+    dialMode: "Switch to clock dial",
+    keyboardMode: "Switch to keyboard input",
+    minutesLocked: "Minutes fixed to :00 in hourly mode",
   },
   sheet: {
     close: "Close details",
@@ -183,10 +189,10 @@ const en = {
     swapDirection: "Swap direction",
   },
   snackbar: {
-    noData: "No {metric} data recorded for {date}",
-    notPublishedYet: "{metric} data for {date} hasn't been published yet",
+    noData: "No {metric} data for this date",
+    notPublishedYet: "{metric} data not published yet",
     jumpToLatest: "Jump to latest",
-    fetchError: "Couldn't load data for {date}. Check your connection.",
+    fetchError: "Couldn't load data. Check your connection.",
     retry: "Retry",
   },
   loading: {
@@ -248,7 +254,7 @@ const en = {
     dismiss: "Dismiss",
     modalTitle: "Install Bologna Wi-Fi Map",
     modalSubtitle:
-      "Add the app to your device for a smoother, faster way to explore Bologna's live urban twin.",
+      "Add the app to your device for a smoother, faster way to explore Bologna's urban digital twin.",
     benefitsTitle: "Why install?",
     benefitFullscreenTitle: "Full-screen native feel",
     benefitFullscreenDesc: "Launches straight from your home screen or dock with no browser bars.",

@@ -15,18 +15,25 @@ export function addObjectToKey<T extends object>(
   };
 }
 
+export type LatestDateKind = "crowding" | "movements";
+
 /**
- * Compute the latest calendar date expected to have complete published Bologna WiFi data
- * (including Movements, which publishes ~09:01 UTC and syncs via Worker cron at 09:30 UTC):
- * - 3 days ago normally (Europe/Rome calendar day)
- * - 4 days ago before 10:00 UTC (when today's Bologna OpenData updates haven't published yet)
+ * Compute the latest calendar date expected to have published Bologna Wi-Fi data
+ * (Europe/Rome calendar day; Worker syncs daily at 09:30 UTC):
+ * - Crowding / Attendance: 2 days ago normally, 3 days ago between Rome midnight and ~10:00 UTC
+ * - Movements / Medians:   3 days ago normally, 4 days ago between Rome midnight and ~10:00 UTC
  */
-export function getLatestExpectedDate(now = new Date()): string {
+export function getLatestExpectedDate(
+  kind: LatestDateKind = "crowding",
+  now = new Date()
+): string {
   const formatter = new Intl.DateTimeFormat("en-CA", {
     timeZone: "Europe/Rome",
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
+    hour: "2-digit",
+    hourCycle: "h23",
   });
 
   const parts = formatter.formatToParts(now);
@@ -34,7 +41,18 @@ export function getLatestExpectedDate(now = new Date()): string {
     parts.find((p) => p.type === type)?.value ?? "00";
 
   const bolognaToday = `${get("year")}-${get("month")}-${get("day")}`;
-  const lagDays = now.getUTCHours() < 10 ? -4 : -3;
+  const romeHour = Number.parseInt(get("hour"), 10) % 24;
+  // Covers BOTH 00:00..00:59/01:59 Rome time (when UTC is still 22..23 of prev day) AND 00:00..09:59 UTC
+  const beforePublish = now.getUTCHours() < 10 || romeHour < 10;
+
+  const lagDays =
+    kind === "movements"
+      ? beforePublish
+        ? -4
+        : -3
+      : beforePublish
+        ? -3
+        : -2;
 
   return calculateDate(bolognaToday, lagDays);
 }

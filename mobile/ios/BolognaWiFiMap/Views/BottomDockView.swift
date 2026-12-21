@@ -23,14 +23,37 @@ struct BottomDockView: View {
 
         VStack(spacing: 8) {
             if let snack = state.snackbar {
-                let dotColor = snack.actionType == .retry ? Color(hex: 0xE53935) : accent
-                HStack(spacing: 9) {
-                    Circle()
-                        .fill(dotColor)
-                        .frame(width: 8, height: 8)
+                let isError = snack.actionType == .retry
+                let iconBg: Color = isError
+                    ? Color(hex: isDark ? 0x5C4100 : 0xFEF3C7)
+                    : ViewTheme.container(for: state.view, dark: isDark)
+                let iconFg: Color = isError
+                    ? Color(hex: isDark ? 0xFDE68A : 0xB45309)
+                    : ViewTheme.onContainer(for: state.view, dark: isDark)
+                HStack(spacing: 10) {
+                    ZStack {
+                        Image(systemName: isError ? "exclamationmark.triangle.fill" : ViewTheme.sfSymbol(for: state.view))
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(iconFg)
+                        if !isError {
+                            Canvas { ctx, sz in
+                                let pad = sz.width * 0.21
+                                var p = Path()
+                                p.move(to: CGPoint(x: pad, y: pad))
+                                p.addLine(to: CGPoint(x: sz.width - pad, y: sz.height - pad))
+                                ctx.stroke(p, with: .color(iconBg), style: StrokeStyle(lineWidth: 3.6, lineCap: .round))
+                                ctx.stroke(p, with: .color(iconFg), style: StrokeStyle(lineWidth: 1.9, lineCap: .round))
+                            }
+                        }
+                    }
+                    .frame(width: 28, height: 28)
+                    .background(iconBg, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                     Text(snack.message)
                         .font(.system(size: 12.5, weight: .medium))
-                        .foregroundStyle(.primary)
+                        .lineSpacing(1.5)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .foregroundStyle(isDark ? Color(hex: 0xF5F7FC) : Color(hex: 0x141820))
 
                     if let actionLabel = snack.actionLabel {
                         Button {
@@ -42,20 +65,27 @@ struct BottomDockView: View {
                         } label: {
                             Text(actionLabel)
                                 .font(.system(size: 12, weight: .bold))
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
                                 .foregroundStyle(accent)
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 4)
-                                .background(Color.primary.opacity(isDark ? 0.12 : 0.08), in: Capsule())
+                                .padding(.horizontal, 11)
+                                .padding(.vertical, 5)
+                                .background(Color.primary.opacity(isDark ? 0.14 : 0.08), in: Capsule())
                         }
                         .buttonStyle(.plain)
                     }
                 }
-                .padding(.leading, 14)
-                .padding(.trailing, 12)
-                .padding(.vertical, 8)
-                .background(.ultraThinMaterial, in: Capsule())
-                .overlay(Capsule().strokeBorder(.white.opacity(isDark ? 0.14 : 0.45), lineWidth: 1))
-                .shadow(color: .black.opacity(isDark ? 0.35 : 0.12), radius: 10, y: 4)
+                .padding(.leading, 9)
+                .padding(.trailing, 10)
+                .padding(.vertical, 7)
+                .background {
+                    ZStack {
+                        Capsule().fill(.regularMaterial)
+                        Capsule().fill(isDark ? Color(hex: 0x0E121A, alpha: 0.68) : Color(hex: 0xFFFFFF, alpha: 0.78))
+                    }
+                }
+                .overlay(Capsule().strokeBorder(.white.opacity(isDark ? 0.16 : 0.48), lineWidth: 1))
+                .shadow(color: .black.opacity(isDark ? 0.38 : 0.14), radius: 10, y: 4)
             }
 
             VStack(spacing: 0) {

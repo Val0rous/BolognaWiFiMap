@@ -137,6 +137,13 @@ actual object PlatformContext {
         return "$y-$m-$d"
     }
 
+    actual fun currentRomeHour(): Int {
+        val cal = NSCalendar.currentCalendar
+        cal.timeZone = NSTimeZone.timeZoneWithName("Europe/Rome") ?: NSTimeZone.timeZoneWithName("UTC")!!
+        val comps = cal.components(NSCalendarUnitHour, fromDate = NSDate())
+        return comps.hour.toInt()
+    }
+
     actual fun currentLocalHourMinute(): Pair<Int, Int> {
         val cal = NSCalendar.currentCalendar
         val comps = cal.components(NSCalendarUnitHour or NSCalendarUnitMinute, fromDate = NSDate())

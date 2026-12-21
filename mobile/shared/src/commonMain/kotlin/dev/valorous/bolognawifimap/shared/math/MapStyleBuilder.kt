@@ -330,7 +330,7 @@ object MapStyleBuilder {
             })
         })
 
-        // 5. Movements / Street Arteries / Arcs lines
+        // 5. Movements / Street Arteries / Arcs lines (supports real-world full street widths when street_width_m > 0)
         layers.add(buildJsonObject {
             put("id", LAYER_MOVEMENTS_LINE)
             put("type", "line")
@@ -346,11 +346,13 @@ object MapStyleBuilder {
             })
             put("paint", buildJsonObject {
                 put("line-color", buildJsonArray { add(JsonPrimitive("get")); add(JsonPrimitive("color")) })
-                put("line-width", buildJsonArray { add(JsonPrimitive("get")); add(JsonPrimitive("weight")) })
+                put("line-width", buildMovementWidthExpr(selectedBoost = 0.0))
                 put("line-opacity", buildJsonArray {
                     add(JsonPrimitive("case"))
                     add(buildJsonArray { add(JsonPrimitive("boolean")); add(buildJsonArray { add(JsonPrimitive("get")); add(JsonPrimitive("dimmed")) }); add(JsonPrimitive(false)) })
                     add(JsonPrimitive(0.18))
+                    add(buildJsonArray { add(JsonPrimitive(">")); add(buildJsonArray { add(JsonPrimitive("coalesce")); add(buildJsonArray { add(JsonPrimitive("get")); add(JsonPrimitive("street_width_m")) }); add(JsonPrimitive(0)) }); add(JsonPrimitive(0)) })
+                    add(JsonPrimitive(0.72))
                     add(JsonPrimitive(0.84))
                 })
             })
@@ -372,29 +374,162 @@ object MapStyleBuilder {
             })
             put("paint", buildJsonObject {
                 put("line-color", buildJsonArray { add(JsonPrimitive("get")); add(JsonPrimitive("color")) })
-                put("line-width", buildJsonArray {
-                    add(JsonPrimitive("+"))
-                    add(buildJsonArray { add(JsonPrimitive("get")); add(JsonPrimitive("weight")) })
-                    add(JsonPrimitive(2.2))
+                put("line-width", buildMovementWidthExpr(selectedBoost = 2.2))
+                put("line-opacity", buildJsonArray {
+                    add(JsonPrimitive("case"))
+                    add(buildJsonArray { add(JsonPrimitive(">")); add(buildJsonArray { add(JsonPrimitive("coalesce")); add(buildJsonArray { add(JsonPrimitive("get")); add(JsonPrimitive("street_width_m")) }); add(JsonPrimitive(0)) }); add(JsonPrimitive(0)) })
+                    add(JsonPrimitive(0.9))
+                    add(JsonPrimitive(1.0))
                 })
-                put("line-opacity", 1.0)
             })
         })
 
-        // 7. Animated directional movement packets
+        // 7. Animated directional movement packets (exponential real-world zoom scaling + proximity cap)
         layers.add(buildJsonObject {
             put("id", LAYER_PACKETS_CIRCLE)
             put("type", "circle")
             put("source", PACKETS_SOURCE)
             put("paint", buildJsonObject {
                 put("circle-color", "#ffffff")
-                put("circle-radius", buildJsonArray { add(JsonPrimitive("get")); add(JsonPrimitive("radius")) })
+                put("circle-radius", buildPacketRadiusExpr())
                 put("circle-opacity", buildJsonArray { add(JsonPrimitive("get")); add(JsonPrimitive("opacity")) })
                 put("circle-stroke-color", buildJsonArray { add(JsonPrimitive("get")); add(JsonPrimitive("color")) })
-                put("circle-stroke-width", 2.0)
+                put("circle-stroke-width", buildJsonArray {
+                    add(JsonPrimitive("interpolate"))
+                    add(buildJsonArray { add(JsonPrimitive("linear")) })
+                    add(buildJsonArray { add(JsonPrimitive("zoom")) })
+                    add(JsonPrimitive(12.6))
+                    add(JsonPrimitive(1.2))
+                    add(JsonPrimitive(16.5))
+                    add(JsonPrimitive(1.8))
+                    add(JsonPrimitive(19.5))
+                    add(JsonPrimitive(2.4))
+                })
             })
         })
 
         return layers
+    }
+
+    /**
+     * Zoom-interpolated packet radius matching Bologna's real-world ground scale (base 2) when
+     * `packet_radius_m > 0`, falling back to compact pixel `radius` for close endpoints, capped
+     * cleanly at high zoom.
+     */
+    private fun buildPacketRadiusExpr(): JsonArray {
+        val getRadius = buildJsonArray { add(JsonPrimitive("get")); add(JsonPrimitive("radius")) }
+        val getPacketM = buildJsonArray {
+            add(JsonPrimitive("coalesce"))
+            add(buildJsonArray { add(JsonPrimitive("get")); add(JsonPrimitive("packet_radius_m")) })
+            add(JsonPrimitive(0))
+        }
+        val hasRealScale = buildJsonArray {
+            add(JsonPrimitive(">"))
+            add(getPacketM)
+            add(JsonPrimitive(0))
+        }
+        fun scaledStd(mult: Double): JsonArray =
+            if (mult == 1.0) getRadius else buildJsonArray {
+                add(JsonPrimitive("*")); add(getRadius); add(JsonPrimitive(mult))
+            }
+        fun scaledReal(pxPerMeter: Double, maxPx: Double): JsonArray = buildJsonArray {
+            add(JsonPrimitive("min"))
+            add(JsonPrimitive(maxPx))
+            add(buildJsonArray { add(JsonPrimitive("*")); add(getPacketM); add(JsonPrimitive(pxPerMeter)) })
+        }
+        fun stopExpr(realExpr: JsonArray, stdExpr: JsonArray): JsonArray = buildJsonArray {
+            add(JsonPrimitive("case"))
+            add(hasRealScale)
+            add(realExpr)
+            add(stdExpr)
+        }
+
+        return buildJsonArray {
+            add(JsonPrimitive("interpolate"))
+            add(buildJsonArray { add(JsonPrimitive("exponential")); add(JsonPrimitive(2)) })
+            add(buildJsonArray { add(JsonPrimitive("zoom")) })
+            add(JsonPrimitive(12.6))
+            add(stopExpr(
+                buildJsonArray { add(JsonPrimitive("max")); add(scaledStd(1.0)); add(scaledReal(0.22, 4.5)) },
+                scaledStd(1.0),
+            ))
+            add(JsonPrimitive(15.0))
+            add(stopExpr(
+                buildJsonArray { add(JsonPrimitive("max")); add(scaledStd(1.2)); add(scaledReal(0.55, 5.8)) },
+                scaledStd(1.3),
+            ))
+            add(JsonPrimitive(16.5))
+            add(stopExpr(scaledReal(1.25, 7.6), scaledStd(1.55)))
+            add(JsonPrimitive(18.0))
+            add(stopExpr(scaledReal(2.35, 9.8), scaledStd(1.85)))
+            add(JsonPrimitive(19.5))
+            add(stopExpr(scaledReal(3.2, 12.0), scaledStd(2.05)))
+        }
+    }
+
+    /**
+     * Build a MapLibre zoom-interpolated `line-width` expression that switches seamlessly to
+     * real-world street widths (meters -> px at Bologna 44.5 deg N) when `street_width_m > 0`,
+     * capped cleanly at high zoom so the map remains readable.
+     */
+    private fun buildMovementWidthExpr(selectedBoost: Double): JsonArray {
+        val getWeight = buildJsonArray { add(JsonPrimitive("get")); add(JsonPrimitive("weight")) }
+        val getStreetM = buildJsonArray {
+            add(JsonPrimitive("coalesce"))
+            add(buildJsonArray { add(JsonPrimitive("get")); add(JsonPrimitive("street_width_m")) })
+            add(JsonPrimitive(0))
+        }
+        val hasStreetWidth = buildJsonArray {
+            add(JsonPrimitive(">"))
+            add(getStreetM)
+            add(JsonPrimitive(0))
+        }
+        fun scaledWeight(mult: Double): JsonArray {
+            val base = if (mult == 1.0) getWeight else buildJsonArray {
+                add(JsonPrimitive("*")); add(getWeight); add(JsonPrimitive(mult))
+            }
+            return if (selectedBoost > 0.0) {
+                buildJsonArray { add(JsonPrimitive("+")); add(base); add(JsonPrimitive(selectedBoost)) }
+            } else base
+        }
+        fun scaledStreet(pxPerMeter: Double, maxPx: Double? = null): JsonArray {
+            val raw = buildJsonArray {
+                add(JsonPrimitive("*")); add(getStreetM); add(JsonPrimitive(pxPerMeter))
+            }
+            val boosted = if (selectedBoost > 0.0) {
+                buildJsonArray { add(JsonPrimitive("+")); add(raw); add(JsonPrimitive(selectedBoost * 0.7)) }
+            } else raw
+            return if (maxPx != null) {
+                buildJsonArray { add(JsonPrimitive("min")); add(JsonPrimitive(maxPx)); add(boosted) }
+            } else boosted
+        }
+        fun stopExpr(fullExpr: JsonArray, stdExpr: JsonArray): JsonArray = buildJsonArray {
+            add(JsonPrimitive("case"))
+            add(hasStreetWidth)
+            add(fullExpr)
+            add(stdExpr)
+        }
+
+        return buildJsonArray {
+            add(JsonPrimitive("interpolate"))
+            add(buildJsonArray { add(JsonPrimitive("exponential")); add(JsonPrimitive(2)) })
+            add(buildJsonArray { add(JsonPrimitive("zoom")) })
+            add(JsonPrimitive(12.6))
+            add(stopExpr(
+                buildJsonArray { add(JsonPrimitive("max")); add(scaledWeight(1.0)); add(scaledStreet(0.16)) },
+                scaledWeight(1.0),
+            ))
+            add(JsonPrimitive(15.0))
+            add(stopExpr(
+                buildJsonArray { add(JsonPrimitive("max")); add(scaledWeight(1.1)); add(scaledStreet(0.42)) },
+                scaledWeight(1.35),
+            ))
+            add(JsonPrimitive(16.5))
+            add(stopExpr(scaledStreet(1.15, maxPx = 16.0), scaledWeight(1.65)))
+            add(JsonPrimitive(18.0))
+            add(stopExpr(scaledStreet(2.35, maxPx = 24.0), scaledWeight(2.0)))
+            add(JsonPrimitive(19.5))
+            add(stopExpr(scaledStreet(3.4, maxPx = 30.0), scaledWeight(2.2)))
+        }
     }
 }

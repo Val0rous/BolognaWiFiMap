@@ -470,6 +470,20 @@ function startAmbientLoop() {
             ? 1.2
             : 1.5 + passNorm * 1.1;
 
+        // Real-world packet radius (meters) with proximity guardrails across both street & arc modes
+        let packetRadiusM = 0;
+        if (!arc.dimmed && (arc.distanceMeters <= 0 || arc.distanceMeters >= 130)) {
+          let meters = arc.selected ? 3.1 : 2.0 + Math.min(0.95, arc.weight * 0.14);
+          if (settings.fullStreetWidth) meters *= 1.24;
+          if (arc.distanceMeters > 0) {
+            const distScale = Math.min(1, Math.max(0.45, (arc.distanceMeters - 110) / 170));
+            meters = Math.min(meters * distScale, arc.distanceMeters * 0.015);
+          }
+          if (meters >= 1.3) {
+            packetRadiusM = Math.round(meters * 10) / 10;
+          }
+        }
+
         // Incremental phase integration avoids phase jumps when periodMs interpolates smoothly!
         const prevPhase = arcPhases.get(arc.arcKey) ?? ((i * 0.37) % 1);
         const phase = (prevPhase + dtMs / periodMs) % 1;
@@ -493,6 +507,7 @@ function startAmbientLoop() {
             properties: {
               color: arc.color,
               radius: baseRadius,
+              packet_radius_m: packetRadiusM,
               opacity,
               selected: arc.selected,
             },
@@ -646,6 +661,7 @@ function syncGeoJsonSources() {
       selectedMovement: props.selectedMovement,
       hoveredArcKey,
       pathMode: settings.movementPathMode,
+      fullStreetWidth: settings.fullStreetWidth,
       streetRoutes: streetRoutes.value,
     });
     movementsSource.setData(builtMov.geoJson);
@@ -828,7 +844,7 @@ function mountDataLayers(m: maplibregl.Map) {
         "line-color": isDark.value ? "#FFFFFF" : "#111827",
         "line-width": [
           "interpolate",
-          ["linear"],
+          ["exponential", 2],
           ["zoom"],
           12.6,
           [
@@ -837,19 +853,57 @@ function mountDataLayers(m: maplibregl.Map) {
             ["+", ["get", "weight"], 6],
             ["+", ["get", "weight"], 3.5],
           ],
-          15.5,
+          15.0,
           [
             "case",
+            [">", ["coalesce", ["get", "street_width_m"], 0], 0],
+            [
+              "+",
+              ["max", ["*", ["get", "weight"], 1.1], ["*", ["get", "street_width_m"], 0.42]],
+              ["case", ["boolean", ["get", "selected"], false], 6.5, 4],
+            ],
             ["boolean", ["get", "selected"], false],
-            ["+", ["*", ["get", "weight"], 1.45], 7.5],
-            ["+", ["*", ["get", "weight"], 1.45], 4.5],
+            ["+", ["*", ["get", "weight"], 1.35], 7],
+            ["+", ["*", ["get", "weight"], 1.35], 4.2],
+          ],
+          16.5,
+          [
+            "case",
+            [">", ["coalesce", ["get", "street_width_m"], 0], 0],
+            [
+              "+",
+              ["min", 16, ["*", ["get", "street_width_m"], 1.15]],
+              ["case", ["boolean", ["get", "selected"], false], 6.5, 4],
+            ],
+            ["boolean", ["get", "selected"], false],
+            ["+", ["*", ["get", "weight"], 1.65], 8],
+            ["+", ["*", ["get", "weight"], 1.65], 4.8],
           ],
           18,
           [
             "case",
+            [">", ["coalesce", ["get", "street_width_m"], 0], 0],
+            [
+              "+",
+              ["min", 24, ["*", ["get", "street_width_m"], 2.35]],
+              ["case", ["boolean", ["get", "selected"], false], 7, 4.5],
+            ],
             ["boolean", ["get", "selected"], false],
             ["+", ["*", ["get", "weight"], 2], 9],
             ["+", ["*", ["get", "weight"], 2], 5.5],
+          ],
+          19.5,
+          [
+            "case",
+            [">", ["coalesce", ["get", "street_width_m"], 0], 0],
+            [
+              "+",
+              ["min", 30, ["*", ["get", "street_width_m"], 3.4]],
+              ["case", ["boolean", ["get", "selected"], false], 7.5, 5],
+            ],
+            ["boolean", ["get", "selected"], false],
+            ["+", ["*", ["get", "weight"], 2.2], 9.5],
+            ["+", ["*", ["get", "weight"], 2.2], 6],
           ],
         ],
         "line-opacity": [
@@ -875,7 +929,7 @@ function mountDataLayers(m: maplibregl.Map) {
         "line-color": ["get", "color"],
         "line-width": [
           "interpolate",
-          ["linear"],
+          ["exponential", 2],
           ["zoom"],
           12.6,
           [
@@ -886,33 +940,105 @@ function mountDataLayers(m: maplibregl.Map) {
             ["+", ["get", "weight"], 1.4],
             ["get", "weight"],
           ],
-          15.5,
+          15.0,
           [
             "case",
+            [">", ["coalesce", ["get", "street_width_m"], 0], 0],
+            [
+              "+",
+              ["max", ["*", ["get", "weight"], 1.1], ["*", ["get", "street_width_m"], 0.42]],
+              [
+                "case",
+                ["boolean", ["get", "selected"], false],
+                2,
+                ["boolean", ["get", "hovered"], false],
+                1,
+                0,
+              ],
+            ],
             ["boolean", ["get", "selected"], false],
-            ["+", ["*", ["get", "weight"], 1.45], 3.2],
+            ["+", ["*", ["get", "weight"], 1.35], 3],
             ["boolean", ["get", "hovered"], false],
-            ["+", ["*", ["get", "weight"], 1.45], 1.8],
-            ["*", ["get", "weight"], 1.45],
+            ["+", ["*", ["get", "weight"], 1.35], 1.6],
+            ["*", ["get", "weight"], 1.35],
+          ],
+          16.5,
+          [
+            "case",
+            [">", ["coalesce", ["get", "street_width_m"], 0], 0],
+            [
+              "+",
+              ["min", 16, ["*", ["get", "street_width_m"], 1.15]],
+              [
+                "case",
+                ["boolean", ["get", "selected"], false],
+                1.8,
+                ["boolean", ["get", "hovered"], false],
+                1,
+                0,
+              ],
+            ],
+            ["boolean", ["get", "selected"], false],
+            ["+", ["*", ["get", "weight"], 1.65], 3.5],
+            ["boolean", ["get", "hovered"], false],
+            ["+", ["*", ["get", "weight"], 1.65], 2],
+            ["*", ["get", "weight"], 1.65],
           ],
           18,
           [
             "case",
+            [">", ["coalesce", ["get", "street_width_m"], 0], 0],
+            [
+              "+",
+              ["min", 24, ["*", ["get", "street_width_m"], 2.35]],
+              [
+                "case",
+                ["boolean", ["get", "selected"], false],
+                2,
+                ["boolean", ["get", "hovered"], false],
+                1.2,
+                0,
+              ],
+            ],
             ["boolean", ["get", "selected"], false],
             ["+", ["*", ["get", "weight"], 2], 4],
             ["boolean", ["get", "hovered"], false],
             ["+", ["*", ["get", "weight"], 2], 2.2],
             ["*", ["get", "weight"], 2],
           ],
+          19.5,
+          [
+            "case",
+            [">", ["coalesce", ["get", "street_width_m"], 0], 0],
+            [
+              "+",
+              ["min", 30, ["*", ["get", "street_width_m"], 3.4]],
+              [
+                "case",
+                ["boolean", ["get", "selected"], false],
+                2,
+                ["boolean", ["get", "hovered"], false],
+                1.2,
+                0,
+              ],
+            ],
+            ["boolean", ["get", "selected"], false],
+            ["+", ["*", ["get", "weight"], 2.2], 4.2],
+            ["boolean", ["get", "hovered"], false],
+            ["+", ["*", ["get", "weight"], 2.2], 2.4],
+            ["*", ["get", "weight"], 2.2],
+          ],
         ],
         "line-opacity": [
           "case",
           ["boolean", ["get", "selected"], false],
-          1,
+          ["case", [">", ["coalesce", ["get", "street_width_m"], 0], 0], 0.9, 1],
           ["boolean", ["get", "hovered"], false],
-          0.98,
+          0.96,
           ["boolean", ["get", "dimmed"], false],
           0.18,
+          [">", ["coalesce", ["get", "street_width_m"], 0], 0],
+          0.72,
           0.84,
         ],
       },
@@ -927,14 +1053,43 @@ function mountDataLayers(m: maplibregl.Map) {
       paint: {
         "circle-radius": [
           "interpolate",
-          ["linear"],
+          ["exponential", 2],
           ["zoom"],
           12.6,
-          ["*", ["get", "radius"], 1.75],
-          15.5,
-          ["*", ["get", "radius"], 2.55],
+          [
+            "case",
+            [">", ["coalesce", ["get", "packet_radius_m"], 0], 0],
+            ["max", ["*", ["get", "radius"], 1.75], ["min", 8.5, ["*", ["get", "packet_radius_m"], 0.42]]],
+            ["*", ["get", "radius"], 1.75],
+          ],
+          15.0,
+          [
+            "case",
+            [">", ["coalesce", ["get", "packet_radius_m"], 0], 0],
+            ["max", ["*", ["get", "radius"], 2.3], ["min", 11.5, ["*", ["get", "packet_radius_m"], 1.05]]],
+            ["*", ["get", "radius"], 2.3],
+          ],
+          16.5,
+          [
+            "case",
+            [">", ["coalesce", ["get", "packet_radius_m"], 0], 0],
+            ["min", 15, ["*", ["get", "packet_radius_m"], 2.4]],
+            ["*", ["get", "radius"], 2.8],
+          ],
           18,
-          ["*", ["get", "radius"], 3.4],
+          [
+            "case",
+            [">", ["coalesce", ["get", "packet_radius_m"], 0], 0],
+            ["min", 19.5, ["*", ["get", "packet_radius_m"], 4.4]],
+            ["*", ["get", "radius"], 3.4],
+          ],
+          19.5,
+          [
+            "case",
+            [">", ["coalesce", ["get", "packet_radius_m"], 0], 0],
+            ["min", 24, ["*", ["get", "packet_radius_m"], 6.0]],
+            ["*", ["get", "radius"], 3.8],
+          ],
         ],
         "circle-color": ["get", "color"],
         "circle-opacity": ["*", ["get", "opacity"], 0.26],
@@ -951,14 +1106,43 @@ function mountDataLayers(m: maplibregl.Map) {
       paint: {
         "circle-radius": [
           "interpolate",
-          ["linear"],
+          ["exponential", 2],
           ["zoom"],
           12.6,
-          ["get", "radius"],
-          15.5,
-          ["*", ["get", "radius"], 1.45],
+          [
+            "case",
+            [">", ["coalesce", ["get", "packet_radius_m"], 0], 0],
+            ["max", ["get", "radius"], ["min", 4.5, ["*", ["get", "packet_radius_m"], 0.22]]],
+            ["get", "radius"],
+          ],
+          15.0,
+          [
+            "case",
+            [">", ["coalesce", ["get", "packet_radius_m"], 0], 0],
+            ["max", ["*", ["get", "radius"], 1.2], ["min", 5.8, ["*", ["get", "packet_radius_m"], 0.55]]],
+            ["*", ["get", "radius"], 1.3],
+          ],
+          16.5,
+          [
+            "case",
+            [">", ["coalesce", ["get", "packet_radius_m"], 0], 0],
+            ["min", 7.6, ["*", ["get", "packet_radius_m"], 1.25]],
+            ["*", ["get", "radius"], 1.55],
+          ],
           18,
-          ["*", ["get", "radius"], 1.95],
+          [
+            "case",
+            [">", ["coalesce", ["get", "packet_radius_m"], 0], 0],
+            ["min", 9.8, ["*", ["get", "packet_radius_m"], 2.35]],
+            ["*", ["get", "radius"], 1.85],
+          ],
+          19.5,
+          [
+            "case",
+            [">", ["coalesce", ["get", "packet_radius_m"], 0], 0],
+            ["min", 12, ["*", ["get", "packet_radius_m"], 3.2]],
+            ["*", ["get", "radius"], 2.05],
+          ],
         ],
         "circle-color": "#FFFFFF",
         "circle-stroke-color": ["get", "color"],
@@ -967,9 +1151,11 @@ function mountDataLayers(m: maplibregl.Map) {
           ["linear"],
           ["zoom"],
           12.6,
-          1.0,
-          18,
-          1.8,
+          1.1,
+          16.5,
+          1.7,
+          19.5,
+          2.3,
         ],
         "circle-opacity": ["get", "opacity"],
         "circle-stroke-opacity": ["get", "opacity"],
@@ -1299,9 +1485,145 @@ onMounted(() => {
   m.getCanvas().addEventListener("mouseleave", clearHoverState);
   m.on("dragstart", clearHoverState);
   m.on("zoomstart", clearHoverState);
-  m.on("touchstart", clearHoverState);
+
+  // Mobile long-press preview: hold on any area (~380ms) to show the same brief recap card as desktop hover
+  let longPressTimer: ReturnType<typeof setTimeout> | null = null;
+  let previewAutoHideTimer: ReturnType<typeof setTimeout> | null = null;
+  let longPressStartX = 0;
+  let longPressStartY = 0;
+  let suppressNextClickUntil = 0;
+
+  const cancelLongPress = () => {
+    if (longPressTimer) {
+      clearTimeout(longPressTimer);
+      longPressTimer = null;
+    }
+  };
+
+  const clearPreviewWithTimer = () => {
+    if (previewAutoHideTimer) {
+      clearTimeout(previewAutoHideTimer);
+      previewAutoHideTimer = null;
+    }
+    clearHoverState();
+  };
+
+  const canvasEl = m.getCanvas();
+  canvasEl.addEventListener(
+    "touchstart",
+    (e: TouchEvent) => {
+      cancelLongPress();
+      clearPreviewWithTimer();
+      if (e.touches.length !== 1 || !layersReady) return;
+      const touch = e.touches[0]!;
+      const rect = canvasEl.getBoundingClientRect();
+      const px = touch.clientX - rect.left;
+      const py = touch.clientY - rect.top;
+      longPressStartX = touch.clientX;
+      longPressStartY = touch.clientY;
+
+      longPressTimer = setTimeout(() => {
+        longPressTimer = null;
+        const tipY = Math.max(82, py - 24);
+        const scheduleAutoHide = () => {
+          suppressNextClickUntil = performance.now() + 450;
+          if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
+            navigator.vibrate(12);
+          }
+          previewAutoHideTimer = setTimeout(() => {
+            previewAutoHideTimer = null;
+            clearHoverState();
+          }, 3800);
+        };
+
+        // 1. Check movement arcs / street corridors first (matching desktop hover)
+        if (
+          (props.view === View.Movements || props.view === View.Medians) &&
+          m.getLayer("movements-hit")
+        ) {
+          const hitPad = 14;
+          const movHits = m.queryRenderedFeatures(
+            [
+              [px - hitPad, py - hitPad],
+              [px + hitPad, py + hitPad],
+            ],
+            { layers: ["movements-hit"] }
+          );
+          const hit = movHits[0];
+          if (hit?.properties) {
+            const key = String(hit.properties["arc_key"] ?? "");
+            const fromId = String(hit.properties["from_id"] ?? "");
+            const toId = String(hit.properties["to_id"] ?? "");
+            const isCorridor = Boolean(hit.properties["is_corridor"]);
+            if (key && fromId && toId) {
+              setHoveredArea(null);
+              setHoveredArc(key);
+              if (isCorridor) {
+                hoverTarget.value = {
+                  kind: "corridor",
+                  streetName: String(hit.properties["street_name"] ?? ""),
+                  fromId,
+                  toId,
+                  value: Number(hit.properties["value"] ?? 0),
+                  x: px,
+                  y: tipY,
+                };
+              } else {
+                hoverTarget.value = {
+                  kind: "movement",
+                  fromId,
+                  toId,
+                  x: px,
+                  y: tipY,
+                };
+              }
+              scheduleAutoHide();
+              return;
+            }
+          }
+        }
+
+        // 2. Fallback to areas (including 3D elevated polygons)
+        const zoneId = findAreaAtPoint(new maplibregl.Point(px, py));
+        if (!zoneId) return;
+        setHoveredArc(null);
+        setHoveredArea(zoneId);
+        hoverTarget.value = {
+          kind: "area",
+          zoneId,
+          x: px,
+          y: tipY,
+        };
+        scheduleAutoHide();
+      }, 380);
+    },
+    { passive: true }
+  );
+
+  canvasEl.addEventListener(
+    "touchmove",
+    (e: TouchEvent) => {
+      if (!longPressTimer) return;
+      if (e.touches.length !== 1) {
+        cancelLongPress();
+        return;
+      }
+      const touch = e.touches[0]!;
+      const dx = touch.clientX - longPressStartX;
+      const dy = touch.clientY - longPressStartY;
+      if (dx * dx + dy * dy > 100) {
+        cancelLongPress();
+      }
+    },
+    { passive: true }
+  );
+
+  canvasEl.addEventListener("touchend", cancelLongPress, { passive: true });
+  canvasEl.addEventListener("touchcancel", cancelLongPress, { passive: true });
 
   m.on("click", (e) => {
+    if (performance.now() < suppressNextClickUntil) return;
+    clearPreviewWithTimer();
     if (
       (props.view === View.Movements || props.view === View.Medians) &&
       m.getLayer("movements-hit")
@@ -1412,6 +1734,7 @@ watch(
     () => props.minute,
     () => settings.dataMode,
     () => settings.movementPathMode,
+    () => settings.fullStreetWidth,
     () => streetRoutes.value,
     () => props.crowding,
     () => props.attendance,

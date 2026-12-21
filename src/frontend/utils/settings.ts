@@ -9,6 +9,7 @@ export interface AppSettings {
   dataMode: DataDisplayMode;
   timeScrubMode: TimeScrubMode;
   movementPathMode: MovementPathMode;
+  fullStreetWidth: boolean;
   skyline3d: boolean;
   ambientAnimations: boolean;
   timelapseSpeed: TimelapseSpeed;
@@ -21,6 +22,7 @@ function loadSettings(): AppSettings {
     dataMode: "interpolated",
     timeScrubMode: "continuous",
     movementPathMode: "arteries",
+    fullStreetWidth: true,
     skyline3d: false,
     ambientAnimations: true,
     timelapseSpeed: 1,
@@ -36,6 +38,7 @@ function loadSettings(): AppSettings {
         parsed.movementPathMode === "hybrid" || parsed.movementPathMode === "arcs"
           ? parsed.movementPathMode
           : "arteries",
+      fullStreetWidth: parsed.fullStreetWidth !== false,
       skyline3d: Boolean(parsed.skyline3d),
       ambientAnimations: parsed.ambientAnimations !== false,
       timelapseSpeed:

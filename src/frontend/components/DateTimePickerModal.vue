@@ -32,6 +32,17 @@ const showYearMonth = ref(false);
 const viewYear = ref<number>(2026);
 const viewMonth = ref<number>(0); // 0..11
 
+// Material 3 Expressive time picker state
+type DialFocus = "hour" | "minute";
+const dialFocus = ref<DialFocus>("hour");
+const keyboardMode = ref(false);
+const dialRef = ref<SVGSVGElement | null>(null);
+const isDialDragging = ref(false);
+const hourDraft = ref("");
+const minuteDraft = ref("");
+
+const effectiveMinute = computed(() => (isContinuousTime.value ? props.minute : 0));
+
 function parseIsoParts(iso: string): { year: number; month: number; day: number } {
   const [yStr, mStr, dStr] = iso.split("-");
   const year = Number.parseInt(yStr ?? "2026", 10) || 2026;
@@ -50,10 +61,41 @@ watch(
     if (isOpen) {
       activeTab.value = props.initialTab;
       showYearMonth.value = false;
+      dialFocus.value = "hour";
+      keyboardMode.value = false;
+      hourDraft.value = String(props.hour).padStart(2, "0");
+      minuteDraft.value = String(effectiveMinute.value).padStart(2, "0");
       const { year, month } = parseIsoParts(props.date);
       viewYear.value = year;
       viewMonth.value = month;
+      if (!isContinuousTime.value && props.minute !== 0) {
+        emit("update:minute", 0);
+      }
     }
+  }
+);
+
+watch(isContinuousTime, (continuous) => {
+  if (!continuous) {
+    dialFocus.value = "hour";
+    minuteDraft.value = "00";
+    if (props.minute !== 0) {
+      emit("update:minute", 0);
+    }
+  }
+});
+
+watch(
+  () => props.hour,
+  (h) => {
+    hourDraft.value = String(h).padStart(2, "0");
+  }
+);
+
+watch(
+  () => effectiveMinute.value,
+  (m) => {
+    minuteDraft.value = String(m).padStart(2, "0");
   }
 );
 
@@ -109,7 +151,7 @@ const formattedSelectedDate = computed(() => {
 });
 
 const formattedSelectedTime = computed(
-  () => `${String(props.hour).padStart(2, "0")}:${String(props.minute).padStart(2, "0")}`
+  () => `${String(props.hour).padStart(2, "0")}:${String(effectiveMinute.value).padStart(2, "0")}`
 );
 
 // Monday-first weekday headers (European / Bologna convention)
@@ -235,40 +277,155 @@ const jumpToLatest = () => {
   showYearMonth.value = false;
 };
 
-const timeBands = computed(() => [
-  { label: t("picker.night"), hours: [0, 1, 2, 3, 4, 5] },
-  { label: t("picker.morning"), hours: [6, 7, 8, 9, 10, 11] },
-  { label: t("picker.afternoon"), hours: [12, 13, 14, 15, 16, 17] },
-  { label: t("picker.evening"), hours: [18, 19, 20, 21, 22, 23] },
-]);
+// --- Material 3 Expressive 24-hour Clock Dial geometry (256x256 viewBox) ---
+const DIAL_CENTER = 128;
+const OUTER_RING_R = 96;
+const INNER_RING_R = 61;
+const RING_SPLIT_R = 78;
 
-const minuteOptions = [0, 15, 30, 45];
+const outerHours = [12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+const innerHours = [0, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23];
+const minuteMarks = [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55];
+
+function polarPos(index12: number, radius: number): { x: number; y: number } {
+  const rad = ((index12 * 30 - 90) * Math.PI) / 180;
+  return {
+    x: DIAL_CENTER + Math.cos(rad) * radius,
+    y: DIAL_CENTER + Math.sin(rad) * radius,
+  };
+}
+
+function minutePos(minuteVal: number, radius: number): { x: number; y: number } {
+  const rad = ((minuteVal * 6 - 90) * Math.PI) / 180;
+  return {
+    x: DIAL_CENTER + Math.cos(rad) * radius,
+    y: DIAL_CENTER + Math.sin(rad) * radius,
+  };
+}
+
+const isSelectedInnerHour = computed(() => props.hour === 0 || props.hour >= 13);
+
+const handTarget = computed(() => {
+  if (dialFocus.value === "hour") {
+    const idx = props.hour % 12;
+    const r = isSelectedInnerHour.value ? INNER_RING_R : OUTER_RING_R;
+    return { ...polarPos(idx, r), knobR: isSelectedInnerHour.value ? 18 : 20 };
+  }
+  return { ...minutePos(effectiveMinute.value, OUTER_RING_R), knobR: 20 };
+});
 
 const selectHour = (h: number) => {
-  emit("update:hour", h);
+  const clean = ((Math.round(h) % 24) + 24) % 24;
+  emit("update:hour", clean);
   if (!isContinuousTime.value) {
     emit("update:minute", 0);
   }
 };
 
-const stepHour = (delta: number) => {
-  const next = (props.hour + delta + 24) % 24;
-  emit("update:hour", next);
-};
-
 const selectMinute = (m: number) => {
-  emit("update:minute", Math.max(0, Math.min(59, Math.round(m))));
+  if (!isContinuousTime.value) {
+    emit("update:minute", 0);
+    return;
+  }
+  emit("update:minute", ((Math.round(m) % 60) + 60) % 60);
 };
 
-const onMinuteRangeInput = (e: Event) => {
-  const val = Number.parseInt((e.target as HTMLInputElement).value, 10);
-  if (Number.isFinite(val)) selectMinute(val);
+const focusMinutes = () => {
+  if (!isContinuousTime.value) return;
+  dialFocus.value = "minute";
+};
+
+function updateFromDialPointer(e: PointerEvent) {
+  const svg = dialRef.value;
+  if (!svg) return;
+  const rect = svg.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) return;
+
+  const scaleX = 256 / rect.width;
+  const scaleY = 256 / rect.height;
+  const dx = (e.clientX - rect.left) * scaleX - DIAL_CENTER;
+  const dy = (e.clientY - rect.top) * scaleY - DIAL_CENTER;
+  const dist = Math.hypot(dx, dy);
+
+  // Angle clockwise from 12 o'clock in [0, 360)
+  let deg = (Math.atan2(dy, dx) * 180) / Math.PI + 90;
+  if (deg < 0) deg += 360;
+
+  if (dialFocus.value === "hour") {
+    const step = Math.round(deg / 30) % 12;
+    const isInner = dist < RING_SPLIT_R;
+    const nextHour = isInner ? (step === 0 ? 0 : step + 12) : step === 0 ? 12 : step;
+    if (nextHour !== props.hour) selectHour(nextHour);
+  } else if (isContinuousTime.value) {
+    const nextMin = Math.round(deg / 6) % 60;
+    if (nextMin !== props.minute) selectMinute(nextMin);
+  }
+}
+
+const onDialPointerDown = (e: PointerEvent) => {
+  if (e.button !== 0 && e.pointerType === "mouse") return;
+  isDialDragging.value = true;
+  (e.currentTarget as Element | null)?.setPointerCapture?.(e.pointerId);
+  updateFromDialPointer(e);
+};
+
+const onDialPointerMove = (e: PointerEvent) => {
+  if (!isDialDragging.value) return;
+  updateFromDialPointer(e);
+};
+
+const onDialPointerUp = (e: PointerEvent) => {
+  if (!isDialDragging.value) return;
+  isDialDragging.value = false;
+  (e.currentTarget as Element | null)?.releasePointerCapture?.(e.pointerId);
+  if (dialFocus.value === "hour" && isContinuousTime.value) {
+    dialFocus.value = "minute";
+  }
+};
+
+const onHourInput = (e: Event) => {
+  const raw = (e.target as HTMLInputElement).value.replace(/\D/g, "").slice(0, 2);
+  hourDraft.value = raw;
+  const parsed = Number.parseInt(raw, 10);
+  if (Number.isFinite(parsed) && parsed >= 0 && parsed <= 23) {
+    selectHour(parsed);
+  }
+};
+
+const onHourBlur = () => {
+  hourDraft.value = String(props.hour).padStart(2, "0");
+};
+
+const onMinuteInput = (e: Event) => {
+  if (!isContinuousTime.value) {
+    minuteDraft.value = "00";
+    return;
+  }
+  const raw = (e.target as HTMLInputElement).value.replace(/\D/g, "").slice(0, 2);
+  minuteDraft.value = raw;
+  const parsed = Number.parseInt(raw, 10);
+  if (Number.isFinite(parsed) && parsed >= 0 && parsed <= 59) {
+    selectMinute(parsed);
+  }
+};
+
+const onMinuteBlur = () => {
+  minuteDraft.value = String(effectiveMinute.value).padStart(2, "0");
+};
+
+const stepHour = (delta: number) => {
+  selectHour(props.hour + delta);
+};
+
+const stepMinute = (delta: number) => {
+  if (!isContinuousTime.value) return;
+  selectMinute(effectiveMinute.value + delta);
 };
 
 const jumpToCurrentHour = () => {
   const nowTime = getCurrentTime(isContinuousTime.value);
   emit("update:hour", nowTime.hour);
-  emit("update:minute", nowTime.minute);
+  emit("update:minute", isContinuousTime.value ? nowTime.minute : 0);
 };
 
 const onKeydown = (e: KeyboardEvent) => {
@@ -453,83 +610,231 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
               </div>
             </template>
 
-            <!-- TIME TAB -->
+            <!-- TIME TAB (Material 3 Expressive 24h Clock Dial + Keyboard Input) -->
             <template v-else>
-              <div class="time-hero">
-                <button class="step-btn" aria-label="-1h" @click="stepHour(-1)">−</button>
-                <div class="hero-readout">{{ formattedSelectedTime }}</div>
-                <button class="step-btn" aria-label="+1h" @click="stepHour(1)">+</button>
-              </div>
-
-              <div class="time-bands">
-                <div v-for="band in timeBands" :key="band.label" class="time-band">
-                  <span class="band-label">{{ band.label }}</span>
-                  <div class="band-grid">
+              <div class="m3-time-panel">
+                <!-- Large M3E Digital Hour : Minute Display / Inputs -->
+                <div class="m3-time-display">
+                  <div class="m3-time-field-wrap">
+                    <input
+                      v-if="keyboardMode"
+                      :value="hourDraft"
+                      type="text"
+                      inputmode="numeric"
+                      maxlength="2"
+                      class="m3-time-box m3-time-input"
+                      :class="{ active: dialFocus === 'hour' }"
+                      :aria-label="t('picker.hour')"
+                      @focus="dialFocus = 'hour'; ($event.target as HTMLInputElement).select()"
+                      @input="onHourInput"
+                      @blur="onHourBlur"
+                      @keydown.up.prevent="stepHour(1)"
+                      @keydown.down.prevent="stepHour(-1)"
+                    />
                     <button
-                      v-for="h in band.hours"
-                      :key="h"
-                      class="hour-tile"
-                      :class="{ active: hour === h }"
-                      @click="selectHour(h)"
+                      v-else
+                      type="button"
+                      class="m3-time-box"
+                      :class="{ active: dialFocus === 'hour' }"
+                      :aria-label="t('picker.hour')"
+                      @click="dialFocus = 'hour'"
                     >
-                      <span class="hour-num">{{ String(h).padStart(2, "0") }}</span>
-                      <span v-if="hourlyActivity.length === 24" class="activity-track" aria-hidden="true">
-                        <span
-                          class="activity-fill"
-                          :style="{ width: `${Math.round((hourlyActivity[h] ?? 0) * 100)}%` }"
-                        />
-                      </span>
+                      {{ String(hour).padStart(2, "0") }}
+                    </button>
+                    <span v-if="keyboardMode" class="m3-field-caption">{{ t("picker.hour") }}</span>
+                  </div>
+
+                  <span class="m3-time-colon" aria-hidden="true">:</span>
+
+                  <div class="m3-time-field-wrap">
+                    <input
+                      v-if="keyboardMode"
+                      :value="isContinuousTime ? minuteDraft : '00'"
+                      type="text"
+                      inputmode="numeric"
+                      maxlength="2"
+                      :disabled="!isContinuousTime"
+                      class="m3-time-box m3-time-input"
+                      :class="{ active: dialFocus === 'minute' && isContinuousTime, locked: !isContinuousTime }"
+                      :aria-label="t('picker.minutes')"
+                      @focus="focusMinutes(); ($event.target as HTMLInputElement).select()"
+                      @input="onMinuteInput"
+                      @blur="onMinuteBlur"
+                      @keydown.up.prevent="stepMinute(1)"
+                      @keydown.down.prevent="stepMinute(-1)"
+                    />
+                    <button
+                      v-else
+                      type="button"
+                      class="m3-time-box"
+                      :class="{ active: dialFocus === 'minute' && isContinuousTime, locked: !isContinuousTime }"
+                      :disabled="!isContinuousTime"
+                      :aria-label="t('picker.minutes')"
+                      @click="focusMinutes"
+                    >
+                      {{ String(effectiveMinute).padStart(2, "0") }}
+                    </button>
+                    <span v-if="keyboardMode" class="m3-field-caption">{{ t("picker.minutes") }}</span>
+                  </div>
+                </div>
+
+                <!-- Interactive M3E Clock Dial -->
+                <div v-if="!keyboardMode" class="m3-dial-wrap">
+                  <svg
+                    ref="dialRef"
+                    class="m3-dial-svg"
+                    viewBox="0 0 256 256"
+                    role="slider"
+                    :aria-label="dialFocus === 'hour' ? t('picker.hour') : t('picker.minutes')"
+                    :aria-valuemin="0"
+                    :aria-valuemax="dialFocus === 'hour' ? 23 : 59"
+                    :aria-valuenow="dialFocus === 'hour' ? hour : effectiveMinute"
+                    @pointerdown="onDialPointerDown"
+                    @pointermove="onDialPointerMove"
+                    @pointerup="onDialPointerUp"
+                    @pointercancel="isDialDragging = false"
+                  >
+                    <!-- Dial face -->
+                    <circle cx="128" cy="128" r="124" class="dial-face" />
+
+                    <!-- Selector hand + knob -->
+                    <line
+                      x1="128"
+                      y1="128"
+                      :x2="handTarget.x"
+                      :y2="handTarget.y"
+                      class="dial-hand"
+                    />
+                    <circle cx="128" cy="128" r="4.5" class="dial-center-dot" />
+                    <circle
+                      :cx="handTarget.x"
+                      :cy="handTarget.y"
+                      :r="handTarget.knobR"
+                      class="dial-knob"
+                    />
+                    <!-- Tiny center pip when minute is not on a 5-min tick -->
+                    <circle
+                      v-if="dialFocus === 'minute' && effectiveMinute % 5 !== 0"
+                      :cx="handTarget.x"
+                      :cy="handTarget.y"
+                      r="3"
+                      class="dial-knob-pip"
+                    />
+
+                    <!-- Hour mode: Outer 12,1..11 + Inner 00,13..23 -->
+                    <template v-if="dialFocus === 'hour'">
+                      <text
+                        v-for="(h, idx) in outerHours"
+                        :key="'oh-' + h"
+                        :x="polarPos(idx, OUTER_RING_R).x"
+                        :y="polarPos(idx, OUTER_RING_R).y"
+                        class="dial-label outer"
+                        :class="{ selected: hour === h }"
+                      >
+                        {{ h }}
+                      </text>
+                      <text
+                        v-for="(h, idx) in innerHours"
+                        :key="'ih-' + h"
+                        :x="polarPos(idx, INNER_RING_R).x"
+                        :y="polarPos(idx, INNER_RING_R).y"
+                        class="dial-label inner"
+                        :class="{ selected: hour === h }"
+                      >
+                        {{ String(h).padStart(2, "0") }}
+                      </text>
+                    </template>
+
+                    <!-- Minute mode: 00, 05 .. 55 -->
+                    <template v-else>
+                      <text
+                        v-for="(m, idx) in minuteMarks"
+                        :key="'m-' + m"
+                        :x="polarPos(idx, OUTER_RING_R).x"
+                        :y="polarPos(idx, OUTER_RING_R).y"
+                        class="dial-label outer"
+                        :class="{ selected: effectiveMinute === m }"
+                      >
+                        {{ String(m).padStart(2, "0") }}
+                      </text>
+                    </template>
+                  </svg>
+                </div>
+
+                <!-- Keyboard quick +/- steppers for ergonomic desktop/touch tweaking -->
+                <div v-else class="m3-kb-steppers">
+                  <div class="m3-kb-stepper-group">
+                    <button type="button" class="kb-step-btn" aria-label="-1h" @click="stepHour(-1)">−</button>
+                    <button type="button" class="kb-step-btn" aria-label="+1h" @click="stepHour(1)">+</button>
+                  </div>
+                  <div class="m3-kb-stepper-group">
+                    <button
+                      type="button"
+                      class="kb-step-btn"
+                      :disabled="!isContinuousTime"
+                      aria-label="-5m"
+                      @click="stepMinute(-5)"
+                    >
+                      −
+                    </button>
+                    <button
+                      type="button"
+                      class="kb-step-btn"
+                      :disabled="!isContinuousTime"
+                      aria-label="+5m"
+                      @click="stepMinute(5)"
+                    >
+                      +
                     </button>
                   </div>
                 </div>
-              </div>
 
-              <div v-if="isContinuousTime" class="minute-panel">
-                <div class="minute-row">
-                  <span class="minute-label">
-                    {{ t("picker.minutes") }} · :{{ String(minute).padStart(2, "0") }}
-                  </span>
-                  <div class="minute-chips">
-                    <button
-                      v-for="m in minuteOptions"
-                      :key="m"
-                      class="minute-chip"
-                      :class="{ active: minute === m }"
-                      @click="selectMinute(m)"
-                    >
-                      :{{ String(m).padStart(2, "0") }}
-                    </button>
-                  </div>
-                </div>
-                <input
-                  type="range"
-                  min="0"
-                  max="59"
-                  step="1"
-                  :value="minute"
-                  class="minute-slider"
-                  :aria-label="t('picker.minutes')"
-                  @input="onMinuteRangeInput"
-                />
+                <p v-if="!isContinuousTime" class="m3-locked-hint">
+                  {{ t("picker.minutesLocked") }}
+                </p>
               </div>
             </template>
           </div>
 
           <div class="dt-footer">
-            <button
-              v-if="activeTab === 'date'"
-              class="secondary-btn"
-              @click="jumpToLatest"
-            >
-              {{ t("picker.latest") }}
-            </button>
-            <button
-              v-else
-              class="secondary-btn"
-              @click="jumpToCurrentHour"
-            >
-              {{ t("picker.now") }}
-            </button>
+            <div class="footer-left">
+              <button
+                v-if="activeTab === 'time'"
+                type="button"
+                class="mode-icon-btn"
+                :title="keyboardMode ? t('picker.dialMode') : t('picker.keyboardMode')"
+                :aria-label="keyboardMode ? t('picker.dialMode') : t('picker.keyboardMode')"
+                @click="keyboardMode = !keyboardMode"
+              >
+                <!-- Clock icon when in keyboard mode -->
+                <svg v-if="keyboardMode" width="18" height="18" viewBox="0 -960 960 960" fill="currentColor">
+                  <path
+                    d="M582-298 440-440v-200h80v167l118 118-56 57ZM480-80q-83 0-156-31.5T197-197q-54-54-85.5-127T80-480q0-83 31.5-156T197-763q54-54 127-85.5T480-880q83 0 156 31.5T763-763q54 54 85.5 127T880-480q0 83-31.5 156T763-197q-54 54-127 85.5T480-80Zm0-80q134 0 227-93t93-227q0-134-93-227t-227-93q-134 0-227 93t-93 227q0 134 93 227t227 93Z"
+                  />
+                </svg>
+                <!-- Keyboard icon when in clock dial mode -->
+                <svg v-else width="18" height="18" viewBox="0 -960 960 960" fill="currentColor">
+                  <path
+                    d="M160-200q-33 0-56.5-23.5T80-280v-400q0-33 23.5-56.5T160-760h640q33 0 56.5 23.5T880-680v400q0 33-23.5 56.5T800-200H160Zm0-80h640v-400H160v400Zm160-40h320v-80H320v80ZM200-440h80v-80h-80v80Zm120 0h80v-80h-80v80Zm120 0h80v-80h-80v80Zm120 0h80v-80h-80v80Zm120 0h80v-80h-80v80ZM200-560h80v-80h-80v80Zm120 0h80v-80h-80v80Zm120 0h80v-80h-80v80Zm120 0h80v-80h-80v80Zm120 0h80v-80h-80v80Z"
+                  />
+                </svg>
+              </button>
+
+              <button
+                v-if="activeTab === 'date'"
+                class="secondary-btn"
+                @click="jumpToLatest"
+              >
+                {{ t("picker.latest") }}
+              </button>
+              <button
+                v-else
+                class="secondary-btn"
+                @click="jumpToCurrentHour"
+              >
+                {{ t("picker.now") }}
+              </button>
+            </div>
 
             <button class="primary-btn" @click="emit('close')">
               {{ t("picker.done") }}
@@ -568,7 +873,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
   background: var(--md-surface-container-low);
   backdrop-filter: blur(24px) saturate(1.45);
   -webkit-backdrop-filter: blur(24px) saturate(1.45);
-  border: 1px solid var(--md-outline-variant);
+  border: none;
   box-shadow: var(--md-shadow-dock);
   color: var(--md-on-surface);
   overflow: hidden;
@@ -577,6 +882,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
   @media (min-width: 640px) {
     max-width: 396px;
     border-radius: 28px;
+    border: 1px solid var(--md-outline-variant);
     padding-bottom: 16px;
   }
 }
@@ -910,188 +1216,209 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
   }
 }
 
-.time-hero {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 18px;
-  padding: 8px 12px 12px;
-
-  .hero-readout {
-    font-family: var(--font-display);
-    font-size: 32px;
-    font-weight: 700;
-    font-variant-numeric: tabular-nums;
-    letter-spacing: -0.02em;
-    color: var(--md-on-surface);
-    min-width: 102px;
-    text-align: center;
-  }
-
-  .step-btn {
-    width: 38px;
-    height: 38px;
-    border-radius: 50%;
-    border: 1px solid var(--md-outline-variant);
-    background: var(--md-surface-container);
-    color: var(--md-on-surface);
-    font-size: 20px;
-    font-weight: 600;
-    cursor: pointer;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    transition: background-color 140ms ease, transform 140ms var(--md-spring);
-
-    &:hover {
-      background: var(--md-surface-container-high);
-    }
-
-    &:active {
-      transform: scale(0.92);
-    }
-  }
-}
-
-.time-bands {
+.m3-time-panel {
   display: flex;
   flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  padding: 6px 0 4px;
+}
+
+.m3-time-display {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
   gap: 8px;
 }
 
-.time-band {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-
-  .band-label {
-    font-size: 10.5px;
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    color: var(--md-on-surface-variant);
-    padding-left: 2px;
-  }
-
-  .band-grid {
-    display: grid;
-    grid-template-columns: repeat(6, 1fr);
-    gap: 5px;
-  }
-}
-
-.hour-tile {
+.m3-time-field-wrap {
   display: flex;
   flex-direction: column;
   align-items: center;
+  gap: 6px;
+}
+
+.m3-time-box {
+  width: 92px;
+  height: 74px;
+  border-radius: 18px;
+  border: 2px solid transparent;
+  background: var(--md-surface-container-high);
+  color: var(--md-on-surface);
+  font-family: var(--font-display);
+  font-size: 40px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  display: inline-flex;
+  align-items: center;
   justify-content: center;
-  gap: 4px;
-  height: 40px;
-  padding: 4px 5px;
-  border-radius: 13px;
+  text-align: center;
+  cursor: pointer;
+  outline: none;
+  transition: background-color 150ms var(--md-emphasized),
+    color 150ms var(--md-emphasized),
+    border-color 150ms ease,
+    transform 140ms var(--md-spring);
+
+  &.active {
+    background: color-mix(in srgb, var(--picker-accent, var(--md-primary)) 18%, var(--md-surface-container));
+    border-color: var(--picker-accent, var(--md-primary));
+    color: var(--picker-accent, var(--md-primary));
+  }
+
+  &.locked,
+  &:disabled {
+    opacity: 0.42;
+    cursor: not-allowed;
+    border-color: var(--md-outline-variant);
+    background: var(--md-surface-container);
+    color: var(--md-on-surface-variant);
+  }
+
+  &:active:not(:disabled) {
+    transform: scale(0.96);
+  }
+}
+
+.m3-time-input {
+  padding: 0;
+  appearance: none;
+  -moz-appearance: textfield;
+}
+
+.m3-field-caption {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--md-on-surface-variant);
+}
+
+.m3-time-colon {
+  height: 74px;
+  display: inline-flex;
+  align-items: center;
+  font-family: var(--font-display);
+  font-size: 38px;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--md-on-surface);
+  user-select: none;
+}
+
+.m3-dial-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+}
+
+.m3-dial-svg {
+  width: 248px;
+  height: 248px;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: pointer;
+
+  .dial-face {
+    fill: var(--md-surface-container);
+    stroke: var(--md-outline-variant);
+    stroke-width: 1;
+  }
+
+  .dial-hand {
+    stroke: var(--picker-accent, var(--md-primary));
+    stroke-width: 2.5;
+    stroke-linecap: round;
+  }
+
+  .dial-center-dot,
+  .dial-knob {
+    fill: var(--picker-accent, var(--md-primary));
+  }
+
+  .dial-knob-pip {
+    fill: #ffffff;
+  }
+
+  .dial-label {
+    text-anchor: middle;
+    dominant-baseline: central;
+    font-family: var(--font-display);
+    font-variant-numeric: tabular-nums;
+    pointer-events: none;
+    transition: fill 120ms ease;
+
+    &.outer {
+      font-size: 15px;
+      font-weight: 600;
+      fill: var(--md-on-surface);
+    }
+
+    &.inner {
+      font-size: 12.5px;
+      font-weight: 600;
+      fill: var(--md-on-surface-variant);
+    }
+
+    &.selected {
+      fill: #ffffff;
+      font-weight: 700;
+    }
+  }
+}
+
+.m3-kb-steppers {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 28px;
+  padding-top: 2px;
+}
+
+.m3-kb-stepper-group {
+  display: inline-flex;
+  gap: 8px;
+}
+
+.kb-step-btn {
+  width: 40px;
+  height: 36px;
+  border-radius: var(--md-shape-pill);
   border: 1px solid var(--md-outline-variant);
   background: var(--md-surface-container);
   color: var(--md-on-surface);
+  font-size: 18px;
+  font-weight: 600;
   cursor: pointer;
-  transition: background-color 140ms ease, border-color 140ms ease, transform 140ms var(--md-spring);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 140ms ease, transform 140ms var(--md-spring);
 
-  .hour-num {
-    font-size: 13px;
-    font-weight: 700;
-    font-variant-numeric: tabular-nums;
-    line-height: 1;
-  }
-
-  .activity-track {
-    width: 100%;
-    height: 3px;
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--md-outline-variant) 55%, transparent);
-    overflow: hidden;
-  }
-
-  .activity-fill {
-    display: block;
-    height: 100%;
-    border-radius: 999px;
-    background: var(--picker-accent, var(--md-primary));
-  }
-
-  &:hover:not(.active) {
+  &:hover:not(:disabled) {
     background: var(--md-surface-container-high);
   }
 
-  &.active {
-    background: var(--picker-accent, var(--md-primary));
-    border-color: var(--picker-accent, var(--md-primary));
-    color: #ffffff;
-
-    .activity-track {
-      background: rgba(255, 255, 255, 0.3);
-    }
-
-    .activity-fill {
-      background: #ffffff;
-    }
-  }
-
-  &:active {
+  &:active:not(:disabled) {
     transform: scale(0.93);
   }
+
+  &:disabled {
+    opacity: 0.34;
+    cursor: not-allowed;
+  }
 }
 
-.minute-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin-top: 10px;
-  padding: 9px 11px;
-  border-radius: 16px;
+.m3-locked-hint {
+  margin: 0;
+  padding: 5px 12px;
+  border-radius: var(--md-shape-pill);
   background: var(--md-surface-container);
-  border: 1px solid var(--md-outline-variant);
-}
-
-.minute-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-
-  .minute-label {
-    font-size: 12px;
-    font-weight: 700;
-    font-variant-numeric: tabular-nums;
-    color: var(--md-on-surface-variant);
-  }
-
-  .minute-chips {
-    display: inline-flex;
-    gap: 5px;
-  }
-
-  .minute-chip {
-    height: 28px;
-    padding: 0 10px;
-    border-radius: var(--md-shape-pill);
-    border: none;
-    background: var(--md-surface-container-high);
-    color: var(--md-on-surface);
-    font-size: 11.5px;
-    font-weight: 700;
-    font-variant-numeric: tabular-nums;
-    cursor: pointer;
-
-    &.active {
-      background: var(--picker-accent, var(--md-primary));
-      color: #ffffff;
-    }
-  }
-}
-
-.minute-slider {
-  width: 100%;
-  accent-color: var(--picker-accent, var(--md-primary));
-  cursor: pointer;
+  color: var(--md-on-surface-variant);
+  font-size: 11.5px;
+  font-weight: 500;
+  text-align: center;
 }
 
 .dt-footer {
@@ -1101,6 +1428,34 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
   gap: 10px;
   padding: 12px 16px 0;
   flex-shrink: 0;
+
+  .footer-left {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .mode-icon-btn {
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    border: 1px solid var(--md-outline-variant);
+    background: var(--md-surface-container);
+    color: var(--md-on-surface);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: background-color 140ms ease, transform 140ms var(--md-spring);
+
+    &:hover {
+      background: var(--md-surface-container-high);
+    }
+
+    &:active {
+      transform: scale(0.93);
+    }
+  }
 
   .secondary-btn,
   .primary-btn {

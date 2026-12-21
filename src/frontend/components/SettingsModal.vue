@@ -107,7 +107,16 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
                   :class="{ active: themeMode === opt.value }"
                   @click="setThemeMode(opt.value)"
                 >
-                  {{ t(opt.labelKey) }}
+                  <svg v-if="opt.value === 'system'" class="seg-icon" viewBox="0 -960 960 960" fill="currentColor" aria-hidden="true">
+                    <path d="M480-80q-83 0-156-31.5T197-197q-54-54-85.5-127T80-480q0-83 31.5-156T197-763q54-54 127-85.5T480-880q83 0 156 31.5T763-763q54 54 85.5 127T880-480q0 83-31.5 156T763-197q-54 54-127 85.5T480-80Zm40-83q119-15 199.5-104.5T800-480q0-123-80.5-212.5T520-797v634Z" />
+                  </svg>
+                  <svg v-else-if="opt.value === 'light'" class="seg-icon" viewBox="0 -960 960 960" fill="currentColor" aria-hidden="true">
+                    <path d="M480-360q50 0 85-35t35-85q0-50-35-85t-85-35q-50 0-85 35t-35 85q0 50 35 85t85 35Zm0 80q-83 0-141.5-58.5T280-480q0-83 58.5-141.5T480-680q83 0 141.5 58.5T680-480q0 83-58.5 141.5T480-280ZM200-440H40v-80h160v80Zm720 0H760v-80h160v80ZM440-760v-160h80v160h-80Zm0 720v-160h80v160h-80ZM256-650l-101-97 57-59 96 100-52 56Zm492 496-97-101 53-55 101 97-57 59Zm-98-550 97-101 59 57-100 96-56-52ZM154-212l101-97 55 53-97 101-59-57Z" />
+                  </svg>
+                  <svg v-else class="seg-icon" viewBox="0 -960 960 960" fill="currentColor" aria-hidden="true">
+                    <path d="M480-120q-150 0-255-105T120-480q0-150 105-255t255-105q14 0 27.5 1t26.5 3q-41 29-65.5 75.5T444-660q0 90 63 153t153 63q55 0 101-24.5t75-65.5q2 13 3 26.5t1 27.5q0 150-105 255T480-120Z" />
+                  </svg>
+                  <span>{{ t(opt.labelKey) }}</span>
                 </button>
               </div>
             </div>
@@ -126,7 +135,10 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
                   :class="{ active: settings.dataMode === 'raw' }"
                   @click="settings.dataMode = 'raw'"
                 >
-                  {{ t("settings.raw") }}
+                  <svg class="seg-icon" viewBox="0 -960 960 960" fill="currentColor" aria-hidden="true">
+                    <path d="M160-160v-440h160v440H160Zm240 0v-640h160v640H400Zm240 0v-280h160v280H640Z" />
+                  </svg>
+                  <span>{{ t("settings.raw") }}</span>
                 </button>
                 <button
                   role="radio"
@@ -135,7 +147,10 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
                   :class="{ active: settings.dataMode === 'interpolated' }"
                   @click="settings.dataMode = 'interpolated'"
                 >
-                  {{ t("settings.interpolated") }}
+                  <svg class="seg-icon" viewBox="0 -960 960 960" fill="currentColor" aria-hidden="true">
+                    <path d="m140-220-60-60 300-300 160 160 284-320 56 56-340 384-160-160-240 240Z" />
+                  </svg>
+                  <span>{{ t("settings.interpolated") }}</span>
                 </button>
               </div>
             </div>
@@ -155,7 +170,10 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
                   :class="{ active: settings.dataMode === 'interpolated' && settings.timeScrubMode === 'continuous' }"
                   @click="settings.timeScrubMode = 'continuous'"
                 >
-                  {{ t("settings.continuous") }}
+                  <svg class="seg-icon" viewBox="0 -960 960 960" fill="currentColor" aria-hidden="true">
+                    <path d="M160-380q-42 0-71-29t-29-71q0-42 29-71t71-29q31 0 56.5 17.5T253-516h134q11-29 36.5-46.5T480-580q31 0 56.5 17.5T573-516h134q11-29 36.5-46.5T800-580q42 0 71 29t29 71q0 42-29 71t-71 29q-31 0-56.5-17.5T707-444H573q-11 29-36.5 46.5T480-380q-31 0-56.5-17.5T387-444H253q-11 29-36.5 46.5T160-380Z" />
+                  </svg>
+                  <span>{{ t("settings.continuous") }}</span>
                 </button>
                 <button
                   role="radio"
@@ -165,7 +183,10 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
                   :class="{ active: settings.dataMode !== 'interpolated' || settings.timeScrubMode === 'discrete' }"
                   @click="settings.timeScrubMode = 'discrete'"
                 >
-                  {{ t("settings.discrete") }}
+                  <svg class="seg-icon" viewBox="0 -960 960 960" fill="currentColor" aria-hidden="true">
+                    <path d="M582-298 440-440v-200h80v167l118 118-56 57ZM480-80q-83 0-156-31.5T197-197q-54-54-85.5-127T80-480q0-83 31.5-156T197-763q54-54 127-85.5T480-880q83 0 156 31.5T763-763q54 54 85.5 127T880-480q0 83-31.5 156T763-197q-54 54-127 85.5T480-80Zm0-80q134 0 227-93t93-227q0-134-93-227t-227-93q-134 0-227 93t-93 227q0 134 93 227t227 93Z" />
+                  </svg>
+                  <span>{{ t("settings.discrete") }}</span>
                 </button>
               </div>
             </div>
@@ -186,10 +207,43 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
                   :class="{ active: settings.movementPathMode === opt.value }"
                   @click="settings.movementPathMode = opt.value"
                 >
-                  {{ t(opt.labelKey) }}
+                  <svg v-if="opt.value === 'arteries'" class="seg-icon" viewBox="0 -960 960 960" fill="currentColor" aria-hidden="true">
+                    <path d="M240-120q-50 0-85-35t-35-85q0-50 35-85t85-35q50 0 85 35t35 85q0 50-35 85t-85 35Zm480-480q-50 0-85-35t-35-85q0-50 35-85t85-35q50 0 85 35t35 85q0 50-35 85t-85 35ZM280-240h180q42 0 71-29t29-71v-240q0-75 52.5-127.5T740-760h20v80h-20q-42 0-71 29t-29 71v240q0 75-52.5 127.5T460-160H280v-80Z" />
+                  </svg>
+                  <svg v-else-if="opt.value === 'hybrid'" class="seg-icon" viewBox="0 -960 960 960" fill="currentColor" aria-hidden="true">
+                    <path d="M440-120v-264L240-584v104h-80v-240h240v80H296l224 224v296h-80Zm144-392-56-56 136-136H560v-80h240v240h-80v-104L584-512Z" />
+                  </svg>
+                  <svg v-else class="seg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" aria-hidden="true">
+                    <path d="M4 17C8 7 16 7 20 17" />
+                    <circle cx="4" cy="17" r="1.8" fill="currentColor" stroke="none" />
+                    <circle cx="20" cy="17" r="1.8" fill="currentColor" stroke="none" />
+                  </svg>
+                  <span>{{ t(opt.labelKey) }}</span>
                 </button>
               </div>
             </div>
+
+            <!-- Full street width toggle (applies to street paths in Streets & Hybrid modes) -->
+            <button
+              type="button"
+              role="switch"
+              :disabled="settings.movementPathMode === 'arcs'"
+              :aria-checked="settings.movementPathMode !== 'arcs' && settings.fullStreetWidth"
+              class="setting-row"
+              :class="{ muted: settings.movementPathMode === 'arcs' }"
+              @click="settings.fullStreetWidth = !settings.fullStreetWidth"
+            >
+              <div class="setting-copy">
+                <span class="setting-title">{{ t("settings.fullStreetWidth") }}</span>
+                <span class="setting-desc">{{ t("settings.fullStreetWidthDesc") }}</span>
+              </div>
+              <span
+                class="m3e-switch"
+                :class="{ checked: settings.movementPathMode !== 'arcs' && settings.fullStreetWidth }"
+              >
+                <span class="m3e-thumb" />
+              </span>
+            </button>
 
             <!-- Ambient Animations toggle -->
             <button
@@ -277,7 +331,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
   background: var(--md-surface-container-low);
   backdrop-filter: blur(24px) saturate(1.4);
   -webkit-backdrop-filter: blur(24px) saturate(1.4);
-  border: 1px solid var(--md-outline-variant);
+  border: none;
   box-shadow: var(--md-shadow-dock);
   color: var(--md-on-surface);
   overflow: hidden;
@@ -286,6 +340,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
   @media (min-width: 640px) {
     max-width: 430px;
     border-radius: 28px;
+    border: 1px solid var(--md-outline-variant);
     padding-bottom: 16px;
   }
 }
@@ -378,10 +433,16 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
   justify-content: space-between;
   gap: 14px;
   cursor: pointer;
-  transition: background-color 150ms ease;
+  transition: background-color 150ms ease, opacity 160ms ease;
 
-  &:hover {
+  &:hover:not(:disabled) {
     background: var(--md-surface-container-high);
+  }
+
+  &.muted,
+  &:disabled {
+    opacity: 0.56;
+    cursor: not-allowed;
   }
 
   .chevron-icon {
@@ -419,17 +480,35 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
 
 .seg-btn {
   flex: 1;
+  min-width: 0;
   height: 34px;
+  padding: 0 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
   border-radius: var(--md-shape-pill);
   border: none;
   background: transparent;
   color: var(--md-on-surface-variant);
   font-size: 12.5px;
   font-weight: 600;
+  white-space: nowrap;
   cursor: pointer;
   transition: background-color 160ms var(--md-emphasized),
     color 160ms var(--md-emphasized),
     transform 150ms var(--md-spring);
+
+  .seg-icon {
+    width: 15px;
+    height: 15px;
+    flex-shrink: 0;
+  }
+
+  span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
 
   &.active {
     background: var(--md-primary-container);

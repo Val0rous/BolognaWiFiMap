@@ -53,6 +53,7 @@ export interface MovementFeatureProps {
   is_corridor: boolean;
   color: string;
   weight: number;
+  street_width_m: number;
   value: number;
   selected: boolean;
   dimmed: boolean;
@@ -336,6 +337,43 @@ export function buildAreasGeoJson(params: {
   return { geoJson: { type: "FeatureCollection", features }, pulses };
 }
 
+const WIDE_PLACE_RE =
+  /^(piazza|piazzale|largo|rotonda|tangenziale|autostrada|raccordo|svincolo|parcheggio|stazione)\b/i;
+const NARROW_LANE_RE =
+  /^(vicolo|galleria|passaggio|corte|chiasso|voltone|sottopass|scal|sentiero|percorso)/i;
+const BOULEVARD_RE = /^(viale|corso|circonvallazione|strada maggiore)\b/i;
+
+/**
+ * Estimate real-world street width (meters) for full-width street path rendering.
+ * Returns 0 (falls back to standard compact line width) when endpoints are very close (< 130 m)
+ * or the corridor crosses a wide plaza/ring highway where full width would hurt legibility.
+ */
+function estimateStreetWidthMeters(
+  streetName: string,
+  routeDistMeters: number,
+  isCorridor: boolean
+): number {
+  if (routeDistMeters > 0 && routeDistMeters < 130) return 0;
+  const name = streetName.trim();
+  if (name && WIDE_PLACE_RE.test(name)) return 0;
+
+  let meters = 7.5;
+  if (name && NARROW_LANE_RE.test(name)) {
+    meters = 4.6;
+  } else if (name && BOULEVARD_RE.test(name)) {
+    meters = 9.5;
+  } else if (!name) {
+    meters = isCorridor ? 5.8 : 7.5;
+  }
+
+  if (routeDistMeters > 0) {
+    const distScale = Math.min(1, Math.max(0.45, (routeDistMeters - 110) / 170));
+    meters = Math.min(meters * distScale, routeDistMeters * 0.045);
+    if (meters < 4.0) return 0;
+  }
+  return Math.round(meters * 10) / 10;
+}
+
 /**
  * Build GeoJSON FeatureCollection + active arc metadata for Movements / Medians views.
  */
@@ -351,6 +389,7 @@ export function buildMovementsGeoJson(params: {
   selectedMovement: SelectedMovement | null;
   hoveredArcKey: string | null;
   pathMode?: MovementPathMode;
+  fullStreetWidth?: boolean;
   streetRoutes?: StreetRoutesBundle | null;
 }): {
   geoJson: FeatureCollection<LineString, MovementFeatureProps>;
@@ -368,6 +407,7 @@ export function buildMovementsGeoJson(params: {
     selectedMovement,
     hoveredArcKey,
     pathMode = "arcs",
+    fullStreetWidth = false,
     streetRoutes = null,
   } = params;
 
@@ -403,6 +443,7 @@ export function buildMovementsGeoJson(params: {
       topToId: string;
       topFromName: string;
       topToName: string;
+      topDistMeters: number;
       topScore: number;
     }
 
@@ -490,6 +531,7 @@ export function buildMovementsGeoJson(params: {
               topToId: toId,
               topFromName: fromArea.zone_name,
               topToName: toArea.zone_name,
+              topDistMeters: route.distMeters,
               topScore: -1,
             };
             buckets.set(segIdx, b);
@@ -507,6 +549,7 @@ export function buildMovementsGeoJson(params: {
             b.topToId = toId;
             b.topFromName = fromArea.zone_name;
             b.topToName = toArea.zone_name;
+            b.topDistMeters = route.distMeters;
           }
         }
 
@@ -583,6 +626,9 @@ export function buildMovementsGeoJson(params: {
           is_corridor: true,
           color: opts.color,
           weight: Math.min(7.5, Math.max(2.2, opts.weight * 1.05)),
+          street_width_m: fullStreetWidth
+            ? estimateStreetWidthMeters(seg.n, b.topDistMeters, true)
+            : 0,
           value: Math.round(metricVal),
           selected: false,
           dimmed: hasSelection,
@@ -620,6 +666,10 @@ export function buildMovementsGeoJson(params: {
           is_corridor: false,
           color: opts.color,
           weight: Math.max(3.6, opts.weight),
+          street_width_m:
+            fullStreetWidth && polyline
+              ? estimateStreetWidthMeters("", polyline.distMeters, false)
+              : 0,
           value,
           selected: true,
           dimmed: false,
@@ -756,6 +806,10 @@ export function buildMovementsGeoJson(params: {
           is_corridor: false,
           color: opts.color,
           weight: isSelected ? Math.max(3.4, opts.weight) : opts.weight,
+          street_width_m:
+            fullStreetWidth && polyline
+              ? estimateStreetWidthMeters("", polyline.distMeters, false)
+              : 0,
           value: Number.isFinite(value) ? value : 0,
           selected: isSelected,
           dimmed: isDimmed,
@@ -810,6 +864,10 @@ export function buildMovementsGeoJson(params: {
           is_corridor: false,
           color: opts.color,
           weight: 3.4,
+          street_width_m:
+            fullStreetWidth && polyline
+              ? estimateStreetWidthMeters("", polyline.distMeters, false)
+              : 0,
           value: 0,
           selected: true,
           dimmed: false,

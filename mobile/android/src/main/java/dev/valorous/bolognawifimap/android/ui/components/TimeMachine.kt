@@ -478,51 +478,64 @@ fun TimeMachine(
                             )
                         }
 
-                        // 1B. Live 24h smooth quadratic activity wave (omitted in Areas view)
-                        val activity = state.hourlyActivity
-                        if (activity.size == 24 && state.view != ViewType.Areas) {
-                            val dayBaseMs = GeoMath.dateHourToEpochMs(state.date, 0, 0)
-                            val pts = (0 until 24).map { hr ->
-                                val ptMs = dayBaseMs + hr * MS_PER_HOUR
-                                val x = center + ((ptMs - currentMs) / mpp).toFloat()
-                                val v = activity[hr].coerceIn(0.0, 1.0).toFloat()
-                                val y = h - 4.dp.toPx() - v * (h - 20.dp.toPx())
-                                Offset(x, y)
+                        // 1B. Continuous multi-day activity wave strictly from cached days (split cleanly across uncached gaps)
+                        val hourlyPts = state.hourlyActivityPoints
+                        if (hourlyPts.size > 1 && state.view != ViewType.Areas) {
+                            val visible = hourlyPts.filter {
+                                it.epochMs >= startMs - 2 * MS_PER_HOUR && it.epochMs <= endMs + 2 * MS_PER_HOUR
                             }
-                            val fillPath = Path().apply {
-                                moveTo(pts.first().x, h)
-                                lineTo(pts.first().x, pts.first().y)
-                                for (i in 0 until pts.lastIndex) {
-                                    val c = pts[i]
-                                    val n = pts[i + 1]
-                                    quadraticTo(c.x, c.y, (c.x + n.x) / 2f, (c.y + n.y) / 2f)
+                            if (visible.size > 1) {
+                                val segments = ArrayList<List<Offset>>()
+                                var curSeg = ArrayList<Offset>()
+                                var prevEpoch = Long.MIN_VALUE
+                                for (pt in visible) {
+                                    if (curSeg.isNotEmpty() && pt.epochMs - prevEpoch > 5_400_000L) {
+                                        if (curSeg.size > 1) segments.add(curSeg)
+                                        curSeg = ArrayList()
+                                    }
+                                    val x = center + ((pt.epochMs - currentMs) / mpp).toFloat()
+                                    val v = pt.value.coerceIn(0.0, 1.0).toFloat()
+                                    val y = h - 4.dp.toPx() - v * (h - 20.dp.toPx())
+                                    curSeg.add(Offset(x, y))
+                                    prevEpoch = pt.epochMs
                                 }
-                                lineTo(pts.last().x, pts.last().y)
-                                lineTo(pts.last().x, h)
-                                close()
-                            }
-                            val strokePath = Path().apply {
-                                moveTo(pts.first().x, pts.first().y)
-                                for (i in 0 until pts.lastIndex) {
-                                    val c = pts[i]
-                                    val n = pts[i + 1]
-                                    quadraticTo(c.x, c.y, (c.x + n.x) / 2f, (c.y + n.y) / 2f)
-                                }
-                                lineTo(pts.last().x, pts.last().y)
-                            }
-                            drawPath(
-                                path = fillPath,
-                                brush = Brush.verticalGradient(
+                                if (curSeg.size > 1) segments.add(curSeg)
+
+                                val fillBrush = Brush.verticalGradient(
                                     colors = listOf(accent.copy(alpha = 0.47f), accent.copy(alpha = 0.08f)),
                                     startY = 10.dp.toPx(),
                                     endY = h,
-                                ),
-                            )
-                            drawPath(
-                                path = strokePath,
-                                color = accent,
-                                style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round),
-                            )
+                                )
+                                for (pts in segments) {
+                                    val fillPath = Path().apply {
+                                        moveTo(pts.first().x, h)
+                                        lineTo(pts.first().x, pts.first().y)
+                                        for (i in 0 until pts.lastIndex) {
+                                            val c = pts[i]
+                                            val n = pts[i + 1]
+                                            quadraticTo(c.x, c.y, (c.x + n.x) / 2f, (c.y + n.y) / 2f)
+                                        }
+                                        lineTo(pts.last().x, pts.last().y)
+                                        lineTo(pts.last().x, h)
+                                        close()
+                                    }
+                                    val strokePath = Path().apply {
+                                        moveTo(pts.first().x, pts.first().y)
+                                        for (i in 0 until pts.lastIndex) {
+                                            val c = pts[i]
+                                            val n = pts[i + 1]
+                                            quadraticTo(c.x, c.y, (c.x + n.x) / 2f, (c.y + n.y) / 2f)
+                                        }
+                                        lineTo(pts.last().x, pts.last().y)
+                                    }
+                                    drawPath(path = fillPath, brush = fillBrush)
+                                    drawPath(
+                                        path = strokePath,
+                                        color = accent,
+                                        style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round),
+                                    )
+                                }
+                            }
                         }
 
                         // 1C. Hourly ticks + 2-hour outlined labels + midnight date marker
@@ -556,35 +569,46 @@ fun TimeMachine(
                         drawRect(color = if (isDark) Color(0xFF181D29) else Color(0xFF8B9AB8), size = size)
 
                         val yearlyPts = state.yearlyActivityPoints
-                        if (yearlyPts.size > 2 && state.view != ViewType.Areas) {
+                        if (yearlyPts.size > 1 && state.view != ViewType.Areas) {
                             val visible = yearlyPts.filter {
                                 it.epochMs >= startMs - 7 * MS_PER_DAY && it.epochMs <= endMs + 7 * MS_PER_DAY
                             }
                             if (visible.size > 1) {
-                                val pts = visible.map { pt ->
+                                // Split into contiguous data segments (break on gaps > 4 days so uncached years/outages stay blank)
+                                val segments = ArrayList<List<Offset>>()
+                                var curSeg = ArrayList<Offset>()
+                                var prevEpoch = Long.MIN_VALUE
+                                for (pt in visible) {
+                                    if (curSeg.isNotEmpty() && pt.epochMs - prevEpoch > 4 * MS_PER_DAY) {
+                                        if (curSeg.size > 1) segments.add(curSeg)
+                                        curSeg = ArrayList()
+                                    }
                                     val x = center + ((pt.epochMs - currentMs) / mpp).toFloat()
                                     val y = h - 10.dp.toPx() - pt.value.toFloat().coerceIn(0f, 1f) * (h - 24.dp.toPx())
-                                    Offset(x, y)
+                                    curSeg.add(Offset(x, y))
+                                    prevEpoch = pt.epochMs
                                 }
-                                val fillPath = Path().apply {
-                                    moveTo(pts.first().x, h)
-                                    pts.forEach { lineTo(it.x, it.y) }
-                                    lineTo(pts.last().x, h)
-                                    close()
-                                }
-                                val linePath = Path().apply {
-                                    moveTo(pts.first().x, pts.first().y)
-                                    pts.drop(1).forEach { lineTo(it.x, it.y) }
-                                }
-                                drawPath(
-                                    path = fillPath,
-                                    brush = Brush.verticalGradient(
-                                        colors = listOf(accent.copy(alpha = 0.47f), accent.copy(alpha = 0.08f)),
-                                        startY = 10.dp.toPx(),
-                                        endY = h,
-                                    ),
+                                if (curSeg.size > 1) segments.add(curSeg)
+
+                                val fillBrush = Brush.verticalGradient(
+                                    colors = listOf(accent.copy(alpha = 0.47f), accent.copy(alpha = 0.08f)),
+                                    startY = 10.dp.toPx(),
+                                    endY = h,
                                 )
-                                drawPath(path = linePath, color = accent, style = Stroke(width = 1.75.dp.toPx()))
+                                for (pts in segments) {
+                                    val fillPath = Path().apply {
+                                        moveTo(pts.first().x, h)
+                                        pts.forEach { lineTo(it.x, it.y) }
+                                        lineTo(pts.last().x, h)
+                                        close()
+                                    }
+                                    val linePath = Path().apply {
+                                        moveTo(pts.first().x, pts.first().y)
+                                        pts.drop(1).forEach { lineTo(it.x, it.y) }
+                                    }
+                                    drawPath(path = fillPath, brush = fillBrush)
+                                    drawPath(path = linePath, color = accent, style = Stroke(width = 1.75.dp.toPx()))
+                                }
                             }
                         }
 

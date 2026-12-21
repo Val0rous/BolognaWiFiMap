@@ -4,10 +4,13 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,23 +33,33 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.AltRoute
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.Contrast
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.Gesture
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.LinearScale
 import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.Percent
 import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.ShowChart
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -54,8 +67,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -65,6 +76,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,7 +87,10 @@ import dev.valorous.bolognawifimap.shared.model.PickerTab
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -83,9 +98,13 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
@@ -107,7 +126,12 @@ import dev.valorous.bolognawifimap.shared.model.ViewType
 import dev.valorous.bolognawifimap.shared.platform.PlatformContext
 import dev.valorous.bolognawifimap.shared.state.BolognaMapStore
 import dev.valorous.bolognawifimap.shared.state.BolognaUiState
+import kotlin.math.PI
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /**
  * Web-faithful M3E bottom-sheet modal frame (28dp top corners, top grab handle, sticky footer).
@@ -194,7 +218,6 @@ private fun M3eSheetDialog(
                     )
                     .offset { IntOffset(0, dragOffsetY.value.roundToInt()) }
                     .nestedScroll(nestedScrollConnection)
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
                     .clickable(enabled = false, onClick = {}),
             ) {
                 Column(
@@ -373,6 +396,7 @@ private fun <T> SegmentedPillRow(
     selected: T,
     accent: Color,
     enabled: Boolean = true,
+    icons: Map<T, ImageVector> = emptyMap(),
     onSelect: (T) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -387,21 +411,33 @@ private fun <T> SegmentedPillRow(
     ) {
         options.forEach { (value, label) ->
             val active = value == selected
-            Box(
-                contentAlignment = Alignment.Center,
+            val fgColor = if (active) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
+            val icon = icons[value]
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
                 modifier = Modifier
                     .weight(1f)
                     .clip(RoundedCornerShape(999.dp))
                     .background(if (active) accent else Color.Transparent)
                     .clickable(enabled = enabled) { onSelect(value) }
-                    .padding(vertical = 8.dp, horizontal = 4.dp),
+                    .padding(vertical = 8.dp, horizontal = 6.dp),
             ) {
+                if (icon != null) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = fgColor,
+                        modifier = Modifier.size(15.dp),
+                    )
+                }
                 Text(
                     text = label,
-                    fontSize = 12.5.sp,
+                    fontSize = 12.sp,
                     fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                    color = if (active) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = fgColor,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -430,7 +466,15 @@ fun DateTimePickerModal(
     var showYearMonthGrid by remember { mutableStateOf(false) }
     var pickedDate by remember { mutableStateOf(state.date) }
     var pickedHour by remember { mutableIntStateOf(state.hour) }
-    var pickedMinute by remember { mutableIntStateOf(state.minute) }
+    var pickedMinute by remember { mutableIntStateOf(if (state.isContinuousTime) state.minute else 0) }
+    var dialFocusMinute by remember { mutableStateOf(false) }
+    var keyboardMode by remember { mutableStateOf(false) }
+    var hourDraft by remember(pickedHour) { mutableStateOf(GeoMath.pad2(pickedHour)) }
+    var minuteDraft by remember(pickedMinute, state.isContinuousTime) {
+        mutableStateOf(if (state.isContinuousTime) GeoMath.pad2(pickedMinute) else "00")
+    }
+    val effectiveMinute = if (state.isContinuousTime) pickedMinute else 0
+    val focusMinuteActive = dialFocusMinute && state.isContinuousTime
 
     val canGoPrev = viewYear > minParsed.first || (viewYear == minParsed.first && viewMonth > minParsed.second)
     val canGoNext = viewYear < maxParsed.first || (viewYear == maxParsed.first && viewMonth < maxParsed.second)
@@ -462,7 +506,29 @@ fun DateTimePickerModal(
             }
         },
         footer = {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                if (activeTab == 1) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                            .clickable { keyboardMode = !keyboardMode },
+                    ) {
+                        Icon(
+                            imageVector = if (keyboardMode) Icons.Rounded.Schedule else Icons.Rounded.Keyboard,
+                            contentDescription = if (keyboardMode) s.pickerDialMode else s.pickerKeyboardMode,
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
                 OutlinedButton(
                     onClick = {
                         val latest = store.latestDateForActiveView()
@@ -483,7 +549,7 @@ fun DateTimePickerModal(
                 }
                 Button(
                     onClick = {
-                        store.setDateTime(pickedDate, pickedHour, pickedMinute)
+                        store.setDateTime(pickedDate, pickedHour, effectiveMinute)
                         store.closeDateTimePicker()
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = accent),
@@ -703,99 +769,409 @@ fun DateTimePickerModal(
                 }
             }
         } else {
-            // Time Tab: Night / Morning / Afternoon / Evening bands + quick :00/:15/:30/:45 chips + slider
-            Text(
-                text = GeoMath.formatTime(pickedHour, pickedMinute),
-                fontSize = 28.sp,
-                fontWeight = FontWeight.ExtraBold,
-                color = accent,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(Modifier.height(8.dp))
+            // Material 3 Expressive 24-Hour Clock Dial + Keyboard Input Time Picker
+            val containerAccent = BolognaColors.containerFor(state.view, isDark)
+            val onContainerAccent = BolognaColors.onContainerFor(state.view, isDark)
+            val boxShape = RoundedCornerShape(18.dp)
 
-            val bands = listOf(
-                s.pickerNight to (0..5),
-                s.pickerMorning to (6..11),
-                s.pickerAfternoon to (12..17),
-                s.pickerEvening to (18..23),
-            )
-            bands.forEach { (bandLabel, hours) ->
-                Text(
-                    text = bandLabel.uppercase(),
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.5.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 6.dp, bottom = 4.dp),
-                )
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 6.dp),
+            ) {
+                // Large M3E Hour : Minute digital selector boxes
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.Center,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    hours.forEach { h ->
-                        val selected = h == pickedHour
+                    // Hour box
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        val hourSelected = !focusMinuteActive
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(if (selected) accent else MaterialTheme.colorScheme.surfaceContainerHigh)
+                                .size(width = 92.dp, height = 74.dp)
+                                .clip(boxShape)
+                                .background(if (hourSelected) containerAccent else MaterialTheme.colorScheme.surfaceContainerHigh)
                                 .border(
-                                    1.dp,
-                                    if (selected) accent else MaterialTheme.colorScheme.outlineVariant,
-                                    RoundedCornerShape(14.dp),
+                                    width = if (hourSelected) 2.dp else 1.dp,
+                                    color = if (hourSelected) accent else MaterialTheme.colorScheme.outlineVariant,
+                                    shape = boxShape,
                                 )
-                                .clickable { pickedHour = h }
-                                .padding(vertical = 9.dp),
+                                .clickable(enabled = !keyboardMode) { dialFocusMinute = false },
                         ) {
+                            if (keyboardMode) {
+                                BasicTextField(
+                                    value = hourDraft,
+                                    onValueChange = { raw ->
+                                        val digits = raw.filter { it.isDigit() }.take(2)
+                                        hourDraft = digits
+                                        digits.toIntOrNull()?.takeIf { it in 0..23 }?.let { pickedHour = it }
+                                    },
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    cursorBrush = SolidColor(accent),
+                                    textStyle = TextStyle(
+                                        fontSize = 38.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (hourSelected) onContainerAccent else MaterialTheme.colorScheme.onSurface,
+                                        textAlign = TextAlign.Center,
+                                    ),
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            } else {
+                                Text(
+                                    text = GeoMath.pad2(pickedHour),
+                                    fontSize = 40.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (hourSelected) onContainerAccent else MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
+                        }
+                        if (keyboardMode) {
                             Text(
-                                text = GeoMath.pad2(h),
-                                fontSize = 13.sp,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface,
+                                text = s.pickerHour,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                     }
+
+                    // Colon separator
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .height(74.dp)
+                            .padding(horizontal = 8.dp),
+                    ) {
+                        Text(
+                            text = ":",
+                            fontSize = 36.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+
+                    // Minute box (locked to 00 when interpolation is disabled / discrete hours)
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        val minSelected = focusMinuteActive
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(width = 92.dp, height = 74.dp)
+                                .alpha(if (state.isContinuousTime) 1f else 0.42f)
+                                .clip(boxShape)
+                                .background(
+                                    when {
+                                        !state.isContinuousTime -> MaterialTheme.colorScheme.surfaceContainer
+                                        minSelected -> containerAccent
+                                        else -> MaterialTheme.colorScheme.surfaceContainerHigh
+                                    }
+                                )
+                                .border(
+                                    width = if (minSelected) 2.dp else 1.dp,
+                                    color = if (minSelected) accent else MaterialTheme.colorScheme.outlineVariant,
+                                    shape = boxShape,
+                                )
+                                .clickable(enabled = state.isContinuousTime && !keyboardMode) {
+                                    dialFocusMinute = true
+                                },
+                        ) {
+                            if (keyboardMode && state.isContinuousTime) {
+                                BasicTextField(
+                                    value = minuteDraft,
+                                    onValueChange = { raw ->
+                                        val digits = raw.filter { it.isDigit() }.take(2)
+                                        minuteDraft = digits
+                                        digits.toIntOrNull()?.takeIf { it in 0..59 }?.let { pickedMinute = it }
+                                    },
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    cursorBrush = SolidColor(accent),
+                                    textStyle = TextStyle(
+                                        fontSize = 38.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (minSelected) onContainerAccent else MaterialTheme.colorScheme.onSurface,
+                                        textAlign = TextAlign.Center,
+                                    ),
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            } else {
+                                Text(
+                                    text = GeoMath.pad2(effectiveMinute),
+                                    fontSize = 40.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = when {
+                                        !state.isContinuousTime -> MaterialTheme.colorScheme.onSurfaceVariant
+                                        minSelected -> onContainerAccent
+                                        else -> MaterialTheme.colorScheme.onSurface
+                                    },
+                                )
+                            }
+                        }
+                        if (keyboardMode) {
+                            Text(
+                                text = s.pickerMinutes,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+
+                if (!keyboardMode) {
+                    M3eClockDial(
+                        hour = pickedHour,
+                        minute = effectiveMinute,
+                        isMinuteMode = focusMinuteActive,
+                        accent = accent,
+                        onHourChange = { h ->
+                            pickedHour = h
+                            if (!state.isContinuousTime) pickedMinute = 0
+                        },
+                        onMinuteChange = { m ->
+                            if (state.isContinuousTime) pickedMinute = m
+                        },
+                        onHourCommit = {
+                            if (state.isContinuousTime) dialFocusMinute = true
+                        },
+                    )
+                } else {
+                    // Quick +/- steppers below keyboard boxes
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(28.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            StepperPillButton("−", enabled = true) { pickedHour = (pickedHour + 23) % 24 }
+                            StepperPillButton("+", enabled = true) { pickedHour = (pickedHour + 1) % 24 }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            StepperPillButton("−", enabled = state.isContinuousTime) {
+                                pickedMinute = (pickedMinute + 55) % 60
+                            }
+                            StepperPillButton("+", enabled = state.isContinuousTime) {
+                                pickedMinute = (pickedMinute + 5) % 60
+                            }
+                        }
+                    }
+                }
+
+                if (!state.isContinuousTime) {
+                    Text(
+                        text = s.pickerMinutesLocked,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainer)
+                            .padding(horizontal = 12.dp, vertical = 5.dp),
+                    )
                 }
             }
+        }
+    }
+}
 
-            if (state.isContinuousTime) {
-                Spacer(Modifier.height(10.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(
-                        text = "${s.pickerMinutes}: :${GeoMath.pad2(pickedMinute)}",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf(0, 15, 30, 45).forEach { qMin ->
-                            val active = pickedMinute == qMin
-                            Text(
-                                text = ":${GeoMath.pad2(qMin)}",
-                                fontSize = 11.5.sp,
-                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                                color = if (active) Color.White else MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .background(if (active) accent else MaterialTheme.colorScheme.surfaceContainerHigh)
-                                    .border(1.dp, if (active) accent else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(999.dp))
-                                    .clickable { pickedMinute = qMin }
-                                    .padding(horizontal = 10.dp, vertical = 4.dp),
-                            )
+@Composable
+private fun StepperPillButton(
+    label: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(width = 40.dp, height = 36.dp)
+            .alpha(if (enabled) 1f else 0.34f)
+            .clip(RoundedCornerShape(999.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(999.dp))
+            .clickable(enabled = enabled, onClick = onClick),
+    ) {
+        Text(
+            text = label,
+            fontSize = 18.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+    }
+}
+
+/**
+ * Material 3 Expressive 24-hour concentric clock dial:
+ * - Outer ring: 12, 1..11
+ * - Inner ring: 00, 13..23
+ * - Minute mode: 00, 05..55 markers with 1-minute continuous dragging
+ */
+@Composable
+private fun M3eClockDial(
+    hour: Int,
+    minute: Int,
+    isMinuteMode: Boolean,
+    accent: Color,
+    onHourChange: (Int) -> Unit,
+    onMinuteChange: (Int) -> Unit,
+    onHourCommit: () -> Unit,
+) {
+    val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val dialSizeDp = 248.dp
+    val dialSizePx = with(density) { dialSizeDp.toPx() }
+    val centerPx = dialSizePx / 2f
+    val outerRadiusDp = 93.dp
+    val innerRadiusDp = 59.dp
+    val outerRadiusPx = with(density) { outerRadiusDp.toPx() }
+    val innerRadiusPx = with(density) { innerRadiusDp.toPx() }
+    val ringSplitPx = (outerRadiusPx + innerRadiusPx) / 2f
+
+    val faceColor = MaterialTheme.colorScheme.surfaceContainer
+    val borderColor = MaterialTheme.colorScheme.outlineVariant
+    val primaryTextColor = MaterialTheme.colorScheme.onSurface
+    val secondaryTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+
+    val outerHours = remember { listOf(12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11) }
+    val innerHours = remember { listOf(0, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23) }
+    val minuteMarks = remember { listOf(0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55) }
+
+    val isInnerHour = hour == 0 || hour >= 13
+    val angleRad = if (!isMinuteMode) {
+        ((hour % 12) * 30.0 - 90.0) * PI / 180.0
+    } else {
+        (minute * 6.0 - 90.0) * PI / 180.0
+    }
+    val handRadiusPx = if (!isMinuteMode && isInnerHour) innerRadiusPx else outerRadiusPx
+    val knobRadiusPx = with(density) { (if (!isMinuteMode && isInnerHour) 17.5.dp else 19.5.dp).toPx() }
+
+    val currentHour by rememberUpdatedState(hour)
+    val currentMinute by rememberUpdatedState(minute)
+    val currentOnHourChange by rememberUpdatedState(onHourChange)
+    val currentOnMinuteChange by rememberUpdatedState(onMinuteChange)
+    val currentOnHourCommit by rememberUpdatedState(onHourCommit)
+
+    fun applyPointer(pos: Offset) {
+        val dx = pos.x - centerPx
+        val dy = pos.y - centerPx
+        val dist = hypot(dx, dy)
+        var deg = atan2(dy.toDouble(), dx.toDouble()) * 180.0 / PI + 90.0
+        if (deg < 0.0) deg += 360.0
+        if (!isMinuteMode) {
+            val step = (deg / 30.0).roundToInt() % 12
+            val inner = dist < ringSplitPx
+            val nextHour = if (inner) {
+                if (step == 0) 0 else step + 12
+            } else {
+                if (step == 0) 12 else step
+            }
+            if (nextHour != currentHour) {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                currentOnHourChange(nextHour)
+            }
+        } else {
+            val nextMin = (deg / 6.0).roundToInt() % 60
+            if (nextMin != currentMinute) {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                currentOnMinuteChange(nextMin)
+            }
+        }
+    }
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(dialSizeDp)
+            .pointerInput(isMinuteMode) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    down.consume()
+                    applyPointer(down.position)
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull() ?: break
+                        if (!change.pressed) {
+                            change.consume()
+                            if (!isMinuteMode) currentOnHourCommit()
+                            break
                         }
+                        change.consume()
+                        applyPointer(change.position)
                     }
                 }
-                Slider(
-                    value = pickedMinute.toFloat(),
-                    onValueChange = { pickedMinute = it.roundToInt().coerceIn(0, 59) },
-                    valueRange = 0f..59f,
-                    colors = SliderDefaults.colors(thumbColor = accent, activeTrackColor = accent),
+            },
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val c = Offset(size.width / 2f, size.height / 2f)
+            drawCircle(color = faceColor, radius = size.minDimension / 2f - 1.dp.toPx(), center = c)
+            drawCircle(
+                color = borderColor,
+                radius = size.minDimension / 2f - 1.dp.toPx(),
+                center = c,
+                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.dp.toPx()),
+            )
+            val tip = Offset(
+                x = c.x + (cos(angleRad) * handRadiusPx).toFloat(),
+                y = c.y + (sin(angleRad) * handRadiusPx).toFloat(),
+            )
+            drawLine(
+                color = accent,
+                start = c,
+                end = tip,
+                strokeWidth = 2.5.dp.toPx(),
+                cap = StrokeCap.Round,
+            )
+            drawCircle(color = accent, radius = 4.5.dp.toPx(), center = c)
+            drawCircle(color = accent, radius = knobRadiusPx, center = tip)
+            if (isMinuteMode && minute % 5 != 0) {
+                drawCircle(color = Color.White, radius = 3.dp.toPx(), center = tip)
+            }
+        }
+
+        if (!isMinuteMode) {
+            outerHours.forEachIndexed { idx, h ->
+                val rad = (idx * 30.0 - 90.0) * PI / 180.0
+                val ox = (cos(rad) * outerRadiusPx).roundToInt()
+                val oy = (sin(rad) * outerRadiusPx).roundToInt()
+                val selected = hour == h
+                Text(
+                    text = "$h",
+                    fontSize = 15.sp,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                    color = if (selected) Color.White else primaryTextColor,
+                    modifier = Modifier.offset { IntOffset(ox, oy) },
+                )
+            }
+            innerHours.forEachIndexed { idx, h ->
+                val rad = (idx * 30.0 - 90.0) * PI / 180.0
+                val ox = (cos(rad) * innerRadiusPx).roundToInt()
+                val oy = (sin(rad) * innerRadiusPx).roundToInt()
+                val selected = hour == h
+                Text(
+                    text = GeoMath.pad2(h),
+                    fontSize = 12.5.sp,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                    color = if (selected) Color.White else secondaryTextColor,
+                    modifier = Modifier.offset { IntOffset(ox, oy) },
+                )
+            }
+        } else {
+            minuteMarks.forEachIndexed { idx, m ->
+                val rad = (idx * 30.0 - 90.0) * PI / 180.0
+                val ox = (cos(rad) * outerRadiusPx).roundToInt()
+                val oy = (sin(rad) * outerRadiusPx).roundToInt()
+                val selected = minute == m
+                Text(
+                    text = GeoMath.pad2(m),
+                    fontSize = 15.sp,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                    color = if (selected) Color.White else primaryTextColor,
+                    modifier = Modifier.offset { IntOffset(ox, oy) },
                 )
             }
         }
@@ -849,6 +1225,11 @@ fun SettingsModal(
                     ),
                     selected = cfg.theme,
                     accent = accent,
+                    icons = mapOf(
+                        ThemeMode.System to Icons.Rounded.Contrast,
+                        ThemeMode.Light to Icons.Rounded.LightMode,
+                        ThemeMode.Dark to Icons.Rounded.DarkMode,
+                    ),
                     onSelect = { store.setTheme(it) },
                 )
             }
@@ -862,6 +1243,10 @@ fun SettingsModal(
                     ),
                     selected = cfg.dataMode,
                     accent = accent,
+                    icons = mapOf(
+                        DataDisplayMode.Raw to Icons.Rounded.BarChart,
+                        DataDisplayMode.Interpolated to Icons.Rounded.ShowChart,
+                    ),
                     onSelect = { store.setDataMode(it) },
                 )
             }
@@ -876,6 +1261,10 @@ fun SettingsModal(
                     selected = if (isInterp) cfg.timeScrubMode else TimeScrubMode.Discrete,
                     accent = accent,
                     enabled = isInterp,
+                    icons = mapOf(
+                        TimeScrubMode.Continuous to Icons.Rounded.LinearScale,
+                        TimeScrubMode.Discrete to Icons.Rounded.Schedule,
+                    ),
                     onSelect = { store.setTimeScrubMode(it) },
                 )
             }
@@ -890,8 +1279,33 @@ fun SettingsModal(
                     ),
                     selected = cfg.movementPathMode,
                     accent = accent,
+                    icons = mapOf(
+                        MovementPathMode.Arteries to Icons.Rounded.Route,
+                        MovementPathMode.Hybrid to Icons.Rounded.AltRoute,
+                        MovementPathMode.Arcs to Icons.Rounded.Gesture,
+                    ),
                     onSelect = { store.setMovementPathMode(it) },
                 )
+            }
+
+            // 5b. Full street width toggle (muted & disabled in Arcs mode)
+            val streetsEnabled = cfg.movementPathMode != MovementPathMode.Arcs
+            M3eCard(modifier = Modifier.alpha(if (streetsEnabled) 1f else 0.54f)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                        Text(s.fullStreetWidthLabel, fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                        Text(s.fullStreetWidthDesc, fontSize = 12.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(
+                        checked = streetsEnabled && cfg.fullStreetWidth,
+                        enabled = streetsEnabled,
+                        onCheckedChange = { store.setFullStreetWidth(it) },
+                    )
+                }
             }
 
             // 6. Ambient animations toggle card

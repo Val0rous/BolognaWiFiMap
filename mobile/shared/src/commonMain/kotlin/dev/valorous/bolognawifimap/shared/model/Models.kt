@@ -177,6 +177,7 @@ data class AppSettings(
     val dataMode: DataDisplayMode = DataDisplayMode.Interpolated,
     val timeScrubMode: TimeScrubMode = TimeScrubMode.Continuous,
     val movementPathMode: MovementPathMode = MovementPathMode.Arteries,
+    val fullStreetWidth: Boolean = true,
     val is3d: Boolean = false,
     val ambientAnimations: Boolean = true,
     val timelapseSpeed: Double = 1.0,

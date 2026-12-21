@@ -245,6 +245,7 @@ object MapDataBuilder {
         val isCorridor: Boolean,
         val color: String,
         val weight: Double,
+        val streetWidthMeters: Double = 0.0,
         val value: Double,
         val selected: Boolean,
         val dimmed: Boolean,
@@ -257,6 +258,48 @@ object MapDataBuilder {
         }
     }
 
+    private val WIDE_PLACE_PREFIXES = listOf(
+        "piazza", "piazzale", "largo", "rotonda", "tangenziale",
+        "autostrada", "raccordo", "svincolo", "parcheggio", "stazione",
+    )
+    private val NARROW_LANE_PREFIXES = listOf(
+        "vicolo", "galleria", "passaggio", "corte", "chiasso",
+        "voltone", "sottopass", "scal", "sentiero", "percorso",
+    )
+    private val BOULEVARD_PREFIXES = listOf(
+        "viale", "corso", "circonvallazione", "strada maggiore",
+    )
+
+    /**
+     * Estimate real-world street width (meters) for full-width street path rendering.
+     * Returns 0.0 (falls back to standard compact line width) when:
+     *  - the O-D endpoints are very close (< 130 m) so a wide path would swallow them, or
+     *  - the corridor crosses a wide plaza/ring highway where full width would blot out the map.
+     */
+    fun estimateStreetWidthMeters(
+        streetName: String,
+        routeDistMeters: Double,
+        isCorridor: Boolean,
+    ): Double {
+        if (routeDistMeters > 0.0 && routeDistMeters < 130.0) return 0.0
+        val name = streetName.trim().lowercase()
+        if (name.isNotEmpty() && WIDE_PLACE_PREFIXES.any { name == it || name.startsWith("$it ") }) {
+            return 0.0
+        }
+        var meters = when {
+            name.isNotEmpty() && NARROW_LANE_PREFIXES.any { name == it || name.startsWith("$it ") || name.startsWith(it) } -> 4.6
+            name.isNotEmpty() && BOULEVARD_PREFIXES.any { name == it || name.startsWith("$it ") } -> 9.5
+            name.isEmpty() -> if (isCorridor) 5.8 else 7.5
+            else -> 7.5
+        }
+        if (routeDistMeters > 0.0) {
+            val distScale = ((routeDistMeters - 110.0) / 170.0).coerceIn(0.45, 1.0)
+            meters = minOf(meters * distScale, routeDistMeters * 0.045)
+            if (meters < 4.0) return 0.0
+        }
+        return (meters * 10.0).roundToInt() / 10.0
+    }
+
     private data class CorridorBucket(
         var passengers: Double = 0.0,
         var weightedMedianSum: Double = 0.0,
@@ -265,6 +308,7 @@ object MapDataBuilder {
         var topToId: String = "",
         var topFromName: String = "",
         var topToName: String = "",
+        var topDistMeters: Double = 0.0,
         var topScore: Double = -1.0,
     )
 
@@ -289,6 +333,7 @@ object MapDataBuilder {
         mediansByDate: Map<String, MediansMap>,
         selectedMovement: SelectedMovement?,
         pathMode: MovementPathMode,
+        fullStreetWidth: Boolean = false,
         streetRoutes: StreetRoutesBundle?,
         router: StreetRouter,
     ): MovementsMapBuildResult {
@@ -386,6 +431,7 @@ object MapDataBuilder {
                             b.topToId = toId
                             b.topFromName = fromArea.zoneName
                             b.topToName = toArea.zoneName
+                            b.topDistMeters = route.distMeters
                         }
                     }
 
@@ -461,6 +507,9 @@ object MapDataBuilder {
                         isCorridor = true,
                         color = opts.color,
                         weight = min(7.5, maxOf(2.2, opts.weight * 1.05)),
+                        streetWidthMeters = if (fullStreetWidth) {
+                            estimateStreetWidthMeters(seg.n, b.topDistMeters, isCorridor = true)
+                        } else 0.0,
                         value = metricVal.roundToInt().toDouble(),
                         selected = false,
                         dimmed = hasSelection,
@@ -492,6 +541,9 @@ object MapDataBuilder {
                         isCorridor = false,
                         color = opts.color,
                         weight = maxOf(3.6, opts.weight),
+                        streetWidthMeters = if (fullStreetWidth && polyline != null) {
+                            estimateStreetWidthMeters("", polyline.distMeters, isCorridor = false)
+                        } else 0.0,
                         value = se.value,
                         selected = true,
                         dimmed = false,
@@ -594,6 +646,9 @@ object MapDataBuilder {
                         isCorridor = false,
                         color = opts.color,
                         weight = if (isSelected) maxOf(3.4, opts.weight) else opts.weight,
+                        streetWidthMeters = if (fullStreetWidth && polyline != null) {
+                            estimateStreetWidthMeters("", polyline.distMeters, isCorridor = false)
+                        } else 0.0,
                         value = if (value.isFinite()) value else 0.0,
                         selected = isSelected,
                         dimmed = isDimmed,
@@ -644,6 +699,9 @@ object MapDataBuilder {
                         isCorridor = false,
                         color = opts.color,
                         weight = 3.4,
+                        streetWidthMeters = if (fullStreetWidth && polyline != null) {
+                            estimateStreetWidthMeters("", polyline.distMeters, isCorridor = false)
+                        } else 0.0,
                         value = 0.0,
                         selected = true,
                         dimmed = false,
@@ -673,6 +731,7 @@ object MapDataBuilder {
                             put("is_corridor", d.isCorridor)
                             put("color", d.color)
                             put("weight", d.weight)
+                            put("street_width_m", d.streetWidthMeters)
                             put("value", d.value)
                             put("selected", d.selected)
                             put("dimmed", d.dimmed)
@@ -699,11 +758,34 @@ object MapDataBuilder {
     }
 
     /**
+     * Estimate real-world packet radius (meters) for proportional zoom scaling across both
+     * street and arc modes. Falls back to 0.0 (compact pixel radius) when endpoints are very
+     * close (< 130 m) so tight hops remain crisp and readable.
+     */
+    fun estimatePacketRadiusMeters(
+        distanceMeters: Double,
+        selected: Boolean,
+        weight: Double,
+        fullStreetWidth: Boolean,
+    ): Double {
+        if (distanceMeters > 0.0 && distanceMeters < 130.0) return 0.0
+        var meters = if (selected) 3.1 else (2.0 + min(0.95, weight * 0.14))
+        if (fullStreetWidth) meters *= 1.24
+        if (distanceMeters > 0.0) {
+            val distScale = ((distanceMeters - 110.0) / 170.0).coerceIn(0.45, 1.0)
+            meters = minOf(meters * distScale, distanceMeters * 0.015)
+            if (meters < 1.3) return 0.0
+        }
+        return (meters * 10.0).roundToInt() / 10.0
+    }
+
+    /**
      * Build a single animation frame's GeoJSON for directional movement packets (shared by Android & iOS 60fps loops).
      */
     fun buildPacketsFrameGeoJson(
         arcs: List<ActiveMovementArc>,
         elapsedSeconds: Double,
+        fullStreetWidth: Boolean = false,
     ): String {
         if (arcs.isEmpty()) return EMPTY_FEATURE_COLLECTION
         val features = buildJsonArray {
@@ -722,7 +804,13 @@ object MapDataBuilder {
                 } else {
                     (0.18 + min(0.24, sqrt(arc.passengers / 120.0) * 0.2)).coerceIn(0.16, 0.42)
                 }
-                val radius = if (arc.selected) 5.0 else (3.0 + min(2.0, arc.weight * 0.28))
+                val radius = if (arc.selected) 3.4 else (1.9 + min(1.3, arc.weight * 0.22))
+                val packetRadiusM = estimatePacketRadiusMeters(
+                    distanceMeters = arc.distanceMeters,
+                    selected = arc.selected,
+                    weight = arc.weight,
+                    fullStreetWidth = fullStreetWidth,
+                )
 
                 for (p in 0 until count) {
                     val phase = (elapsedSeconds * speed + seed + p.toDouble() / count + idx * 0.017) % 1.0
@@ -737,6 +825,7 @@ object MapDataBuilder {
                             put("properties", buildJsonObject {
                                 put("color", arc.color)
                                 put("radius", radius)
+                                put("packet_radius_m", packetRadiusM)
                                 put("opacity", if (arc.selected) 0.96 else 0.84)
                             })
                             put("geometry", buildJsonObject {

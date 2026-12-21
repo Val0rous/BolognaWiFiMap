@@ -18,7 +18,7 @@ const it: MessageSchema = {
     intro:
       "Gli Open Data sono dati pubblici rilasciati liberamente dalle istituzioni con licenze aperte, così che chiunque possa consultarli, analizzarli, verificarli e costruirci servizi senza restrizioni.",
     bolognaDetail:
-      "Ogni metrica su questa mappa proviene dai dataset del Wi-Fi pubblico del Comune di Bologna: rilevazioni orarie anonime e aggregate su affollamento, affluenza e flussi pedonali origine-destinazione in 81 aree cittadine, aggiornate ogni giorno dal 2021.",
+      "Ogni metrica su questa mappa proviene direttamente dagli Open Data del Wi-Fi pubblico del Comune di Bologna, già anonimizzati e aggregati per zona prima della pubblicazione. I dati coprono 81 aree cittadine dal 2021 e vengono sincronizzati ogni giorno, ma non sono in tempo reale: vengono pubblicati alla fonte con 2–4 giorni di ritardo.",
     datasetsTitle: "Dataset che alimentano la mappa",
     datasetCrowdingTitle: "Affollamento",
     datasetCrowding: "Presenza media simultanea rilevata ogni ora all'interno di ciascuna area Wi-Fi.",
@@ -34,7 +34,7 @@ const it: MessageSchema = {
     tabAbout: "Info",
     openBtn: "Info e guida all'uso di Bologna Wi-Fi Map",
     subtitle:
-      "Esplora come le persone si radunano e si spostano tra le 81 aree del Wi-Fi pubblico di Bologna, ora per ora dal 2021 a oggi.",
+      "Esplora come le persone si radunano e si spostano tra le 81 aree del Wi-Fi pubblico di Bologna, ora per ora dal 2021 (pubblicati con 2–4 giorni di ritardo).",
     viewsTitle: "Viste della mappa",
     areasDesc: "Tutte le 81 aree di copertura Wi-Fi di Bologna. Tocca un poligono per aprire i profili giornalieri e annuali.",
     crowdingDesc:
@@ -73,7 +73,7 @@ const it: MessageSchema = {
       "Sviluppato con Vue 3, TypeScript, Hono su Cloudflare Workers, D1 SQLite e R2 con sincronizzazione giornaliera automatica.",
     archPrivacyTitle: "Privacy al primo posto",
     archPrivacyDesc:
-      "Zero pubblicità, zero tracciamento e zero cookie. I giorni visitati e i grafici restano salvati solo sul tuo dispositivo.",
+      "Zero pubblicità, zero tracciamento e zero cookie. I dati Wi-Fi arrivano già anonimizzati da Open Data Bologna, e la cache resta solo sul tuo dispositivo.",
     sourceCode: "Codice sorgente",
     followGithub: "Seguimi su GitHub",
     attributionsLabel: "Attribuzioni Mappa e Dati",
@@ -127,6 +127,8 @@ const it: MessageSchema = {
     modeArteries: "Strade",
     modeHybrid: "Ibrido",
     modeArcs: "Archi",
+    fullStreetWidth: "Larghezza reale strade",
+    fullStreetWidthDesc: "Scala i percorsi alla larghezza reale della strada quando leggibile",
     skyline3d: "Skyline 3D animato",
     skyline3dDesc: "Estrude verticalmente le aree Wi-Fi in base all'attività in tutte e 4 le viste",
     ambientAnimations: "Animazioni ambientali",
@@ -147,7 +149,11 @@ const it: MessageSchema = {
     morning: "Mattina",
     afternoon: "Pomeriggio",
     evening: "Sera",
+    hour: "Ora",
     minutes: "Minuti",
+    dialMode: "Passa all'orologio",
+    keyboardMode: "Inserimento manuale",
+    minutesLocked: "Minuti fissi su :00 in modalità oraria",
   },
   sheet: {
     close: "Chiudi dettagli",
@@ -189,10 +195,10 @@ const it: MessageSchema = {
     swapDirection: "Inverti direzione",
   },
   snackbar: {
-    noData: "Nessun dato di {metric} registrato per il {date}",
-    notPublishedYet: "I dati di {metric} per il {date} non sono ancora stati pubblicati",
+    noData: "Nessun dato di {metric} per questa data",
+    notPublishedYet: "Dati di {metric} non ancora pubblicati",
     jumpToLatest: "Vai agli ultimi",
-    fetchError: "Impossibile caricare i dati del {date}. Controlla la connessione.",
+    fetchError: "Impossibile caricare i dati. Controlla la rete.",
     retry: "Riprova",
   },
   loading: {

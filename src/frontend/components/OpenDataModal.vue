@@ -144,7 +144,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
   background: var(--md-surface-container-low);
   backdrop-filter: blur(24px) saturate(1.4);
   -webkit-backdrop-filter: blur(24px) saturate(1.4);
-  border: 1px solid var(--md-outline-variant);
+  border: none;
   box-shadow: var(--md-shadow-dock);
   color: var(--md-on-surface);
   overflow: hidden;
@@ -153,6 +153,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
   @media (min-width: 640px) {
     max-width: 460px;
     border-radius: 28px;
+    border: 1px solid var(--md-outline-variant);
     padding-bottom: 20px;
   }
 }

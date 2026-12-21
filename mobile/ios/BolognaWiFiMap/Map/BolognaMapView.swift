@@ -50,6 +50,10 @@ struct BolognaMapView: UIViewRepresentable {
         let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleMapTap(_:)))
         mapView.addGestureRecognizer(tap)
 
+        let longPress = UILongPressGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleMapLongPress(_:)))
+        longPress.minimumPressDuration = 0.38
+        mapView.addGestureRecognizer(longPress)
+
         context.coordinator.mapView = mapView
         context.coordinator.applyStyleIfNeeded(state: state, isDark: isDark)
         context.coordinator.startDisplayLink()
@@ -95,6 +99,8 @@ struct BolognaMapView: UIViewRepresentable {
         private var toDotView: UIView?
         private var fromPillView: UIView?
         private var toPillView: UIView?
+        private var previewCardView: UIView?
+        private var previewDismissTask: DispatchWorkItem?
 
         init(_ parent: BolognaMapView) {
             self.parent = parent
@@ -220,7 +226,8 @@ struct BolognaMapView: UIViewRepresentable {
             )
             let pktJson = MapDataBuilder.shared.buildPacketsFrameGeoJson(
                 arcs: latestState.activeArcs,
-                elapsedSeconds: elapsed
+                elapsedSeconds: elapsed,
+                fullStreetWidth: latestState.settings.fullStreetWidth
             )
             setSourceGeoJson(style: style, id: MapStyleBuilder.shared.AMBIENT_SOURCE, json: ambJson)
             setSourceGeoJson(style: style, id: MapStyleBuilder.shared.PACKETS_SOURCE, json: pktJson)
@@ -255,6 +262,7 @@ struct BolognaMapView: UIViewRepresentable {
         }
 
         func mapViewRegionIsChanging(_ mapView: MLNMapView) {
+            clearPreviewOverlay()
             parent.onBearingChanged(mapView.direction)
             refreshEndpointOverlays(state: latestState)
         }
@@ -371,38 +379,114 @@ struct BolognaMapView: UIViewRepresentable {
         private var cachedHeightsGeoJson: String = ""
         private var cachedHeights: [String: Double] = [:]
 
-        @objc func handleMapTap(_ gesture: UITapGestureRecognizer) {
-            guard let mapView else { return }
-            let pt = gesture.location(in: mapView)
-            let hitRect = CGRect(x: pt.x - 14, y: pt.y - 14, width: 28, height: 28)
+        private func clearPreviewOverlay() {
+            previewDismissTask?.cancel()
+            previewDismissTask = nil
+            previewCardView?.removeFromSuperview()
+            previewCardView = nil
+        }
 
-            // 1. Check movement lines first (14pt hit tolerance)
-            let movFeatures = mapView.visibleFeatures(
-                in: hitRect,
-                styleLayerIdentifiers: [
-                    MapStyleBuilder.shared.LAYER_MOVEMENTS_SELECTED_LINE,
-                    MapStyleBuilder.shared.LAYER_MOVEMENTS_LINE,
-                ]
-            )
-            if let mov = movFeatures.first,
-               let fromId = mov.attribute(forKey: "from_id") as? String,
-               let toId = mov.attribute(forKey: "to_id") as? String,
-               !fromId.isEmpty, !toId.isEmpty {
-                parent.onSelectMovement(fromId, toId)
-                return
+        private func showAreaPreview(recap: AreaPreviewRecap, at pt: CGPoint, in mapView: MLNMapView) {
+            clearPreviewOverlay()
+            let blurStyle: UIBlurEffect.Style = parent.isDark ? .systemMaterialDark : .systemMaterialLight
+            let container = UIVisualEffectView(effect: UIBlurEffect(style: blurStyle))
+            container.layer.cornerRadius = 14
+            container.clipsToBounds = true
+            container.layer.borderWidth = 1
+            container.layer.borderColor = (parent.isDark ? UIColor.white.withAlphaComponent(0.18) : UIColor.black.withAlphaComponent(0.12)).cgColor
+            container.isUserInteractionEnabled = false
+
+            let accentColor = UIColor(ViewTheme.accent(for: latestState.view, dark: parent.isDark))
+            let dot = UIView()
+            dot.backgroundColor = accentColor
+            dot.layer.cornerRadius = 4
+            dot.translatesAutoresizingMaskIntoConstraints = false
+
+            let titleLbl = UILabel()
+            titleLbl.text = recap.title
+            titleLbl.font = .systemFont(ofSize: 12.5, weight: .bold)
+            titleLbl.textColor = parent.isDark ? UIColor(white: 0.96, alpha: 1) : UIColor(white: 0.1, alpha: 1)
+            titleLbl.lineBreakMode = .byTruncatingTail
+            titleLbl.translatesAutoresizingMaskIntoConstraints = false
+
+            let stack = UIStackView(arrangedSubviews: [titleLbl])
+            stack.axis = .vertical
+            stack.spacing = 1
+            stack.translatesAutoresizingMaskIntoConstraints = false
+
+            if !recap.badge.isEmpty || !recap.detail.isEmpty {
+                let metaLbl = UILabel()
+                let attr = NSMutableAttributedString()
+                if !recap.badge.isEmpty {
+                    attr.append(NSAttributedString(string: recap.badge, attributes: [
+                        .font: UIFont.monospacedDigitSystemFont(ofSize: 11, weight: .bold),
+                        .foregroundColor: parent.isDark ? UIColor(white: 0.96, alpha: 1) : UIColor(white: 0.1, alpha: 1),
+                    ]))
+                }
+                if !recap.badge.isEmpty && !recap.detail.isEmpty {
+                    attr.append(NSAttributedString(string: "  "))
+                }
+                if !recap.detail.isEmpty {
+                    attr.append(NSAttributedString(string: recap.detail, attributes: [
+                        .font: UIFont.systemFont(ofSize: 11, weight: .medium),
+                        .foregroundColor: parent.isDark ? UIColor(white: 0.78, alpha: 1) : UIColor(white: 0.3, alpha: 1),
+                    ]))
+                }
+                metaLbl.attributedText = attr
+                metaLbl.lineBreakMode = .byTruncatingTail
+                stack.addArrangedSubview(metaLbl)
             }
 
-            // 2. 3D fill-extrusion volume hit-test (roof + side walls + base, depth-sorted).
-            // MapLibre Native only hit-tests fill-extrusion at ground level (z = 0), so tapping
-            // tall or short 3D towers above their base requires 3D prism projection.
+            container.contentView.addSubview(dot)
+            container.contentView.addSubview(stack)
+            NSLayoutConstraint.activate([
+                dot.widthAnchor.constraint(equalToConstant: 8),
+                dot.heightAnchor.constraint(equalToConstant: 8),
+                dot.leadingAnchor.constraint(equalTo: container.contentView.leadingAnchor, constant: 11),
+                dot.centerYAnchor.constraint(equalTo: container.contentView.centerYAnchor),
+                stack.leadingAnchor.constraint(equalTo: dot.trailingAnchor, constant: 8),
+                stack.trailingAnchor.constraint(equalTo: container.contentView.trailingAnchor, constant: -11),
+                stack.topAnchor.constraint(equalTo: container.contentView.topAnchor, constant: 7),
+                stack.bottomAnchor.constraint(equalTo: container.contentView.bottomAnchor, constant: -7),
+                stack.widthAnchor.constraint(lessThanOrEqualToConstant: 210),
+            ])
+
+            let size = container.contentView.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
+            let w = max(100, min(250, size.width))
+            let h = max(36, size.height)
+            let flipBelow = pt.y < 116
+            let clampedX = min(max(pt.x, w / 2 + 12), max(w / 2 + 12, mapView.bounds.width - w / 2 - 12))
+            let centerY = flipBelow ? (pt.y + 28 + h / 2) : (pt.y - 28 - h / 2)
+
+            container.frame = CGRect(x: clampedX - w / 2, y: centerY - h / 2, width: w, height: h)
+            container.alpha = 0
+            container.transform = CGAffineTransform(scaleX: 0.92, y: 0.92)
+            mapView.addSubview(container)
+            previewCardView = container
+
+            UIView.animate(withDuration: 0.18, delay: 0, options: [.curveEaseOut]) {
+                container.alpha = 1
+                container.transform = .identity
+            }
+
+            let work = DispatchWorkItem { [weak self] in
+                guard let self, let card = self.previewCardView else { return }
+                UIView.animate(withDuration: 0.2, animations: { card.alpha = 0 }) { _ in
+                    card.removeFromSuperview()
+                    if self.previewCardView === card { self.previewCardView = nil }
+                }
+            }
+            previewDismissTask = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3.8, execute: work)
+        }
+
+        private func findAreaAtPoint(pt: CGPoint, mapView: MLNMapView) -> String? {
             if latestState.settings.is3d && mapView.camera.pitch > 0.5 {
                 if let extrudedId = findExtrudedAreaAtPoint(tap: pt, mapView: mapView, state: latestState) {
-                    parent.onSelectArea(extrudedId)
-                    return
+                    return extrudedId
                 }
             }
 
-            // 3. Exact ground footprint hit
             let areaFeatures = mapView.visibleFeatures(
                 at: pt,
                 styleLayerIdentifiers: [
@@ -413,11 +497,9 @@ struct BolognaMapView: UIViewRepresentable {
             if let area = areaFeatures.first,
                let zoneId = area.attribute(forKey: "zone_id") as? String,
                !zoneId.isEmpty {
-                parent.onSelectArea(zoneId)
-                return
+                return zoneId
             }
 
-            // 4. Small-area proximity halo (±10pt, matching Web's findAreaAtPoint)
             let nearRect = CGRect(x: pt.x - 10, y: pt.y - 10, width: 20, height: 20)
             let nearby = mapView.visibleFeatures(
                 in: nearRect,
@@ -445,9 +527,91 @@ struct BolognaMapView: UIViewRepresentable {
                         bestId = id
                     }
                 }
-                if let bestId {
-                    parent.onSelectArea(bestId)
+                if let bestId { return bestId }
+            }
+            return nil
+        }
+
+        @objc func handleMapLongPress(_ gesture: UILongPressGestureRecognizer) {
+            guard gesture.state == .began, let mapView else { return }
+            let pt = gesture.location(in: mapView)
+
+            // 1. Check movement arcs / street corridors first (matching Web hover)
+            if latestState.view == .movements || latestState.view == .medians {
+                let hitRect = CGRect(x: pt.x - 16, y: pt.y - 16, width: 32, height: 32)
+                let movFeatures = mapView.visibleFeatures(
+                    in: hitRect,
+                    styleLayerIdentifiers: [
+                        MapStyleBuilder.shared.LAYER_MOVEMENTS_SELECTED_LINE,
+                        MapStyleBuilder.shared.LAYER_MOVEMENTS_LINE,
+                    ]
+                )
+                if let mov = movFeatures.first,
+                   let fromId = mov.attribute(forKey: "from_id") as? String,
+                   let toId = mov.attribute(forKey: "to_id") as? String,
+                   !fromId.isEmpty, !toId.isEmpty {
+                    let isCorridor = (mov.attribute(forKey: "is_corridor") as? NSNumber)?.boolValue == true
+                    let recap: AreaPreviewRecap?
+                    if isCorridor {
+                        let streetName = (mov.attribute(forKey: "street_name") as? String) ?? ""
+                        let val = (mov.attribute(forKey: "value") as? NSNumber)?.doubleValue ?? 0.0
+                        recap = BolognaMapStore.companion.buildCorridorPreview(
+                            state: latestState,
+                            streetName: streetName,
+                            fromId: fromId,
+                            toId: toId,
+                            value: val
+                        )
+                    } else {
+                        recap = BolognaMapStore.companion.buildMovementPreview(
+                            state: latestState,
+                            fromId: fromId,
+                            toId: toId
+                        )
+                    }
+                    if let recap {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        showAreaPreview(recap: recap, at: pt, in: mapView)
+                        return
+                    }
                 }
+            }
+
+            // 2. Fallback to areas (including 3D elevated polygons)
+            if let zoneId = findAreaAtPoint(pt: pt, mapView: mapView),
+               let recap = BolognaMapStore.companion.buildAreaPreview(state: latestState, zoneId: zoneId) {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                showAreaPreview(recap: recap, at: pt, in: mapView)
+            } else {
+                clearPreviewOverlay()
+            }
+        }
+
+        @objc func handleMapTap(_ gesture: UITapGestureRecognizer) {
+            guard let mapView else { return }
+            clearPreviewOverlay()
+            let pt = gesture.location(in: mapView)
+            let hitRect = CGRect(x: pt.x - 14, y: pt.y - 14, width: 28, height: 28)
+
+            // 1. Check movement lines first (14pt hit tolerance)
+            let movFeatures = mapView.visibleFeatures(
+                in: hitRect,
+                styleLayerIdentifiers: [
+                    MapStyleBuilder.shared.LAYER_MOVEMENTS_SELECTED_LINE,
+                    MapStyleBuilder.shared.LAYER_MOVEMENTS_LINE,
+                ]
+            )
+            if let mov = movFeatures.first,
+               let fromId = mov.attribute(forKey: "from_id") as? String,
+               let toId = mov.attribute(forKey: "to_id") as? String,
+               !fromId.isEmpty, !toId.isEmpty {
+                parent.onSelectMovement(fromId, toId)
+                return
+            }
+
+            // 2-4. 3D fill-extrusion volume -> exact footprint -> small-area proximity halo
+            if let zoneId = findAreaAtPoint(pt: pt, mapView: mapView) {
+                parent.onSelectArea(zoneId)
             }
         }
 

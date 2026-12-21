@@ -185,77 +185,119 @@ struct DateTimePickerSheet: View {
                             }
                         }
                     } else {
-                        Text(GeoMath.shared.formatTime(hour: pickedHour, minute: pickedMinute))
-                            .font(.system(size: 32, weight: .heavy, design: .rounded))
-                            .monospacedDigit()
-                            .foregroundStyle(accent)
+                        let effectiveMinute: Int32 = state.isContinuousTime ? pickedMinute : 0
 
-                        let bands: [(String, [Int])] = [
-                            (s.pickerNight, Array(0...5)),
-                            (s.pickerMorning, Array(6...11)),
-                            (s.pickerAfternoon, Array(12...17)),
-                            (s.pickerEvening, Array(18...23)),
-                        ]
-                        VStack(alignment: .leading, spacing: 8) {
-                            ForEach(bands, id: \.0) { bandName, hours in
-                                Text(bandName.uppercased())
-                                    .font(.system(size: 10, weight: .bold))
-                                    .tracking(0.5)
+                        VStack(spacing: 14) {
+                            // Crisp native iOS digital readout
+                            HStack(spacing: 2) {
+                                Text(String(format: "%02d", pickedHour))
+                                    .foregroundStyle(accent)
+                                Text(":")
                                     .foregroundStyle(.secondary)
-                                HStack(spacing: 6) {
-                                    ForEach(hours, id: \.self) { h in
-                                        let selected = Int32(h) == pickedHour
-                                        Button {
-                                            pickedHour = Int32(h)
-                                        } label: {
+                                Text(String(format: "%02d", effectiveMinute))
+                                    .foregroundStyle(state.isContinuousTime ? accent : .secondary.opacity(0.5))
+                            }
+                            .font(.system(size: 36, weight: .bold, design: .rounded))
+                            .monospacedDigit()
+                            .padding(.top, 2)
+
+                            // Native iOS dual scrolling wheels (minute column locked to 00 when interpolation is off)
+                            VStack(spacing: 6) {
+                                HStack(spacing: 0) {
+                                    Text(s.pickerHour.uppercased())
+                                        .font(.system(size: 10.5, weight: .bold))
+                                        .tracking(0.6)
+                                        .foregroundStyle(.secondary)
+                                        .frame(width: 104)
+
+                                    Spacer().frame(width: 24)
+
+                                    Text(s.pickerMinutes.uppercased())
+                                        .font(.system(size: 10.5, weight: .bold))
+                                        .tracking(0.6)
+                                        .foregroundStyle(state.isContinuousTime ? .secondary : .secondary.opacity(0.45))
+                                        .frame(width: 104)
+                                }
+
+                                HStack(spacing: 0) {
+                                    Picker(
+                                        s.pickerHour,
+                                        selection: Binding(
+                                            get: { Int(pickedHour) },
+                                            set: {
+                                                pickedHour = Int32($0)
+                                                if !state.isContinuousTime { pickedMinute = 0 }
+                                            }
+                                        )
+                                    ) {
+                                        ForEach(0..<24, id: \.self) { h in
                                             Text(String(format: "%02d", h))
-                                                .font(.system(size: 13, weight: selected ? .bold : .medium))
-                                                .foregroundStyle(selected ? .white : .primary)
-                                                .frame(maxWidth: .infinity)
-                                                .padding(.vertical, 9)
-                                                .background(selected ? accent : Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                                                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(selected ? accent : Color.primary.opacity(0.15), lineWidth: 1))
+                                                .font(.system(size: 22, weight: .semibold, design: .rounded))
+                                                .monospacedDigit()
+                                                .tag(h)
                                         }
-                                        .buttonStyle(.plain)
+                                    }
+                                    .pickerStyle(.wheel)
+                                    .labelsHidden()
+                                    .frame(width: 104, height: 196)
+                                    .clipped()
+
+                                    Text(":")
+                                        .font(.system(size: 24, weight: .bold, design: .rounded))
+                                        .foregroundStyle(.secondary)
+                                        .frame(width: 24)
+
+                                    if state.isContinuousTime {
+                                        Picker(
+                                            s.pickerMinutes,
+                                            selection: Binding(
+                                                get: { Int(pickedMinute) },
+                                                set: { pickedMinute = Int32($0) }
+                                            )
+                                        ) {
+                                            ForEach(0..<60, id: \.self) { m in
+                                                Text(String(format: "%02d", m))
+                                                    .font(.system(size: 22, weight: .semibold, design: .rounded))
+                                                    .monospacedDigit()
+                                                    .tag(m)
+                                            }
+                                        }
+                                        .pickerStyle(.wheel)
+                                        .labelsHidden()
+                                        .frame(width: 104, height: 196)
+                                        .clipped()
+                                    } else {
+                                        ZStack {
+                                            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                                .fill(Color.primary.opacity(0.06))
+                                                .frame(width: 78, height: 34)
+                                            Text("00")
+                                                .font(.system(size: 22, weight: .semibold, design: .rounded))
+                                                .monospacedDigit()
+                                                .foregroundStyle(.secondary.opacity(0.55))
+                                        }
+                                        .frame(width: 104, height: 196)
+                                        .allowsHitTesting(false)
                                     }
                                 }
                             }
-                        }
+                            .padding(.vertical, 12)
+                            .padding(.horizontal, 16)
+                            .frame(maxWidth: .infinity)
+                            .background(Color.primary.opacity(isDark ? 0.08 : 0.045), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                                    .strokeBorder(Color.primary.opacity(0.10), lineWidth: 1)
+                            )
 
-                        if state.isContinuousTime {
-                            VStack(alignment: .leading, spacing: 6) {
-                                HStack {
-                                    Text("\(s.pickerMinutes): :\(String(format: "%02d", pickedMinute))")
-                                        .font(.caption.bold())
-                                        .foregroundStyle(.secondary)
-                                    Spacer()
-                                    HStack(spacing: 6) {
-                                        ForEach([0, 15, 30, 45], id: \.self) { qMin in
-                                            let active = Int(pickedMinute) == qMin
-                                            Button {
-                                                pickedMinute = Int32(qMin)
-                                            } label: {
-                                                Text(String(format: ":%02d", qMin))
-                                                    .font(.system(size: 11.5, weight: active ? .bold : .medium))
-                                                    .foregroundStyle(active ? .white : .primary)
-                                                    .padding(.horizontal, 9)
-                                                    .padding(.vertical, 4)
-                                                    .background(active ? accent : Color.primary.opacity(0.08), in: Capsule())
-                                                    .overlay(Capsule().strokeBorder(active ? accent : Color.primary.opacity(0.15), lineWidth: 1))
-                                            }
-                                            .buttonStyle(.plain)
-                                        }
-                                    }
-                                }
-                                Slider(
-                                    value: Binding(
-                                        get: { Double(pickedMinute) },
-                                        set: { pickedMinute = Int32(round($0)) }
-                                    ),
-                                    in: 0...59,
-                                    step: 1
-                                )
-                                .tint(accent)
+                            if !state.isContinuousTime {
+                                Text(s.pickerMinutesLocked)
+                                    .font(.system(size: 11.5, weight: .medium))
+                                    .foregroundStyle(.secondary)
+                                    .multilineTextAlignment(.center)
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 5)
+                                    .background(Color.primary.opacity(0.06), in: Capsule())
                             }
                         }
                     }
@@ -277,7 +319,11 @@ struct DateTimePickerSheet: View {
                         .clipShape(Capsule())
 
                         Button(s.pickerDone) {
-                            store.setDateTime(date: pickedDate, hour: pickedHour, minute: pickedMinute)
+                            store.setDateTime(
+                                date: pickedDate,
+                                hour: pickedHour,
+                                minute: state.isContinuousTime ? pickedMinute : 0
+                            )
                             store.closeDateTimePicker()
                         }
                         .buttonStyle(.borderedProminent)
@@ -299,7 +345,7 @@ struct DateTimePickerSheet: View {
             activeTab = state.pickerInitialTab == .time ? 1 : 0
             pickedDate = state.date
             pickedHour = state.hour
-            pickedMinute = state.minute
+            pickedMinute = state.isContinuousTime ? state.minute : 0
             if let p = GeoMath.shared.parseIsoDate(isoDate: state.date) {
                 viewYear = p.first?.intValue ?? 2026
                 viewMonth = p.second?.intValue ?? 1
@@ -353,46 +399,76 @@ struct SettingsSheet: View {
 
                     // 2. Appearance
                     settingSquircleCard(title: s.themeLabel, desc: s.themeDesc) {
-                        Picker("", selection: Binding(get: { cfg.theme }, set: { store.setTheme(mode: $0) })) {
-                            Text(s.themeSystem).tag(ThemeMode.system)
-                            Text(s.themeLight).tag(ThemeMode.light)
-                            Text(s.themeDark).tag(ThemeMode.dark)
-                        }
-                        .pickerStyle(.segmented)
+                        IconSegmentedControl(
+                            options: [
+                                (ThemeMode.system, s.themeSystem, "circle.lefthalf.filled"),
+                                (ThemeMode.light, s.themeLight, "sun.max.fill"),
+                                (ThemeMode.dark, s.themeDark, "moon.fill"),
+                            ],
+                            selection: cfg.theme,
+                            accent: accent,
+                            isDark: isDark
+                        ) { store.setTheme(mode: $0) }
                     }
 
                     // 3. Data transitions
                     settingSquircleCard(title: s.dataModeLabel, desc: s.dataModeDesc) {
-                        Picker("", selection: Binding(get: { cfg.dataMode }, set: { store.setDataMode(mode: $0) })) {
-                            Text(s.rawHourly).tag(DataDisplayMode.raw)
-                            Text(s.interpolated).tag(DataDisplayMode.interpolated)
-                        }
-                        .pickerStyle(.segmented)
+                        IconSegmentedControl(
+                            options: [
+                                (DataDisplayMode.raw, s.rawHourly, "chart.bar.fill"),
+                                (DataDisplayMode.interpolated, s.interpolated, "waveform.path"),
+                            ],
+                            selection: cfg.dataMode,
+                            accent: accent,
+                            isDark: isDark
+                        ) { store.setDataMode(mode: $0) }
                     }
 
                     // 4. Time scrubbing (always visible, muted when Raw — exact Web parity!)
                     settingSquircleCard(title: s.timeScrubLabel, desc: s.timeScrubDesc) {
-                        Picker("", selection: Binding(
-                            get: { isInterp ? cfg.timeScrubMode : TimeScrubMode.discrete },
-                            set: { store.setTimeScrubMode(mode: $0) }
-                        )) {
-                            Text(s.continuous).tag(TimeScrubMode.continuous)
-                            Text(s.discreteHours).tag(TimeScrubMode.discrete)
-                        }
-                        .pickerStyle(.segmented)
-                        .disabled(!isInterp)
+                        IconSegmentedControl(
+                            options: [
+                                (TimeScrubMode.continuous, s.continuous, "slider.horizontal.3"),
+                                (TimeScrubMode.discrete, s.discreteHours, "clock.fill"),
+                            ],
+                            selection: isInterp ? cfg.timeScrubMode : TimeScrubMode.discrete,
+                            accent: accent,
+                            isDark: isDark,
+                            enabled: isInterp
+                        ) { store.setTimeScrubMode(mode: $0) }
                     }
                     .opacity(isInterp ? 1.0 : 0.48)
 
                     // 5. Movement paths
                     settingSquircleCard(title: s.movementStyleLabel, desc: s.movementStyleDesc) {
-                        Picker("", selection: Binding(get: { cfg.movementPathMode }, set: { store.setMovementPathMode(mode: $0) })) {
-                            Text(s.modeArteries).tag(MovementPathMode.arteries)
-                            Text(s.modeHybrid).tag(MovementPathMode.hybrid)
-                            Text(s.modeArcs).tag(MovementPathMode.arcs)
-                        }
-                        .pickerStyle(.segmented)
+                        IconSegmentedControl(
+                            options: [
+                                (MovementPathMode.arteries, s.modeArteries, "road.lanes"),
+                                (MovementPathMode.hybrid, s.modeHybrid, "arrow.triangle.branch"),
+                                (MovementPathMode.arcs, s.modeArcs, "point.topleft.down.curvedto.point.bottomright.up"),
+                            ],
+                            selection: cfg.movementPathMode,
+                            accent: accent,
+                            isDark: isDark
+                        ) { store.setMovementPathMode(mode: $0) }
                     }
+
+                    // 5b. Full street width toggle (muted & disabled in Arcs mode)
+                    let streetsEnabled = cfg.movementPathMode != .arcs
+                    modalCard(heading: nil) {
+                        Toggle(isOn: Binding(
+                            get: { streetsEnabled && cfg.fullStreetWidth },
+                            set: { store.setFullStreetWidth(enabled: $0) }
+                        )) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(s.fullStreetWidthLabel).font(.system(size: 13.5, weight: .bold))
+                                Text(s.fullStreetWidthDesc).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                        .tint(accent)
+                        .disabled(!streetsEnabled)
+                    }
+                    .opacity(streetsEnabled ? 1.0 : 0.48)
 
                     // 6. Ambient animations card
                     modalCard(heading: nil) {
@@ -449,6 +525,56 @@ struct SettingsSheet: View {
             }
             content()
         }
+    }
+}
+
+private struct IconSegmentedControl<T: Hashable>: View {
+    let options: [(value: T, label: String, sfSymbol: String)]
+    let selection: T
+    let accent: Color
+    let isDark: Bool
+    var enabled: Bool = true
+    let onSelect: (T) -> Void
+
+    @Namespace private var thumbNs
+
+    var body: some View {
+        HStack(spacing: 3) {
+            ForEach(Array(options.enumerated()), id: \.offset) { _, opt in
+                let active = opt.value == selection
+                Button {
+                    guard enabled else { return }
+                    withAnimation(.spring(response: 0.24, dampingFraction: 0.84)) {
+                        onSelect(opt.value)
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: opt.sfSymbol)
+                            .font(.system(size: 12, weight: .semibold))
+                        Text(opt.label)
+                            .font(.system(size: 12, weight: active ? .bold : .medium))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.82)
+                    }
+                    .foregroundStyle(active ? .white : .primary.opacity(0.76))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 7)
+                    .padding(.horizontal, 6)
+                    .background {
+                        if active {
+                            Capsule()
+                                .fill(accent)
+                                .matchedGeometryEffect(id: "segThumb", in: thumbNs)
+                        }
+                    }
+                }
+                .buttonStyle(.plain)
+                .disabled(!enabled)
+            }
+        }
+        .padding(3)
+        .background(Color.primary.opacity(isDark ? 0.10 : 0.065), in: Capsule())
+        .overlay(Capsule().strokeBorder(Color.primary.opacity(0.10), lineWidth: 1))
     }
 }
 

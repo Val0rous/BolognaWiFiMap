@@ -2,9 +2,11 @@ package dev.valorous.bolognawifimap.android.ui.map
 
 import android.graphics.PointF
 import android.view.Choreographer
+import android.view.HapticFeedbackConstants
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -12,6 +14,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -45,7 +48,10 @@ import dev.valorous.bolognawifimap.shared.math.GeoMath
 import dev.valorous.bolognawifimap.shared.math.MapDataBuilder
 import dev.valorous.bolognawifimap.shared.math.MapStyleBuilder
 import dev.valorous.bolognawifimap.shared.model.Area
+import dev.valorous.bolognawifimap.shared.state.AreaPreviewRecap
+import dev.valorous.bolognawifimap.shared.state.BolognaMapStore
 import dev.valorous.bolognawifimap.shared.state.BolognaUiState
+import kotlinx.coroutines.delay
 import org.json.JSONObject
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
@@ -96,6 +102,15 @@ fun BolognaMapView(
     // Screen positions for FROM / TO polygon-centered pins
     var fromPinPos by remember { mutableStateOf<PointF?>(null) }
     var toPinPos by remember { mutableStateOf<PointF?>(null) }
+
+    // Long-press area preview tooltip (matching Web hover recap card)
+    var longPressPreview by remember { mutableStateOf<Pair<AreaPreviewRecap, PointF>?>(null) }
+    LaunchedEffect(longPressPreview) {
+        if (longPressPreview != null) {
+            delay(3800)
+            longPressPreview = null
+        }
+    }
 
     fun refreshEndpointPins(map: MapLibreMap, s: BolognaUiState) {
         val fromArea = s.selectedFromArea
@@ -281,7 +296,11 @@ fun BolognaMapView(
                             MapDataBuilder.buildAmbientFrameGeoJson(s.activePulses, s.view, elapsed)
                         )
                         st.getSourceAs<GeoJsonSource>(MapStyleBuilder.PACKETS_SOURCE)?.setGeoJson(
-                            MapDataBuilder.buildPacketsFrameGeoJson(s.activeArcs, elapsed)
+                            MapDataBuilder.buildPacketsFrameGeoJson(
+                                arcs = s.activeArcs,
+                                elapsedSeconds = elapsed,
+                                fullStreetWidth = s.settings.fullStreetWidth,
+                            )
                         )
                     }
                 }
@@ -311,39 +330,17 @@ fun BolognaMapView(
                         .zoom(GeoMath.DEFAULT_ZOOM)
                         .build()
 
+                    map.addOnCameraMoveStartedListener {
+                        longPressPreview = null
+                    }
+
                     map.addOnCameraMoveListener {
                         onBearingChanged(map.cameraPosition.bearing)
                         refreshEndpointPins(map, latestState)
                     }
 
-                    map.addOnMapClickListener { latLng ->
-                        val screenPt = map.projection.toScreenLocation(latLng)
+                    fun findAreaAtScreenPoint(screenPt: PointF, st: BolognaUiState): String? {
                         val dp = mapView.resources.displayMetrics.density
-                        // 1. Check movement lines first (14dp hit tolerance)
-                        val movPad = 14f * dp
-                        val hitBox = android.graphics.RectF(
-                            screenPt.x - movPad, screenPt.y - movPad,
-                            screenPt.x + movPad, screenPt.y + movPad,
-                        )
-                        val movFeatures = map.queryRenderedFeatures(
-                            hitBox,
-                            MapStyleBuilder.LAYER_MOVEMENTS_SELECTED_LINE,
-                            MapStyleBuilder.LAYER_MOVEMENTS_LINE,
-                        )
-                        val mov = movFeatures.firstOrNull()
-                        if (mov != null) {
-                            val fromId = mov.getStringProperty("from_id")
-                            val toId = mov.getStringProperty("to_id")
-                            if (!fromId.isNullOrEmpty() && !toId.isNullOrEmpty()) {
-                                onSelectMovement(fromId, toId)
-                                return@addOnMapClickListener true
-                            }
-                        }
-
-                        // 2. 3D fill-extrusion volume hit-test (roof + side walls + base, depth-sorted).
-                        // MapLibre Native only hit-tests fill-extrusion at ground level (z = 0), so
-                        // tapping tall or short 3D towers above their base requires 3D prism projection.
-                        val st = latestState
                         if (st.settings.is3d && map.cameraPosition.tilt > 0.5) {
                             val extrudedZoneId = findExtrudedAreaAtPoint(
                                 tapX = screenPt.x.toDouble(),
@@ -353,25 +350,17 @@ fun BolognaMapView(
                                 map = map,
                                 state = st,
                             )
-                            if (!extrudedZoneId.isNullOrEmpty()) {
-                                onSelectArea(extrudedZoneId)
-                                return@addOnMapClickListener true
-                            }
+                            if (!extrudedZoneId.isNullOrEmpty()) return extrudedZoneId
                         }
 
-                        // 3. Exact ground footprint hit
                         val areaFeatures = map.queryRenderedFeatures(
                             screenPt,
                             MapStyleBuilder.LAYER_AREAS_EXTRUSION,
                             MapStyleBuilder.LAYER_AREAS_FILL,
                         )
-                        val zoneId = areaFeatures.firstOrNull()?.getStringProperty("zone_id")
-                        if (!zoneId.isNullOrEmpty()) {
-                            onSelectArea(zoneId)
-                            return@addOnMapClickListener true
-                        }
+                        val exactId = areaFeatures.firstOrNull()?.getStringProperty("zone_id")
+                        if (!exactId.isNullOrEmpty()) return exactId
 
-                        // 4. Small-area proximity halo (±10dp, matching Web's findAreaAtPoint)
                         val areaPad = 10f * dp
                         val areaBox = android.graphics.RectF(
                             screenPt.x - areaPad, screenPt.y - areaPad,
@@ -398,10 +387,98 @@ fun BolognaMapView(
                                     bestId = id
                                 }
                             }
-                            if (bestId != null) {
-                                onSelectArea(bestId)
+                            if (bestId != null) return bestId
+                        }
+                        return null
+                    }
+
+                    map.addOnMapLongClickListener { latLng ->
+                        val screenPt = map.projection.toScreenLocation(latLng)
+                        val st = latestState
+                        val dp = mapView.resources.displayMetrics.density
+
+                        // 1. Check movement arcs / street corridors first (matching Web hover)
+                        if (st.view == ViewType.Movements || st.view == ViewType.Medians) {
+                            val movPad = 16f * dp
+                            val hitBox = android.graphics.RectF(
+                                screenPt.x - movPad, screenPt.y - movPad,
+                                screenPt.x + movPad, screenPt.y + movPad,
+                            )
+                            val movFeatures = map.queryRenderedFeatures(
+                                hitBox,
+                                MapStyleBuilder.LAYER_MOVEMENTS_SELECTED_LINE,
+                                MapStyleBuilder.LAYER_MOVEMENTS_LINE,
+                            )
+                            val mov = movFeatures.firstOrNull()
+                            if (mov != null) {
+                                val fromId = mov.getStringProperty("from_id").orEmpty()
+                                val toId = mov.getStringProperty("to_id").orEmpty()
+                                if (fromId.isNotEmpty() && toId.isNotEmpty()) {
+                                    val isCorridor = mov.getBooleanProperty("is_corridor") == true
+                                    val recap = if (isCorridor) {
+                                        BolognaMapStore.buildCorridorPreview(
+                                            state = st,
+                                            streetName = mov.getStringProperty("street_name").orEmpty(),
+                                            fromId = fromId,
+                                            toId = toId,
+                                            value = mov.getNumberProperty("value")?.toDouble() ?: 0.0,
+                                        )
+                                    } else {
+                                        BolognaMapStore.buildMovementPreview(st, fromId, toId)
+                                    }
+                                    if (recap != null) {
+                                        mapView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                        longPressPreview = recap to screenPt
+                                        return@addOnMapLongClickListener true
+                                    }
+                                }
+                            }
+                        }
+
+                        // 2. Fallback to areas (including 3D elevated polygons)
+                        val zoneId = findAreaAtScreenPoint(screenPt, st)
+                        if (!zoneId.isNullOrEmpty()) {
+                            val recap = BolognaMapStore.buildAreaPreview(st, zoneId)
+                            if (recap != null) {
+                                mapView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                longPressPreview = recap to screenPt
+                                return@addOnMapLongClickListener true
+                            }
+                        }
+                        longPressPreview = null
+                        false
+                    }
+
+                    map.addOnMapClickListener { latLng ->
+                        longPressPreview = null
+                        val screenPt = map.projection.toScreenLocation(latLng)
+                        val dp = mapView.resources.displayMetrics.density
+                        // 1. Check movement lines first (14dp hit tolerance)
+                        val movPad = 14f * dp
+                        val hitBox = android.graphics.RectF(
+                            screenPt.x - movPad, screenPt.y - movPad,
+                            screenPt.x + movPad, screenPt.y + movPad,
+                        )
+                        val movFeatures = map.queryRenderedFeatures(
+                            hitBox,
+                            MapStyleBuilder.LAYER_MOVEMENTS_SELECTED_LINE,
+                            MapStyleBuilder.LAYER_MOVEMENTS_LINE,
+                        )
+                        val mov = movFeatures.firstOrNull()
+                        if (mov != null) {
+                            val fromId = mov.getStringProperty("from_id")
+                            val toId = mov.getStringProperty("to_id")
+                            if (!fromId.isNullOrEmpty() && !toId.isNullOrEmpty()) {
+                                onSelectMovement(fromId, toId)
                                 return@addOnMapClickListener true
                             }
+                        }
+
+                        // 2-4. 3D fill-extrusion volume -> exact footprint -> small-area proximity halo
+                        val zoneId = findAreaAtScreenPoint(screenPt, latestState)
+                        if (!zoneId.isNullOrEmpty()) {
+                            onSelectArea(zoneId)
+                            return@addOnMapClickListener true
                         }
                         false
                     }
@@ -432,6 +509,77 @@ fun BolognaMapView(
                 zoneName = toArea.zoneName,
                 placeAbove = !fromAbove,
             )
+        }
+
+        // Long-press brief area preview recap (matching Web's `.map-hover-tooltip`)
+        longPressPreview?.let { (recap, pt) ->
+            val accent = BolognaColors.accentFor(state.view, isDark)
+            val viewW = mapView.width.toFloat().coerceAtLeast(1f)
+            val topMarginPx = with(density) { 108.dp.toPx() }
+            val flipBelow = pt.y < topMarginPx
+            val yOffsetPx = if (flipBelow) with(density) { 26.dp.toPx() } else with(density) { -68.dp.toPx() }
+            val halfCardPx = with(density) { 110.dp.toPx() }
+            val clampedX = pt.x.coerceIn(halfCardPx, (viewW - halfCardPx).coerceAtLeast(halfCardPx))
+            val shape = RoundedCornerShape(14.dp)
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .offset {
+                        IntOffset(
+                            (clampedX - halfCardPx).roundToInt(),
+                            (pt.y + yOffsetPx).roundToInt(),
+                        )
+                    }
+                    .widthIn(min = 120.dp, max = 240.dp)
+                    .shadow(8.dp, shape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.96f), shape)
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+                    .padding(horizontal = 11.dp, vertical = 7.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .background(accent, CircleShape),
+                )
+                Spacer(Modifier.width(8.dp))
+                Column(modifier = Modifier.weight(1f, fill = false)) {
+                    Text(
+                        text = recap.title,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (recap.badge.isNotEmpty() || recap.detail.isNotEmpty()) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (recap.badge.isNotEmpty()) {
+                                Text(
+                                    text = recap.badge,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                )
+                            }
+                            if (recap.badge.isNotEmpty() && recap.detail.isNotEmpty()) {
+                                Spacer(Modifier.width(5.dp))
+                            }
+                            if (recap.detail.isNotEmpty()) {
+                                Text(
+                                    text = recap.detail,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
