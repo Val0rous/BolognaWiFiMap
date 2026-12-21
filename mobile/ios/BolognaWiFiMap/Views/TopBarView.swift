@@ -159,10 +159,16 @@ struct TopBarView: View {
             }
         }
         .frame(maxWidth: isDesktopLayout ? 560 : .infinity)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .background {
+            let shape = RoundedRectangle(cornerRadius: 28, style: .continuous)
+            ZStack {
+                shape.fill(.regularMaterial)
+                shape.fill(isDark ? Color(hex: 0x0E121A, alpha: 0.62) : Color(hex: 0xFFFFFF, alpha: 0.72))
+            }
+        }
         .overlay(
             RoundedRectangle(cornerRadius: 28, style: .continuous)
-                .strokeBorder(.white.opacity(isDark ? 0.14 : 0.45), lineWidth: 1)
+                .strokeBorder(.white.opacity(isDark ? 0.16 : 0.48), lineWidth: 1)
         )
         .shadow(color: .black.opacity(isDark ? 0.35 : 0.12), radius: 12, y: 4)
         .padding(.horizontal, 12)

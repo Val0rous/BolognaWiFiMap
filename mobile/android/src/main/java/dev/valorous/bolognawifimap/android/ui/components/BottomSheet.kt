@@ -414,50 +414,121 @@ private fun AreaDetailsContent(
 
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
         if (isMovMode) {
-            val netInt = netFlow.net.roundToInt()
-            val netLabel = when {
-                netFlow.total <= 0.0 -> s.noData
-                netInt > 0 -> "+$netInt · ${s.filling}"
-                netInt < 0 -> "$netInt · ${s.emptying}"
-                else -> "0 · ${s.balanced}"
-            }
+            val inTotal = hourlyIn.sum().roundToInt()
+            val inPeak = hourlyIn.maxOrNull()?.roundToInt() ?: 0
+            val outTotal = hourlyOut.sum().roundToInt()
+            val outPeak = hourlyOut.maxOrNull()?.roundToInt() ?: 0
             MetricCard(
-                title = s.netFlow,
-                value = netLabel,
-                subtitle = "${s.inflow} ${netFlow.inflow.roundToInt()} · ${s.outflow} ${netFlow.outflow.roundToInt()}",
-                accent = BolognaColors.accentFor(state.view, isDark),
+                title = s.inflow,
+                value = "${netFlow.inflow.roundToInt()}",
+                subtitle = "${s.dailyTotal} $inTotal · ${s.peak} $inPeak",
+                accent = BolognaColors.accentFor(ViewType.Movements, isDark),
                 modifier = Modifier.weight(1f),
             )
             MetricCard(
-                title = s.totalTrips,
-                value = if (netFlow.total > 0) "${netFlow.total.roundToInt()}" else s.noData,
-                subtitle = "${s.dailyTotal} ${(hourlyIn.sum() + hourlyOut.sum()).roundToInt()}",
-                accent = BolognaColors.accentFor(state.view, isDark),
+                title = s.outflow,
+                value = "${netFlow.outflow.roundToInt()}",
+                subtitle = "${s.dailyTotal} $outTotal · ${s.peak} $outPeak",
+                accent = BolognaColors.accentFor(ViewType.Medians, isDark),
                 modifier = Modifier.weight(1f),
             )
         } else {
             val cPeak = crowdSeries?.maxOrNull()?.roundToInt() ?: 0
+            val cNonZero = crowdSeries?.filter { it > 0.0 }.orEmpty()
+            val cAvg = if (cNonZero.isNotEmpty()) cNonZero.average().roundToInt() else 0
             val aPeak = attSeries?.maxOrNull()?.roundToInt() ?: 0
+            val aNonZero = attSeries?.filter { it > 0.0 }.orEmpty()
+            val aAvg = if (aNonZero.isNotEmpty()) aNonZero.average().roundToInt() else 0
             MetricCard(
                 title = s.crowding,
                 value = if (crowdNow.isFinite() && crowdNow > 0) "${crowdNow.roundToInt()}" else s.noData,
-                subtitle = "${s.peak} $cPeak",
+                subtitle = "${s.peak} $cPeak · ${s.average} $cAvg",
                 accent = BolognaColors.accentFor(ViewType.Crowding, isDark),
                 modifier = Modifier.weight(1f),
             )
             MetricCard(
                 title = s.attendance,
                 value = if (attNow.isFinite() && attNow > 0) "${attNow.roundToInt()}" else s.noData,
-                subtitle = "${s.peak} $aPeak",
+                subtitle = "${s.peak} $aPeak · ${s.average} $aAvg",
                 accent = BolognaColors.accentFor(ViewType.Attendance, isDark),
                 modifier = Modifier.weight(1f),
             )
         }
     }
 
+    // Net flow strip — always shown on Area details (matching Web's `.flow-strip`)
+    Spacer(Modifier.height(8.dp))
+    val inInt = netFlow.inflow.roundToInt()
+    val outInt = netFlow.outflow.roundToInt()
+    val netInt = netFlow.net.roundToInt()
+    val hasFlow = netFlow.total > 0.0
+    val isFilling = hasFlow && netInt > 0
+    val isEmptying = hasFlow && netInt < 0
+    val flowBadgeText = when {
+        !hasFlow -> "0 · ${s.noData}"
+        netInt > 0 -> "+$netInt · ${s.filling}"
+        netInt < 0 -> "$netInt · ${s.emptying}"
+        else -> "0 · ${s.balanced}"
+    }
+    val flowBadgeBg = when {
+        isFilling -> BolognaColors.containerFor(ViewType.Movements, isDark)
+        isEmptying -> MaterialTheme.colorScheme.surfaceContainerHighest
+        else -> MaterialTheme.colorScheme.surfaceContainerHighest
+    }
+    val flowBadgeFg = when {
+        isFilling -> BolognaColors.onContainerFor(ViewType.Movements, isDark)
+        isEmptying -> MaterialTheme.colorScheme.onSurface
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+    ) {
+        Text(
+            text = s.netFlow,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = "${s.inflow} $inInt",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                text = "${s.outflow} $outInt",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                text = flowBadgeText,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = flowBadgeFg,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(flowBadgeBg)
+                    .padding(horizontal = 8.dp, vertical = 2.dp),
+            )
+        }
+    }
+
     Spacer(Modifier.height(12.dp))
 
-    // Matching Web: Area views use TWO smooth lines on a shared scale!
+    // Matching Web: Area presence uses 2 lines; Area flow uses Inflow bars + Outflow line!
     val primaryDay = if (isMovMode) hourlyIn else (crowdSeries ?: List(24) { 0.0 })
     val secondaryDay = if (isMovMode) hourlyOut else (attSeries ?: List(24) { 0.0 })
     val yearlyZone = state.currentYearlyPayload?.zones?.get(areaId)
@@ -472,7 +543,7 @@ private fun AreaDetailsContent(
         secondaryLabel = if (isMovMode) s.outflow else s.attendance,
         primaryColor = if (isMovMode) BolognaColors.accentFor(ViewType.Movements, isDark) else BolognaColors.accentFor(ViewType.Crowding, isDark),
         secondaryColor = if (isMovMode) BolognaColors.accentFor(ViewType.Medians, isDark) else BolognaColors.accentFor(ViewType.Attendance, isDark),
-        primaryAsBarsInDay = false,
+        primaryAsBarsInDay = isMovMode,
         independentScales = false,
         dayPrimary = primaryDay,
         daySecondary = secondaryDay,
@@ -564,9 +635,9 @@ private fun MovementDetailsContent(
     )
 
     val dist = store.selectedMovementDistance()
-    val speedLabel = if (dist != null && medNow.isFinite() && medNow > 0.0) {
+    val speedLabel = (if (dist != null && medNow.isFinite() && medNow > 0.0) {
         GeoMath.formatSpeedKmh(dist.meters, medNow)
-    } else null
+    } else null) ?: s.noData
 
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
         MetricCard(
@@ -594,23 +665,36 @@ private fun MovementDetailsContent(
             horizontalArrangement = Arrangement.SpaceBetween,
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
+                .clip(RoundedCornerShape(16.dp))
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
                 .padding(horizontal = 12.dp, vertical = 8.dp),
         ) {
             Text(
                 text = "${if (dist.isStreet) s.streetDistance else s.directDistance}: ${GeoMath.formatDistanceMeters(dist.meters)}",
                 fontSize = 12.sp,
-                fontWeight = FontWeight.Medium,
+                fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface,
             )
-            if (speedLabel != null) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 Text(
-                    text = "${s.avgSpeed}: $speedLabel",
+                    text = s.avgSpeed,
                     fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = speedLabel,
+                    fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
-                    color = BolognaColors.accentFor(state.view, isDark),
+                    color = BolognaColors.onContainerFor(ViewType.Movements, isDark),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(BolognaColors.containerFor(ViewType.Movements, isDark))
+                        .padding(horizontal = 8.dp, vertical = 2.dp),
                 )
             }
         }

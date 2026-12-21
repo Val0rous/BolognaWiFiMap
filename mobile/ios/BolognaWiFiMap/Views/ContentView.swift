@@ -171,7 +171,6 @@ struct ContentView: View {
         }
         .sheet(isPresented: Binding(get: { state.showOpenData }, set: { if !$0 { store.closeOpenData() } })) {
             OpenDataSheet(store: store, state: state, isDark: isDark)
-                .presentationDetents([.medium, .large])
         }
         .sheet(isPresented: Binding(get: { state.showLegal }, set: { if !$0 { store.closeLegal() } })) {
             LegalSheet(store: store, state: state, isDark: isDark)

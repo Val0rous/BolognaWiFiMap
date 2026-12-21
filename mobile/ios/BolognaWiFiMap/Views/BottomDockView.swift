@@ -82,12 +82,12 @@ struct BottomDockView: View {
                         } label: {
                             HStack(spacing: 6) {
                                 Image(systemName: ViewTheme.sfSymbol(for: v))
-                                    .font(.system(size: 18, weight: selected ? .bold : .medium))
-                                    .foregroundStyle(selected ? vAccent : .secondary)
+                                    .font(.system(size: 18, weight: selected ? .bold : .semibold))
+                                    .foregroundStyle(selected ? vAccent : (isDark ? Color(hex: 0xC8D0DF) : Color(hex: 0x3D4656)))
                                 if isDesktopLayout {
                                     Text(state.strings.viewName(view: v))
                                         .font(.system(size: 12, weight: .semibold))
-                                        .foregroundStyle(selected ? .primary : .secondary)
+                                        .foregroundStyle(selected ? .primary : (isDark ? Color(hex: 0xC8D0DF) : Color(hex: 0x3D4656)))
                                         .lineLimit(1)
                                 }
                             }
@@ -106,8 +106,14 @@ struct BottomDockView: View {
                 .padding(.horizontal, 6)
                 .padding(.vertical, 6)
             }
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).strokeBorder(.white.opacity(isDark ? 0.14 : 0.45), lineWidth: 1))
+            .background {
+                let shape = RoundedRectangle(cornerRadius: 28, style: .continuous)
+                ZStack {
+                    shape.fill(.regularMaterial)
+                    shape.fill(isDark ? Color(hex: 0x0E121A, alpha: 0.64) : Color(hex: 0xFFFFFF, alpha: 0.74))
+                }
+            }
+            .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).strokeBorder(.white.opacity(isDark ? 0.16 : 0.48), lineWidth: 1))
             .shadow(color: .black.opacity(isDark ? 0.45 : 0.14), radius: 18, y: 6)
         }
         .padding(.horizontal, 12)

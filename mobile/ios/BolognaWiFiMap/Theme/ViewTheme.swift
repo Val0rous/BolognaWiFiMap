@@ -28,6 +28,17 @@ enum ViewTheme {
         }
     }
 
+    static func onContainer(for view: ViewType, dark: Bool) -> Color {
+        switch view {
+        case .areas: return Color(hex: dark ? 0xCCE6FF : 0x083B72)
+        case .crowding: return Color(hex: dark ? 0xFFE2BC : 0x663000)
+        case .attendance: return Color(hex: dark ? 0xFFD8D9 : 0x6E0F10)
+        case .movements: return Color(hex: dark ? 0xE8DDFF : 0x2E1065)
+        case .medians: return Color(hex: dark ? 0xF8D8FF : 0x4A0D57)
+        default: return Color(hex: dark ? 0xCCE6FF : 0x083B72)
+        }
+    }
+
     static func sfSymbol(for view: ViewType) -> String {
         switch view {
         case .areas: return "map.fill"

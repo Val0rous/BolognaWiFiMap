@@ -46,6 +46,7 @@ import dev.valorous.bolognawifimap.shared.math.MapDataBuilder
 import dev.valorous.bolognawifimap.shared.math.MapStyleBuilder
 import dev.valorous.bolognawifimap.shared.model.Area
 import dev.valorous.bolognawifimap.shared.state.BolognaUiState
+import org.json.JSONObject
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
@@ -54,7 +55,11 @@ import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.sources.GeoJsonSource
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /**
  * Native MapLibre Android 13.8 map surface with:
@@ -313,10 +318,12 @@ fun BolognaMapView(
 
                     map.addOnMapClickListener { latLng ->
                         val screenPt = map.projection.toScreenLocation(latLng)
-                        // Check movement lines first (14px hit tolerance)
+                        val dp = mapView.resources.displayMetrics.density
+                        // 1. Check movement lines first (14dp hit tolerance)
+                        val movPad = 14f * dp
                         val hitBox = android.graphics.RectF(
-                            screenPt.x - 14f, screenPt.y - 14f,
-                            screenPt.x + 14f, screenPt.y + 14f,
+                            screenPt.x - movPad, screenPt.y - movPad,
+                            screenPt.x + movPad, screenPt.y + movPad,
                         )
                         val movFeatures = map.queryRenderedFeatures(
                             hitBox,
@@ -333,6 +340,26 @@ fun BolognaMapView(
                             }
                         }
 
+                        // 2. 3D fill-extrusion volume hit-test (roof + side walls + base, depth-sorted).
+                        // MapLibre Native only hit-tests fill-extrusion at ground level (z = 0), so
+                        // tapping tall or short 3D towers above their base requires 3D prism projection.
+                        val st = latestState
+                        if (st.settings.is3d && map.cameraPosition.tilt > 0.5) {
+                            val extrudedZoneId = findExtrudedAreaAtPoint(
+                                tapX = screenPt.x.toDouble(),
+                                tapY = screenPt.y.toDouble(),
+                                viewW = mapView.width.toDouble(),
+                                viewH = mapView.height.toDouble(),
+                                map = map,
+                                state = st,
+                            )
+                            if (!extrudedZoneId.isNullOrEmpty()) {
+                                onSelectArea(extrudedZoneId)
+                                return@addOnMapClickListener true
+                            }
+                        }
+
+                        // 3. Exact ground footprint hit
                         val areaFeatures = map.queryRenderedFeatures(
                             screenPt,
                             MapStyleBuilder.LAYER_AREAS_EXTRUSION,
@@ -342,6 +369,39 @@ fun BolognaMapView(
                         if (!zoneId.isNullOrEmpty()) {
                             onSelectArea(zoneId)
                             return@addOnMapClickListener true
+                        }
+
+                        // 4. Small-area proximity halo (±10dp, matching Web's findAreaAtPoint)
+                        val areaPad = 10f * dp
+                        val areaBox = android.graphics.RectF(
+                            screenPt.x - areaPad, screenPt.y - areaPad,
+                            screenPt.x + areaPad, screenPt.y + areaPad,
+                        )
+                        val nearby = map.queryRenderedFeatures(
+                            areaBox,
+                            MapStyleBuilder.LAYER_AREAS_EXTRUSION,
+                            MapStyleBuilder.LAYER_AREAS_FILL,
+                        )
+                        if (nearby.isNotEmpty()) {
+                            val areaById = st.areas.associateBy { it.zoneId }
+                            var bestId: String? = null
+                            var bestDistSq = Double.POSITIVE_INFINITY
+                            for (feat in nearby) {
+                                val id = feat.getStringProperty("zone_id") ?: continue
+                                val a = areaById[id] ?: continue
+                                val p = map.projection.toScreenLocation(LatLng(a.latitude, a.longitude))
+                                val dx = (p.x - screenPt.x).toDouble()
+                                val dy = (p.y - screenPt.y).toDouble()
+                                val d2 = dx * dx + dy * dy
+                                if (d2 < bestDistSq) {
+                                    bestDistSq = d2
+                                    bestId = id
+                                }
+                            }
+                            if (bestId != null) {
+                                onSelectArea(bestId)
+                                return@addOnMapClickListener true
+                            }
                         }
                         false
                     }
@@ -432,4 +492,198 @@ private fun EndpointPinOverlay(
             overflow = TextOverflow.Ellipsis,
         )
     }
+}
+
+private var cachedHeightsGeoJson: String = ""
+private var cachedHeightsMap: Map<String, Double> = emptyMap()
+
+private fun parseExtrusionHeights(areasGeoJson: String): Map<String, Double> {
+    if (areasGeoJson === cachedHeightsGeoJson && cachedHeightsMap.isNotEmpty()) {
+        return cachedHeightsMap
+    }
+    val out = HashMap<String, Double>(96)
+    try {
+        val root = JSONObject(areasGeoJson)
+        val features = root.optJSONArray("features") ?: return emptyMap()
+        for (i in 0 until features.length()) {
+            val props = features.optJSONObject(i)?.optJSONObject("properties") ?: continue
+            val id = props.optString("zone_id")
+            val h = props.optDouble("extrusionHeight", 0.0)
+            if (id.isNotEmpty() && h.isFinite() && h > 0.0) {
+                out[id] = h
+            }
+        }
+    } catch (_: Throwable) {
+        return emptyMap()
+    }
+    cachedHeightsGeoJson = areasGeoJson
+    cachedHeightsMap = out
+    return out
+}
+
+/**
+ * Exact 3D perspective prism hit-testing for MapLibre Native `fill-extrusion` polygons.
+ * Tests the projected roof, every side wall quad, and base footprint, returning the frontmost
+ * (smallest camera depth) elevated zone containing `(tapX, tapY)`.
+ */
+private fun findExtrudedAreaAtPoint(
+    tapX: Double,
+    tapY: Double,
+    viewW: Double,
+    viewH: Double,
+    map: MapLibreMap,
+    state: BolognaUiState,
+): String? {
+    if (viewW <= 1.0 || viewH <= 1.0 || state.areas.isEmpty()) return null
+    val cam = map.cameraPosition
+    val target = cam.target ?: return null
+    val pitchDeg = cam.tilt
+    if (pitchDeg <= 0.5) return null
+
+    val heights = parseExtrusionHeights(state.areasGeoJson)
+    if (heights.isEmpty()) return null
+
+    // Empirical horizontal scale calibration at camera center (exact across zoom, bearing, density)
+    val bearingRad = cam.bearing * PI / 180.0
+    val stepM = 100.0
+    val dLat = (-stepM * sin(bearingRad)) / 111320.0
+    val dLon = (stepM * cos(bearingRad)) / (111320.0 * cos(target.latitude * PI / 180.0))
+    val p0 = map.projection.toScreenLocation(target)
+    val p1 = map.projection.toScreenLocation(LatLng(target.latitude + dLat, target.longitude + dLon))
+    val distPx = hypot((p1.x - p0.x).toDouble(), (p1.y - p0.y).toDouble())
+    if (distPx <= 0.001) return null
+    val metersPerPx = stepM / distPx
+
+    val cx = viewW * 0.5
+    val cy = viewH * 0.5
+    val focalD = 1.5 * viewH // MapLibre Native default vertical FOV (~36.87 deg, tan(fov/2) = 1/3)
+    val phi = pitchDeg * PI / 180.0
+    val sinPhi = sin(phi)
+    val cosPhi = cos(phi)
+
+    var bestZoneId: String? = null
+    var bestDepth = Double.POSITIVE_INFINITY
+
+    for (area in state.areas) {
+        val hMeters = heights[area.zoneId] ?: 0.0
+        val coords = area.coordinates
+        if (hMeters <= 0.5 || coords.size < 3) continue
+        val hPx = hMeters / metersPerPx
+        val n = coords.size
+
+        val baseX = DoubleArray(n)
+        val baseY = DoubleArray(n)
+        val topX = DoubleArray(n)
+        val topY = DoubleArray(n)
+        val zBase = DoubleArray(n)
+        val zTop = DoubleArray(n)
+
+        var minX = Double.POSITIVE_INFINITY
+        var maxX = Double.NEGATIVE_INFINITY
+        var minY = Double.POSITIVE_INFINITY
+        var maxY = Double.NEGATIVE_INFINITY
+        var validCount = 0
+
+        for (i in 0 until n) {
+            val pt = coords[i]
+            if (pt.size < 2) continue
+            val sp = map.projection.toScreenLocation(LatLng(pt[0], pt[1]))
+            val bx = sp.x.toDouble()
+            val by = sp.y.toDouble()
+            val px = bx - cx
+            val py = by - cy
+            val denom = (cosPhi + (py / focalD) * sinPhi).coerceAtLeast(0.08)
+            val zb = (focalD * cosPhi) / denom
+            val xCam = (px / focalD) * zb
+            val yCam = (py / focalD) * zb
+            val zt = (zb - hPx * cosPhi).coerceAtLeast(focalD * 0.08)
+            val yTopCam = yCam - hPx * sinPhi
+            val tx = cx + focalD * (xCam / zt)
+            val ty = cy + focalD * (yTopCam / zt)
+
+            baseX[validCount] = bx
+            baseY[validCount] = by
+            topX[validCount] = tx
+            topY[validCount] = ty
+            zBase[validCount] = zb
+            zTop[validCount] = zt
+            validCount++
+
+            if (bx < minX) minX = bx
+            if (bx > maxX) maxX = bx
+            if (by < minY) minY = by
+            if (by > maxY) maxY = by
+            if (tx < minX) minX = tx
+            if (tx > maxX) maxX = tx
+            if (ty < minY) minY = ty
+            if (ty > maxY) maxY = ty
+        }
+
+        if (validCount < 3) continue
+        if (tapX < minX - 4.0 || tapX > maxX + 4.0 || tapY < minY - 4.0 || tapY > maxY + 4.0) continue
+
+        // Roof polygon hit
+        if (pointInPolygon2D(tapX, tapY, topX, topY, validCount)) {
+            var sumZ = 0.0
+            for (i in 0 until validCount) sumZ += zTop[i]
+            val depth = sumZ / validCount
+            if (depth < bestDepth) {
+                bestDepth = depth
+                bestZoneId = area.zoneId
+            }
+        }
+
+        // Side wall quads hit
+        val qx = DoubleArray(4)
+        val qy = DoubleArray(4)
+        for (i in 0 until validCount) {
+            val j = (i + 1) % validCount
+            qx[0] = baseX[i]; qy[0] = baseY[i]
+            qx[1] = baseX[j]; qy[1] = baseY[j]
+            qx[2] = topX[j]; qy[2] = topY[j]
+            qx[3] = topX[i]; qy[3] = topY[i]
+            if (pointInPolygon2D(tapX, tapY, qx, qy, 4)) {
+                val depth = 0.25 * (zBase[i] + zBase[j] + zTop[i] + zTop[j])
+                if (depth < bestDepth) {
+                    bestDepth = depth
+                    bestZoneId = area.zoneId
+                }
+            }
+        }
+
+        // Base footprint hit
+        if (pointInPolygon2D(tapX, tapY, baseX, baseY, validCount)) {
+            var sumZ = 0.0
+            for (i in 0 until validCount) sumZ += zBase[i]
+            val depth = sumZ / validCount
+            if (depth < bestDepth) {
+                bestDepth = depth
+                bestZoneId = area.zoneId
+            }
+        }
+    }
+
+    return bestZoneId
+}
+
+private fun pointInPolygon2D(
+    x: Double,
+    y: Double,
+    polyX: DoubleArray,
+    polyY: DoubleArray,
+    n: Int,
+): Boolean {
+    var inside = false
+    var j = n - 1
+    for (i in 0 until n) {
+        val xi = polyX[i]
+        val yi = polyY[i]
+        val xj = polyX[j]
+        val yj = polyY[j]
+        val intersects = ((yi > y) != (yj > y)) &&
+            (x < (xj - xi) * (y - yi) / ((yj - yi) + 1e-12) + xi)
+        if (intersects) inside = !inside
+        j = i
+    }
+    return inside
 }

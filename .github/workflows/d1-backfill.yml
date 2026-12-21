@@ -1,11 +1,11 @@
 name: Daily D1 Historical Backfill
 
 on:
-  # Runs once daily at 01:15 UTC (right after Cloudflare D1's 00:00 UTC Free-tier write reset).
+  # Runs once daily at 02:37 UTC (off-peak non-round minute after Cloudflare D1's 00:00 UTC Free-tier write reset).
   # Uploads <=28,000 missing rows (~84k D1 writes) per night until 2021..present is 100% complete,
   # then automatically becomes a fast ~2s no-op so you can safely delete this workflow anytime after.
   schedule:
-    - cron: "15 1 * * *"
+    - cron: "37 2 * * *"
 
   workflow_dispatch:
     inputs:

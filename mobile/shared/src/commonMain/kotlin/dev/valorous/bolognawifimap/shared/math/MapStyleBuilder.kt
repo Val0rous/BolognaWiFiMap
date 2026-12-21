@@ -1,11 +1,15 @@
 package dev.valorous.bolognawifimap.shared.math
 
 import dev.valorous.bolognawifimap.shared.model.MapStyleType
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
 /**
@@ -35,6 +39,24 @@ object MapStyleBuilder {
     private val EMPTY_GEOJSON = buildJsonObject {
         put("type", "FeatureCollection")
         put("features", JsonArray(emptyList()))
+    }
+
+    private val lightBasemapLayers: List<JsonObject> by lazy {
+        Json.parseToJsonElement(ProtomapsBasemapLayers.LIGHT_LAYERS_JSON)
+            .jsonArray
+            .map { it.jsonObject }
+    }
+
+    private val darkBasemapLayers: List<JsonObject> by lazy {
+        Json.parseToJsonElement(ProtomapsBasemapLayers.DARK_LAYERS_JSON)
+            .jsonArray
+            .map { it.jsonObject }
+    }
+
+    private val satelliteLabelLayers: List<JsonObject> by lazy {
+        Json.parseToJsonElement(ProtomapsBasemapLayers.SATELLITE_LABELS_JSON)
+            .jsonArray
+            .map { it.jsonObject }
     }
 
     fun buildStyleJson(
@@ -100,49 +122,70 @@ object MapStyleBuilder {
             })
         }
 
-        val layers = buildJsonArray {
-            if (mapStyle == MapStyleType.Satellite) {
-                add(buildJsonObject {
-                    put("id", "background")
-                    put("type", "background")
-                    put("paint", buildJsonObject { put("background-color", "#0f131a") })
-                })
-                add(buildJsonObject {
-                    put("id", "satellite-base-layer")
-                    put("type", "raster")
-                    put("source", "bologna-satellite-base")
-                    put("paint", buildJsonObject { put("raster-fade-duration", 180) })
-                })
-                add(buildJsonObject {
-                    put("id", "satellite-hd-layer")
-                    put("type", "raster")
-                    put("source", "bologna-satellite-hd")
-                    put("minzoom", 15.5)
-                    put("paint", buildJsonObject { put("raster-fade-duration", 180) })
-                })
-                if (is3d) {
-                    add(build3dBuildingsLayer(dark = dark, satellite = true))
+        val finalLayers = ArrayList<JsonObject>(96)
+        if (mapStyle == MapStyleType.Satellite) {
+            finalLayers.add(buildJsonObject {
+                put("id", "background")
+                put("type", "background")
+                put("paint", buildJsonObject { put("background-color", "#0f131a") })
+            })
+            finalLayers.add(buildJsonObject {
+                put("id", "satellite-base-layer")
+                put("type", "raster")
+                put("source", "bologna-satellite-base")
+                put("paint", buildJsonObject { put("raster-fade-duration", 180) })
+            })
+            finalLayers.add(buildJsonObject {
+                put("id", "satellite-hd-layer")
+                put("type", "raster")
+                put("source", "bologna-satellite-hd")
+                put("minzoom", 15.5)
+                put("paint", buildJsonObject { put("raster-fade-duration", 180) })
+            })
+            if (is3d) {
+                finalLayers.add(build3dBuildingsLayer(dark = dark, satellite = true))
+            }
+            // Exact official Protomaps v4 dark Italian symbol label layers (matching Web mapStyles.ts)
+            finalLayers.addAll(satelliteLabelLayers)
+        } else {
+            // Exact official Protomaps v4 light/dark basemap layers (matching Web mapStyles.ts)
+            finalLayers.addAll(if (dark) darkBasemapLayers else lightBasemapLayers)
+
+            if (mapStyle == MapStyleType.Terrain) {
+                val hillshade = buildHillshadeLayer(dark = dark)
+                val roadsIdx = finalLayers.indexOfFirst {
+                    it["id"]?.jsonPrimitive?.content?.contains("roads") == true
                 }
-                addLabelLayers(dark = true).forEach { add(it) }
-            } else {
-                addVectorBasemapLayers(dark = dark, withHillshade = mapStyle == MapStyleType.Terrain)
-                    .forEach { add(it) }
-                if (is3d) {
-                    add(build3dBuildingsLayer(dark = dark, satellite = false))
+                if (roadsIdx > 0) {
+                    finalLayers.add(roadsIdx, hillshade)
+                } else {
+                    finalLayers.add(minOf(2, finalLayers.size), hillshade)
                 }
-                addLabelLayers(dark = dark).forEach { add(it) }
             }
 
-            // Overlay layers: Wi-Fi zones, ambient glow/ripples, movements, packets
-            addOverlayLayers(dark = dark, is3d = is3d).forEach { add(it) }
+            if (is3d) {
+                // Insert 3D architectural buildings right before road/place labels (matching Web mapStyles.ts)
+                val firstSymbolIdx = finalLayers.indexOfFirst {
+                    it["type"]?.jsonPrimitive?.content == "symbol"
+                }
+                val buildings3d = build3dBuildingsLayer(dark = dark, satellite = false)
+                if (firstSymbolIdx >= 0) {
+                    finalLayers.add(firstSymbolIdx, buildings3d)
+                } else {
+                    finalLayers.add(buildings3d)
+                }
+            }
         }
+
+        // Overlay layers: Wi-Fi zones, ambient glow/ripples, movements, packets
+        finalLayers.addAll(addOverlayLayers(dark = dark, is3d = is3d))
 
         val style = buildJsonObject {
             put("version", 8)
             put("glyphs", "https://protomaps.github.io/basemaps-assets/fonts/{fontstack}/{range}.pbf")
             put("sprite", "https://protomaps.github.io/basemaps-assets/sprites/v4/$flavor")
             put("sources", sources)
-            put("layers", layers)
+            put("layers", JsonArray(finalLayers))
             if (is3d && (mapStyle == MapStyleType.Terrain || mapStyle == MapStyleType.Satellite)) {
                 put("terrain", buildJsonObject {
                     put("source", "bologna-terrain")
@@ -151,6 +194,19 @@ object MapStyleBuilder {
             }
         }
         return style.toString()
+    }
+
+    private fun buildHillshadeLayer(dark: Boolean): JsonObject = buildJsonObject {
+        put("id", "bologna-hillshade")
+        put("type", "hillshade")
+        put("source", "bologna-terrain")
+        put("paint", buildJsonObject {
+            put("hillshade-exaggeration", if (dark) 0.55 else 0.65)
+            put("hillshade-illumination-anchor", "viewport")
+            put("hillshade-shadow-color", if (dark) "#07090f" else "#5c6b7e")
+            put("hillshade-highlight-color", if (dark) "#4a5568" else "#ffffff")
+            put("hillshade-accent-color", if (dark) "#2d3748" else "#8d9db3")
+        })
     }
 
     private fun build3dBuildingsLayer(dark: Boolean, satellite: Boolean): JsonObject {
@@ -194,272 +250,6 @@ object MapStyleBuilder {
                 put("fill-extrusion-opacity", opacity)
             })
         }
-    }
-
-    private fun addVectorBasemapLayers(dark: Boolean, withHillshade: Boolean): List<JsonObject> {
-        val bg = if (dark) "#131720" else "#eef1f6"
-        val earth = if (dark) "#181d27" else "#f3f5f9"
-        val park = if (dark) "#1d2d25" else "#d9edd8"
-        val urban = if (dark) "#1c222e" else "#e9edf4"
-        val water = if (dark) "#13293d" else "#a7d4f2"
-        val buildingFill = if (dark) "#222938" else "#dfe5ef"
-        val buildingLine = if (dark) "#2d3648" else "#cfd7e5"
-        val roadCasing = if (dark) "#131822" else "#d0d7e3"
-        val roadMajorCasing = if (dark) "#252c3b" else "#e2be79"
-        val highwayCasing = if (dark) "#7a4c14" else "#d98d2b"
-        val roadPath = if (dark) "#222938" else "#e6ebf3"
-        val roadMinor = if (dark) "#283040" else "#ffffff"
-        val roadMedium = if (dark) "#343e52" else "#ffffff"
-        val roadMajor = if (dark) "#46536b" else "#fde9b8"
-        val highway = if (dark) "#b87928" else "#f7b552"
-        val rail = if (dark) "#394255" else "#c2cbd9"
-        val boundary = if (dark) "#3f4b63" else "#b5c0d1"
-
-        val list = ArrayList<JsonObject>()
-        list.add(buildJsonObject {
-            put("id", "background")
-            put("type", "background")
-            put("paint", buildJsonObject { put("background-color", bg) })
-        })
-        list.add(buildJsonObject {
-            put("id", "earth")
-            put("type", "fill")
-            put("source", "protomaps")
-            put("source-layer", "earth")
-            put("paint", buildJsonObject { put("fill-color", earth) })
-        })
-        list.add(buildJsonObject {
-            put("id", "landuse-urban")
-            put("type", "fill")
-            put("source", "protomaps")
-            put("source-layer", "landuse")
-            put("paint", buildJsonObject { put("fill-color", urban) })
-        })
-        list.add(buildJsonObject {
-            put("id", "landcover-green")
-            put("type", "fill")
-            put("source", "protomaps")
-            put("source-layer", "landcover")
-            put("filter", buildJsonArray {
-                add(JsonPrimitive("in"))
-                add(JsonPrimitive("kind"))
-                add(JsonPrimitive("forest"))
-                add(JsonPrimitive("grassland"))
-                add(JsonPrimitive("scrub"))
-                add(JsonPrimitive("farmland"))
-            })
-            put("paint", buildJsonObject {
-                put("fill-color", park)
-                put("fill-opacity", 0.65)
-            })
-        })
-        list.add(buildJsonObject {
-            put("id", "landuse-parks")
-            put("type", "fill")
-            put("source", "protomaps")
-            put("source-layer", "landuse")
-            put("filter", buildJsonArray {
-                add(JsonPrimitive("in"))
-                add(JsonPrimitive("kind"))
-                add(JsonPrimitive("park"))
-                add(JsonPrimitive("forest"))
-                add(JsonPrimitive("wood"))
-                add(JsonPrimitive("garden"))
-                add(JsonPrimitive("grass"))
-                add(JsonPrimitive("meadow"))
-                add(JsonPrimitive("nature_reserve"))
-            })
-            put("paint", buildJsonObject { put("fill-color", park) })
-        })
-        list.add(buildJsonObject {
-            put("id", "water")
-            put("type", "fill")
-            put("source", "protomaps")
-            put("source-layer", "water")
-            put("paint", buildJsonObject { put("fill-color", water) })
-        })
-
-        if (withHillshade) {
-            list.add(buildJsonObject {
-                put("id", "bologna-hillshade")
-                put("type", "hillshade")
-                put("source", "bologna-terrain")
-                put("paint", buildJsonObject {
-                    put("hillshade-exaggeration", if (dark) 0.55 else 0.65)
-                    put("hillshade-illumination-anchor", "viewport")
-                    put("hillshade-shadow-color", if (dark) "#07090f" else "#5c6b7e")
-                    put("hillshade-highlight-color", if (dark) "#4a5568" else "#ffffff")
-                    put("hillshade-accent-color", if (dark) "#2d3748" else "#8d9db3")
-                })
-            })
-        }
-
-        list.add(buildJsonObject {
-            put("id", "buildings")
-            put("type", "fill")
-            put("source", "protomaps")
-            put("source-layer", "buildings")
-            put("minzoom", 13)
-            put("paint", buildJsonObject {
-                put("fill-color", buildingFill)
-                put("fill-outline-color", buildingLine)
-                put("fill-opacity", 0.85)
-            })
-        })
-
-        // Pedestrian paths & road casings for crisp Protomaps street legibility
-        list.add(roadLayer("roads-path", "path", roadPath, 0.5, 2.2, 14))
-        list.add(roadLayer("roads-minor-casing", "minor_road", roadCasing, 1.4, 5.4, 12))
-        list.add(roadLayer("roads-medium-casing", "medium_road", roadCasing, 2.0, 7.6, 11))
-        list.add(roadLayer("roads-major-casing", "major_road", roadMajorCasing, 2.8, 9.8, 9))
-        list.add(roadLayer("roads-highway-casing", "highway", highwayCasing, 3.4, 12.0, 7))
-
-        list.add(roadLayer("roads-minor", "minor_road", roadMinor, 0.8, 4.0, 12))
-        list.add(roadLayer("roads-medium", "medium_road", roadMedium, 1.2, 6.0, 11))
-        list.add(roadLayer("roads-major", "major_road", roadMajor, 1.8, 8.0, 9))
-        list.add(roadLayer("roads-highway", "highway", highway, 2.2, 10.0, 7))
-
-        list.add(buildJsonObject {
-            put("id", "roads-rail")
-            put("type", "line")
-            put("source", "protomaps")
-            put("source-layer", "roads")
-            put("filter", buildJsonArray {
-                add(JsonPrimitive("=="))
-                add(JsonPrimitive("kind"))
-                add(JsonPrimitive("rail"))
-            })
-            put("paint", buildJsonObject {
-                put("line-color", rail)
-                put("line-width", 1.2)
-                put("line-dasharray", buildJsonArray { add(JsonPrimitive(3)); add(JsonPrimitive(3)) })
-            })
-        })
-
-        list.add(buildJsonObject {
-            put("id", "boundaries")
-            put("type", "line")
-            put("source", "protomaps")
-            put("source-layer", "boundaries")
-            put("paint", buildJsonObject {
-                put("line-color", boundary)
-                put("line-width", 1.0)
-                put("line-opacity", 0.5)
-            })
-        })
-        return list
-    }
-
-    private fun roadLayer(
-        id: String,
-        kind: String,
-        color: String,
-        minWidth: Double,
-        maxWidth: Double,
-        minZoom: Int,
-    ): JsonObject = buildJsonObject {
-        put("id", id)
-        put("type", "line")
-        put("source", "protomaps")
-        put("source-layer", "roads")
-        put("minzoom", minZoom)
-        put("filter", buildJsonArray {
-            add(JsonPrimitive("=="))
-            add(JsonPrimitive("kind"))
-            add(JsonPrimitive(kind))
-        })
-        put("layout", buildJsonObject {
-            put("line-cap", "round")
-            put("line-join", "round")
-        })
-        put("paint", buildJsonObject {
-            put("line-color", color)
-            put("line-width", buildJsonArray {
-                add(JsonPrimitive("interpolate"))
-                add(buildJsonArray { add(JsonPrimitive("exponential")); add(JsonPrimitive(1.5)) })
-                add(buildJsonArray { add(JsonPrimitive("zoom")) })
-                add(JsonPrimitive(minZoom))
-                add(JsonPrimitive(minWidth))
-                add(JsonPrimitive(18))
-                add(JsonPrimitive(maxWidth))
-            })
-        })
-    }
-
-    private fun addLabelLayers(dark: Boolean): List<JsonObject> {
-        val textColor = if (dark) "#d8dfec" else "#2b3445"
-        val roadTextColor = if (dark) "#aeb8cb" else "#3e485c"
-        val haloColor = if (dark) "#0d1118" else "#ffffff"
-
-        val nameExpr = buildJsonArray {
-            add(JsonPrimitive("coalesce"))
-            add(buildJsonArray { add(JsonPrimitive("get")); add(JsonPrimitive("name:it")) })
-            add(buildJsonArray { add(JsonPrimitive("get")); add(JsonPrimitive("name")) })
-        }
-
-        return listOf(
-            buildJsonObject {
-                put("id", "roads-labels")
-                put("type", "symbol")
-                put("source", "protomaps")
-                put("source-layer", "roads")
-                put("minzoom", 13.5)
-                put("layout", buildJsonObject {
-                    put("symbol-placement", "line")
-                    put("text-font", buildJsonArray { add(JsonPrimitive("Noto Sans Regular")) })
-                    put("text-field", nameExpr)
-                    put("text-size", 11)
-                })
-                put("paint", buildJsonObject {
-                    put("text-color", roadTextColor)
-                    put("text-halo-color", haloColor)
-                    put("text-halo-width", 1.2)
-                })
-            },
-            buildJsonObject {
-                put("id", "pois-labels")
-                put("type", "symbol")
-                put("source", "protomaps")
-                put("source-layer", "pois")
-                put("minzoom", 15)
-                put("layout", buildJsonObject {
-                    put("text-font", buildJsonArray { add(JsonPrimitive("Noto Sans Regular")) })
-                    put("text-field", nameExpr)
-                    put("text-size", 10.5)
-                    put("text-optional", true)
-                })
-                put("paint", buildJsonObject {
-                    put("text-color", roadTextColor)
-                    put("text-halo-color", haloColor)
-                    put("text-halo-width", 1.1)
-                })
-            },
-            buildJsonObject {
-                put("id", "places-labels")
-                put("type", "symbol")
-                put("source", "protomaps")
-                put("source-layer", "places")
-                put("minzoom", 10)
-                put("layout", buildJsonObject {
-                    put("text-font", buildJsonArray { add(JsonPrimitive("Noto Sans Medium")) })
-                    put("text-field", nameExpr)
-                    put("text-size", buildJsonArray {
-                        add(JsonPrimitive("interpolate"))
-                        add(buildJsonArray { add(JsonPrimitive("linear")) })
-                        add(buildJsonArray { add(JsonPrimitive("zoom")) })
-                        add(JsonPrimitive(10))
-                        add(JsonPrimitive(11))
-                        add(JsonPrimitive(15))
-                        add(JsonPrimitive(14))
-                    })
-                })
-                put("paint", buildJsonObject {
-                    put("text-color", textColor)
-                    put("text-halo-color", haloColor)
-                    put("text-halo-width", 1.5)
-                })
-            },
-        )
     }
 
     private fun addOverlayLayers(dark: Boolean, is3d: Boolean): List<JsonObject> {

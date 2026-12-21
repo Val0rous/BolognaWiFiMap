@@ -22,7 +22,6 @@ struct TimeMachineView: View {
     @State private var visualEpochMs: Double = 0
     @State private var isDragging = false
     @State private var dragStartEpochMs: Double = 0
-    @State private var pulseAnimate = false
 
     private var minEpochMs: Double {
         Double(GeoMath.shared.dateHourToEpochMs(dateStr: state.minDate, hour: 0, minute: 0))
@@ -71,7 +70,7 @@ struct TimeMachineView: View {
                     ZStack(alignment: state.isAtLatest ? .leading : .trailing) {
                         Color.clear.frame(height: 28)
                         if state.isAtLatest {
-                            pulsingLiveDot(color: accent)
+                            PulsingLiveDot(color: accent)
                                 .padding(.leading, 2)
                                 .transition(.scale(scale: 0.45).combined(with: .opacity))
                         } else {
@@ -361,9 +360,6 @@ struct TimeMachineView: View {
         }
         .onAppear {
             visualEpochMs = Double(GeoMath.shared.dateHourToEpochMs(dateStr: state.date, hour: state.hour, minute: state.minute))
-            withAnimation(.easeOut(duration: 1.6).repeatForever(autoreverses: false)) {
-                pulseAnimate = true
-            }
         }
         .onChange(of: "\(state.date)-\(state.hour)-\(state.minute)") { _, _ in
             if !isDragging {
@@ -372,18 +368,31 @@ struct TimeMachineView: View {
         }
     }
 
-    private func pulsingLiveDot(color: Color) -> some View {
-        ZStack {
-            Circle()
-                .fill(color.opacity(pulseAnimate ? 0 : 0.32))
-                .overlay(Circle().stroke(color.opacity(pulseAnimate ? 0 : 0.9), lineWidth: 1.5))
-                .frame(width: 14, height: 14)
-                .scaleEffect(pulseAnimate ? 1.4 : 0.45)
-            Circle()
-                .fill(color)
-                .frame(width: 8, height: 8)
+    /// Always-animated live indicator driven by `TimelineView` so SwiftUI state/transition updates
+    /// never stall or freeze the pulse ring.
+    private struct PulsingLiveDot: View {
+        let color: Color
+
+        var body: some View {
+            TimelineView(.animation(minimumInterval: 1.0 / 60.0)) { context in
+                let period: TimeInterval = 1.8
+                let raw = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: period) / period
+                let t = raw < 0 ? raw + 1.0 : raw
+                let eased = 1.0 - pow(1.0 - t, 2.2)
+
+                ZStack {
+                    Circle()
+                        .fill(color.opacity((1.0 - eased) * 0.34))
+                        .overlay(Circle().stroke(color.opacity((1.0 - eased) * 0.92), lineWidth: 1.6))
+                        .frame(width: 10, height: 10)
+                        .scaleEffect(0.75 + eased * 1.45)
+                    Circle()
+                        .fill(color)
+                        .frame(width: 8, height: 8)
+                }
+                .frame(width: 22, height: 22)
+            }
         }
-        .frame(width: 18, height: 18)
     }
 
     private func commitEpoch(_ rawMs: Double, snapToDay: Bool) {

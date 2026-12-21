@@ -649,67 +649,85 @@ struct OpenDataSheet: View {
     let state: BolognaUiState
     let isDark: Bool
 
+    @State private var measuredHeight: CGFloat = 560
+
     var body: some View {
         let s = state.strings
         let accent = ViewTheme.accent(for: state.view, dark: isDark)
 
-        VStack(spacing: 0) {
-            HStack {
-                Image(isDark ? "opendata_bw" : "opendata")
-                    .resizable()
-                    .scaledToFit()
-                    .frame(height: 30)
-                Spacer()
-                Button { store.closeOpenData() } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(.primary)
-                        .frame(width: 34, height: 34)
-                        .background(Color.primary.opacity(0.08), in: Circle())
-                        .overlay(Circle().strokeBorder(Color.primary.opacity(0.16), lineWidth: 1))
-                }
-                .buttonStyle(.plain)
-            }
-            .padding(.horizontal, 18)
-            .padding(.top, 16)
-            .padding(.bottom, 8)
-
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    Text(s.openDataTitle)
-                        .font(.system(size: 19, weight: .bold))
-                    Text(s.openDataIntro)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                    Text(s.openDataBolognaDetail)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-
-                    modalCard(heading: s.openDataDatasetsTitle) {
-                        centeredRow("person.3.fill", ViewTheme.accent(for: .crowding, dark: isDark), ViewTheme.container(for: .crowding, dark: isDark), s.datasetCrowdingTitle, s.datasetCrowding)
-                        centeredRow("chart.bar.fill", ViewTheme.accent(for: .attendance, dark: isDark), ViewTheme.container(for: .attendance, dark: isDark), s.datasetAttendanceTitle, s.datasetAttendance)
-                        centeredRow("figure.walk", ViewTheme.accent(for: .movements, dark: isDark), ViewTheme.container(for: .movements, dark: isDark), s.datasetMovementsTitle, s.datasetMovements)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack {
+                    Image(isDark ? "opendata_bw" : "opendata")
+                        .resizable()
+                        .scaledToFit()
+                        .frame(height: 30)
+                    Spacer()
+                    Button { store.closeOpenData() } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(.primary)
+                            .frame(width: 34, height: 34)
+                            .background(Color.primary.opacity(0.09), in: Circle())
+                            .overlay(Circle().strokeBorder(Color.primary.opacity(0.18), lineWidth: 1))
                     }
+                    .buttonStyle(.plain)
                 }
-                .padding(.horizontal, 18)
-                .padding(.bottom, 12)
-            }
 
-            Link(destination: URL(string: "https://opendata.comune.bologna.it")!) {
-                HStack(spacing: 8) {
-                    Text(s.visitPortal)
-                        .font(.system(size: 14, weight: .bold))
-                    Image(systemName: "arrow.up.right.square")
-                        .font(.system(size: 14, weight: .semibold))
+                Text(s.openDataTitle)
+                    .font(.system(size: 20, weight: .bold))
+                    .foregroundStyle(isDark ? Color(hex: 0xF5F7FC) : Color(hex: 0x141820))
+
+                Text(s.openDataIntro)
+                    .font(.subheadline)
+                    .foregroundStyle(isDark ? Color(hex: 0xC8D0DF) : Color(hex: 0x3D4656))
+
+                Text(s.openDataBolognaDetail)
+                    .font(.subheadline)
+                    .foregroundStyle(isDark ? Color(hex: 0xC8D0DF) : Color(hex: 0x3D4656))
+
+                modalCard(heading: s.openDataDatasetsTitle) {
+                    centeredRow("person.3.fill", ViewTheme.accent(for: .crowding, dark: isDark), ViewTheme.container(for: .crowding, dark: isDark), s.datasetCrowdingTitle, s.datasetCrowding)
+                    centeredRow("chart.bar.fill", ViewTheme.accent(for: .attendance, dark: isDark), ViewTheme.container(for: .attendance, dark: isDark), s.datasetAttendanceTitle, s.datasetAttendance)
+                    centeredRow("figure.walk", ViewTheme.accent(for: .movements, dark: isDark), ViewTheme.container(for: .movements, dark: isDark), s.datasetMovementsTitle, s.datasetMovements)
                 }
-                .foregroundStyle(.white)
-                .frame(maxWidth: .infinity)
-                .frame(height: 44)
-                .background(accent, in: Capsule())
+
+                Link(destination: URL(string: "https://opendata.comune.bologna.it")!) {
+                    HStack(spacing: 8) {
+                        Text(s.visitPortal)
+                            .font(.system(size: 14, weight: .bold))
+                        Image(systemName: "arrow.up.right.square")
+                            .font(.system(size: 14, weight: .semibold))
+                    }
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 44)
+                    .background(accent, in: Capsule())
+                }
+                .padding(.top, 2)
             }
             .padding(.horizontal, 18)
-            .padding(.vertical, 12)
+            .padding(.top, 20)
+            .padding(.bottom, 18)
+            .background(
+                GeometryReader { geo in
+                    Color.clear.preference(key: OpenDataHeightKey.self, value: geo.size.height)
+                }
+            )
         }
+        .scrollBounceBehavior(.basedOnSize)
+        .onPreferenceChange(OpenDataHeightKey.self) { h in
+            if h > 100 { measuredHeight = ceil(h) }
+        }
+        .presentationDetents([.height(measuredHeight), .large])
+        .presentationDragIndicator(.visible)
+    }
+}
+
+private struct OpenDataHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat = 560
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
     }
 }
 
@@ -807,8 +825,8 @@ private func centeredRow(_ symbol: String, _ tint: Color, _ bg: Color, _ title: 
             .frame(width: 34, height: 34)
             .background(bg, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.subheadline.bold())
-            Text(desc).font(.caption).foregroundStyle(.secondary)
+            Text(title).font(.subheadline.bold()).foregroundStyle(.primary)
+            Text(desc).font(.caption).foregroundStyle(Color.primary.opacity(0.75))
         }
     }
 }

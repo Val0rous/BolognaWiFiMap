@@ -10,9 +10,18 @@ final class StoreBridge {
     private var cancelObserver: (() -> Void)?
 
     init() {
-        let s = BolognaMapStore()
+        let api = BolognaApiClient(
+            baseUrl: BolognaApiClient.companion.PROD_BASE_URL,
+            http: PlatformContext.shared.createHttpClient(),
+            cache: PlatformContext.shared.createDiskCache(),
+            clientHeader: PlatformContext.shared.clientHeaderValue
+        )
+        let s = BolognaMapStore(
+            api: api,
+            storage: PlatformContext.shared.createKeyValueStorage()
+        )
         self.store = s
-        self.state = s.state.value
+        self.state = s.state.value as! BolognaUiState
         self.cancelObserver = s.observe { [weak self] nextState in
             DispatchQueue.main.async {
                 self?.state = nextState

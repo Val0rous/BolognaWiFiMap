@@ -15,6 +15,26 @@ struct DetailsSheetView: View {
     @State private var dragOffsetY: CGFloat = 0
     @State private var scrollAtTop: Bool = true
 
+    private var primaryText: Color {
+        isDark ? Color(hex: 0xF5F7FC) : Color(hex: 0x141820)
+    }
+
+    private var secondaryText: Color {
+        isDark ? Color(hex: 0xC8D0DF) : Color(hex: 0x3D4656)
+    }
+
+    private var cardBg: Color {
+        isDark ? Color.white.opacity(0.095) : Color.black.opacity(0.055)
+    }
+
+    private var cardBorder: Color {
+        isDark ? Color.white.opacity(0.16) : Color.black.opacity(0.12)
+    }
+
+    private var sheetBacking: Color {
+        isDark ? Color(hex: 0x0E121A, alpha: 0.78) : Color(hex: 0xFFFFFF, alpha: 0.84)
+    }
+
     var body: some View {
         let s = state.strings
         let fromArea = state.selectedFromArea
@@ -58,6 +78,7 @@ struct DetailsSheetView: View {
                                     badgePill(s.fromBadge, color: ViewTheme.fromBadge)
                                     Text(fromArea.zoneName)
                                         .font(.system(size: 15, weight: .bold))
+                                        .foregroundStyle(primaryText)
                                         .lineLimit(1)
                                 }
                                 Image(systemName: "arrow.down")
@@ -68,16 +89,18 @@ struct DetailsSheetView: View {
                                     badgePill(s.toBadge, color: ViewTheme.toBadge)
                                     Text(toArea.zoneName)
                                         .font(.system(size: 15, weight: .bold))
+                                        .foregroundStyle(primaryText)
                                         .lineLimit(1)
                                 }
                             } else if let area {
                                 Text(area.zoneName)
                                     .font(.system(size: 18, weight: .bold))
+                                    .foregroundStyle(primaryText)
                                     .lineLimit(2)
                             }
                             Text("\(state.date) · \(GeoMath.shared.formatTime(hour: state.hour, minute: state.minute))")
-                                .font(.system(size: 12))
-                                .foregroundStyle(.secondary)
+                                .font(.system(size: 12.5, weight: .medium))
+                                .foregroundStyle(secondaryText)
                         }
 
                         Spacer()
@@ -114,12 +137,12 @@ struct DetailsSheetView: View {
                                     store.setView(view: v)
                                 } label: {
                                     Text(s.viewName(view: v))
-                                        .font(.system(size: 11, weight: active ? .bold : .medium))
-                                        .foregroundStyle(active ? .white : .secondary)
+                                        .font(.system(size: 11.5, weight: active ? .bold : .semibold))
+                                        .foregroundStyle(active ? .white : secondaryText)
                                         .padding(.horizontal, 12)
                                         .padding(.vertical, 6)
-                                        .background(active ? AnyShapeStyle(vAccent) : AnyShapeStyle(Color.primary.opacity(0.08)), in: Capsule())
-                                        .overlay(Capsule().strokeBorder(active ? vAccent : Color.primary.opacity(0.15), lineWidth: 1))
+                                        .background(active ? AnyShapeStyle(vAccent) : AnyShapeStyle(cardBg), in: Capsule())
+                                        .overlay(Capsule().strokeBorder(active ? vAccent : cardBorder, lineWidth: 1))
                                 }
                                 .buttonStyle(.plain)
                             }
@@ -144,12 +167,15 @@ struct DetailsSheetView: View {
             )
         }
         .frame(maxWidth: isDesktopPanel ? 396 : .infinity, maxHeight: isDesktopPanel ? 580 : 480)
-        .background(
-            .ultraThinMaterial,
-            in: isDesktopPanel
+        .background {
+            let shape = isDesktopPanel
                 ? AnyShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
                 : AnyShape(UnevenRoundedRectangle(topLeadingRadius: 28, topTrailingRadius: 28))
-        )
+            ZStack {
+                shape.fill(.regularMaterial)
+                shape.fill(sheetBacking)
+            }
+        }
         .overlay(
             isDesktopPanel
                 ? AnyView(
@@ -210,35 +236,92 @@ struct DetailsSheetView: View {
 
         HStack(spacing: 8) {
             if isMovMode {
-                let netInt = Int(round(netFlow.net))
-                let netLbl = netFlow.total <= 0 ? s.noData : (netInt > 0 ? "+\(netInt) · \(s.filling)" : (netInt < 0 ? "\(netInt) · \(s.emptying)" : "0 · \(s.balanced)"))
+                let inTotal = Int(round(hourlyIn.reduce(0, +)))
+                let inPeak = Int(round(hourlyIn.max() ?? 0))
+                let outTotal = Int(round(hourlyOut.reduce(0, +)))
+                let outPeak = Int(round(hourlyOut.max() ?? 0))
                 metricCard(
-                    title: s.netFlow,
-                    value: netLbl,
-                    subtitle: "\(s.inflow) \(Int(round(netFlow.inflow))) · \(s.outflow) \(Int(round(netFlow.outflow)))",
-                    accent: ViewTheme.accent(for: state.view, dark: isDark)
+                    title: s.inflow,
+                    value: "\(Int(round(netFlow.inflow)))",
+                    subtitle: "\(s.dailyTotal) \(inTotal) · \(s.peak) \(inPeak)",
+                    accent: ViewTheme.accent(for: .movements, dark: isDark)
                 )
                 metricCard(
-                    title: s.totalTrips,
-                    value: netFlow.total > 0 ? "\(Int(round(netFlow.total)))" : s.noData,
-                    subtitle: "\(s.dailyTotal) \(Int(round(hourlyIn.reduce(0, +) + hourlyOut.reduce(0, +))))",
-                    accent: ViewTheme.accent(for: state.view, dark: isDark)
+                    title: s.outflow,
+                    value: "\(Int(round(netFlow.outflow)))",
+                    subtitle: "\(s.dailyTotal) \(outTotal) · \(s.peak) \(outPeak)",
+                    accent: ViewTheme.accent(for: .medians, dark: isDark)
                 )
             } else {
+                let cPeak = Int(round(crowdSeries?.max() ?? 0))
+                let cPos = (crowdSeries ?? []).filter { $0 > 0 }
+                let cAvg = cPos.isEmpty ? 0 : Int(round(cPos.reduce(0, +) / Double(cPos.count)))
+                let aPeak = Int(round(attSeries?.max() ?? 0))
+                let aPos = (attSeries ?? []).filter { $0 > 0 }
+                let aAvg = aPos.isEmpty ? 0 : Int(round(aPos.reduce(0, +) / Double(aPos.count)))
                 metricCard(
                     title: s.crowding,
                     value: (crowdNow.isFinite && crowdNow > 0) ? "\(Int(round(crowdNow)))" : s.noData,
-                    subtitle: "\(s.peak) \(Int(round(crowdSeries?.max() ?? 0)))",
+                    subtitle: "\(s.peak) \(cPeak) · \(s.average) \(cAvg)",
                     accent: ViewTheme.accent(for: .crowding, dark: isDark)
                 )
                 metricCard(
                     title: s.attendance,
                     value: (attNow.isFinite && attNow > 0) ? "\(Int(round(attNow)))" : s.noData,
-                    subtitle: "\(s.peak) \(Int(round(attSeries?.max() ?? 0)))",
+                    subtitle: "\(s.peak) \(aPeak) · \(s.average) \(aAvg)",
                     accent: ViewTheme.accent(for: .attendance, dark: isDark)
                 )
             }
         }
+
+        // Net flow strip — always shown on Area details (matching Web's `.flow-strip`)
+        let inInt = Int(round(netFlow.inflow))
+        let outInt = Int(round(netFlow.outflow))
+        let netInt = Int(round(netFlow.net))
+        let hasFlow = netFlow.total > 0
+        let isFilling = hasFlow && netInt > 0
+        let isEmptying = hasFlow && netInt < 0
+        let flowBadgeText: String = {
+            if !hasFlow { return "0 · \(s.noData)" }
+            if netInt > 0 { return "+\(netInt) · \(s.filling)" }
+            if netInt < 0 { return "\(netInt) · \(s.emptying)" }
+            return "0 · \(s.balanced)"
+        }()
+        let flowBadgeBg: Color = isFilling
+            ? ViewTheme.container(for: .movements, dark: isDark)
+            : (isDark ? Color.white.opacity(0.12) : Color.black.opacity(0.08))
+        let flowBadgeFg: Color = isFilling
+            ? ViewTheme.onContainer(for: .movements, dark: isDark)
+            : (isEmptying ? primaryText : secondaryText)
+
+        HStack(spacing: 8) {
+            Text(s.netFlow)
+                .font(.system(size: 12.5, weight: .bold))
+                .foregroundStyle(primaryText)
+                .lineLimit(1)
+            Spacer()
+            HStack(spacing: 8) {
+                Text("\(s.inflow) \(inInt)")
+                    .font(.system(size: 12, weight: .semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(secondaryText)
+                Text("\(s.outflow) \(outInt)")
+                    .font(.system(size: 12, weight: .semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(secondaryText)
+                Text(flowBadgeText)
+                    .font(.system(size: 11.5, weight: .bold))
+                    .monospacedDigit()
+                    .foregroundStyle(flowBadgeFg)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(flowBadgeBg, in: Capsule())
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(cardBg, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(cardBorder, lineWidth: 1))
 
         let yearlyZone = state.currentYearlyPayload?.zones[areaId]
         let dayPrimary = isMovMode ? hourlyIn : (crowdSeries ?? Array(repeating: 0, count: 24))
@@ -255,7 +338,7 @@ struct DetailsSheetView: View {
             secondaryLabel: isMovMode ? s.outflow : s.attendance,
             primaryColor: isMovMode ? ViewTheme.accent(for: .movements, dark: isDark) : ViewTheme.accent(for: .crowding, dark: isDark),
             secondaryColor: isMovMode ? ViewTheme.accent(for: .medians, dark: isDark) : ViewTheme.accent(for: .attendance, dark: isDark),
-            primaryAsBarsInDay: false,
+            primaryAsBarsInDay: isMovMode,
             independentScales: false,
             dayPrimary: dayPrimary,
             daySecondary: daySecondary,
@@ -265,11 +348,11 @@ struct DetailsSheetView: View {
 
         let connections = store.topConnectionsForZone(zoneId: areaId, limit: 8)
         Text("\(s.topConnectionsAt) \(GeoMath.shared.formatTime(hour: state.hour, minute: state.minute))")
-            .font(.system(size: 12, weight: .bold))
-            .foregroundStyle(.secondary)
+            .font(.system(size: 12.5, weight: .bold))
+            .foregroundStyle(secondaryText)
 
         if connections.isEmpty {
-            Text(s.noConnections).font(.system(size: 12)).foregroundStyle(.secondary)
+            Text(s.noConnections).font(.system(size: 12.5, weight: .medium)).foregroundStyle(secondaryText)
         } else {
             VStack(spacing: 6) {
                 ForEach(connections, id: \.zoneName) { conn in
@@ -281,20 +364,20 @@ struct DetailsSheetView: View {
                                 .fontWeight(.bold)
                                 .foregroundStyle(conn.isOutgoing ? ViewTheme.toBadge : ViewTheme.fromBadge)
                             Text(conn.zoneName)
-                                .font(.system(size: 13, weight: .medium))
-                                .foregroundStyle(.primary)
+                                .font(.system(size: 13.5, weight: .semibold))
+                                .foregroundStyle(primaryText)
                                 .lineLimit(1)
                             Spacer()
                             Text(conn.medianSeconds > 0
                                  ? "\(conn.passengers) · \(GeoMath.shared.formatDurationSeconds(seconds: Double(conn.medianSeconds)))"
                                  : "\(conn.passengers)")
-                                .font(.system(size: 12, weight: .semibold))
+                                .font(.system(size: 12.5, weight: .bold))
                                 .foregroundStyle(ViewTheme.accent(for: .movements, dark: isDark))
                         }
                         .padding(.horizontal, 12)
                         .padding(.vertical, 9)
-                        .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.primary.opacity(0.14), lineWidth: 1))
+                        .background(cardBg, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(cardBorder, lineWidth: 1))
                     }
                     .buttonStyle(.plain)
                 }
@@ -338,20 +421,36 @@ struct DetailsSheetView: View {
             }
 
             if let dist = store.selectedMovementDistance() {
-                HStack {
+                let speedLabel: String = {
+                    if medNow.isFinite && medNow > 0,
+                       let spd = GeoMath.shared.formatSpeedKmh(distanceMeters: dist.meters, seconds: medNow) {
+                        return spd
+                    }
+                    return s.noData
+                }()
+                HStack(spacing: 8) {
                     Text("\(dist.isStreet ? s.streetDistance : s.directDistance): \(GeoMath.shared.formatDistanceMeters(meters: dist.meters))")
-                        .font(.system(size: 12, weight: .medium))
+                        .font(.system(size: 12.5, weight: .bold))
+                        .foregroundStyle(primaryText)
+                        .lineLimit(1)
                     Spacer()
-                    if medNow.isFinite && medNow > 0, let spd = GeoMath.shared.formatSpeedKmh(distanceMeters: dist.meters, seconds: medNow) {
-                        Text("\(s.avgSpeed): \(spd)")
-                            .font(.system(size: 12, weight: .bold))
-                            .foregroundStyle(ViewTheme.accent(for: state.view, dark: isDark))
+                    HStack(spacing: 8) {
+                        Text(s.avgSpeed)
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(secondaryText)
+                        Text(speedLabel)
+                            .font(.system(size: 11.5, weight: .bold))
+                            .monospacedDigit()
+                            .foregroundStyle(ViewTheme.onContainer(for: .movements, dark: isDark))
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(ViewTheme.container(for: .movements, dark: isDark), in: Capsule())
                     }
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
-                .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.primary.opacity(0.14), lineWidth: 1))
+                .background(cardBg, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(cardBorder, lineWidth: 1))
             }
 
             let pair = state.currentYearlyPayload?.pairs?["\(mov.fromId)|\(mov.toId)"]
@@ -409,10 +508,11 @@ struct DetailsSheetView: View {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(isYear ? s.yearlyProfile : s.hourlyProfile)
-                        .font(.system(size: 13, weight: .bold))
+                        .font(.system(size: 13.5, weight: .bold))
+                        .foregroundStyle(primaryText)
                     Text(isYear ? s.tapDateHint : s.tapHourHint)
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(secondaryText)
                 }
                 Spacer()
                 HStack(spacing: 2) {
@@ -422,8 +522,8 @@ struct DetailsSheetView: View {
                             store.setChartRange(range: range)
                         } label: {
                             Text(range == .day ? s.chartDay : s.chartYear)
-                                .font(.system(size: 11, weight: active ? .bold : .medium))
-                                .foregroundStyle(active ? .white : .secondary)
+                                .font(.system(size: 11.5, weight: active ? .bold : .semibold))
+                                .foregroundStyle(active ? .white : secondaryText)
                                 .padding(.horizontal, 11)
                                 .padding(.vertical, 5)
                                 .background(active ? primaryColor : .clear, in: Capsule())
@@ -432,8 +532,8 @@ struct DetailsSheetView: View {
                     }
                 }
                 .padding(3)
-                .background(Color.primary.opacity(0.08), in: Capsule())
-                .overlay(Capsule().strokeBorder(Color.primary.opacity(0.15), lineWidth: 1))
+                .background(cardBg, in: Capsule())
+                .overlay(Capsule().strokeBorder(cardBorder, lineWidth: 1))
             }
 
             if isYear {
@@ -445,8 +545,8 @@ struct DetailsSheetView: View {
                         store.setYearlySlotMode(mode: .max)
                     } label: {
                         Text(s.yearlyMax)
-                            .font(.system(size: 11, weight: isMaxActive ? .bold : .medium))
-                            .foregroundStyle(isMaxActive ? .white : .secondary)
+                            .font(.system(size: 11.5, weight: isMaxActive ? .bold : .semibold))
+                            .foregroundStyle(isMaxActive ? .white : secondaryText)
                             .padding(.horizontal, 12)
                             .padding(.vertical, 4)
                             .background(isMaxActive ? primaryColor : .clear, in: Capsule())
@@ -510,8 +610,8 @@ struct DetailsSheetView: View {
                             store.setYearlySlotMode(mode: .hour)
                         } label: {
                             Text("\(String(format: "%02d", state.hour)):00")
-                                .font(.system(size: 11, weight: isHourActive ? .bold : .medium))
-                                .foregroundStyle(isHourActive ? .white : .secondary)
+                                .font(.system(size: 11.5, weight: isHourActive ? .bold : .semibold))
+                                .foregroundStyle(isHourActive ? .white : secondaryText)
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 4)
                                 .background(isHourActive ? primaryColor : .clear, in: Capsule())
@@ -520,8 +620,8 @@ struct DetailsSheetView: View {
                     }
                 }
                 .padding(3)
-                .background(Color.primary.opacity(0.08), in: Capsule())
-                .overlay(Capsule().strokeBorder(Color.primary.opacity(0.15), lineWidth: 1))
+                .background(cardBg, in: Capsule())
+                .overlay(Capsule().strokeBorder(cardBorder, lineWidth: 1))
             }
 
             if isYear && state.isLoadingYearly {
@@ -637,7 +737,7 @@ struct DetailsSheetView: View {
 
                         // X-axis labels: 00 04 08 12 16 20 23
                         for hr in [0, 4, 8, 12, 16, 20, 23] {
-                            let lbl = Text(String(format: "%02d", hr)).font(.system(size: 9.5, weight: .semibold)).foregroundStyle(.secondary)
+                            let lbl = Text(String(format: "%02d", hr)).font(.system(size: 10, weight: .bold)).foregroundStyle(secondaryText)
                             ctx.draw(lbl, at: CGPoint(x: xForHour(CGFloat(hr)), y: size.height - 9))
                         }
                     } else {
@@ -691,13 +791,13 @@ struct DetailsSheetView: View {
 
                         for mo in [0, 2, 4, 6, 8, 10] {
                             let iso = GeoMath.shared.formatIsoDate(year: Int32(year), month: Int32(mo + 1), day: 1)
-                            let lbl = Text(s.monthShort[mo]).font(.system(size: 9.5, weight: .semibold)).foregroundStyle(.secondary)
+                            let lbl = Text(s.monthShort[mo]).font(.system(size: 10, weight: .bold)).foregroundStyle(secondaryText)
                             ctx.draw(lbl, at: CGPoint(x: xForIso(iso), y: size.height - 9))
                         }
                     }
                 }
-                .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Color.primary.opacity(0.14), lineWidth: 1))
+                .background(cardBg, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(cardBorder, lineWidth: 1))
                 .contentShape(Rectangle())
                 .gesture(
                     DragGesture(minimumDistance: 0)
@@ -740,24 +840,26 @@ struct DetailsSheetView: View {
     }
 
     private func metricCard(title: String, value: String, subtitle: String, accent: Color) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 3) {
             Text(title.uppercased())
-                .font(.system(size: 10, weight: .bold))
-                .foregroundStyle(.secondary)
+                .font(.system(size: 10.5, weight: .bold))
+                .tracking(0.3)
+                .foregroundStyle(secondaryText)
             Text(value)
-                .font(.system(size: 18, weight: .heavy, design: .rounded))
+                .font(.system(size: 20, weight: .heavy, design: .rounded))
                 .foregroundStyle(accent)
                 .lineLimit(1)
+                .minimumScaleFactor(0.8)
             Text(subtitle)
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(secondaryText)
                 .lineLimit(1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
-        .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Color.primary.opacity(0.14), lineWidth: 1))
+        .background(cardBg, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(cardBorder, lineWidth: 1))
     }
 
     private func badgePill(_ text: String, color: Color) -> some View {
@@ -772,9 +874,9 @@ struct DetailsSheetView: View {
     private func legendDot(_ label: String, color: Color, valueText: String? = nil) -> some View {
         HStack(spacing: 6) {
             Circle().fill(color).frame(width: 10, height: 10)
-            Text(label).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(.secondary)
+            Text(label).font(.system(size: 12, weight: .semibold)).foregroundStyle(secondaryText)
             if let valueText {
-                Text(valueText).font(.system(size: 11.5, weight: .bold)).foregroundStyle(.primary)
+                Text(valueText).font(.system(size: 12, weight: .bold)).foregroundStyle(primaryText)
             }
         }
     }

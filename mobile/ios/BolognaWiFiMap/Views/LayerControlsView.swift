@@ -31,22 +31,24 @@ struct LayerControlsView: View {
 
         HStack(alignment: .top, spacing: 10) {
             if state.showLayerPicker {
+                let backing = isDark ? Color(hex: 0x0E121A, alpha: 0.72) : Color(hex: 0xFFFFFF, alpha: 0.80)
                 VStack(alignment: .leading, spacing: 12) {
-                    HStack {
+                    HStack(spacing: 12) {
                         Text(state.strings.mapStyleTitle)
                             .font(.system(size: 15, weight: .bold))
-                        Spacer()
+                            .foregroundStyle(isDark ? Color(hex: 0xF5F7FC) : Color(hex: 0x141820))
+                        Spacer(minLength: 12)
                         Button(action: onCloseLayerPicker) {
                             Image(systemName: "xmark")
                                 .font(.system(size: 12, weight: .bold))
                                 .foregroundStyle(.primary)
                                 .frame(width: 30, height: 30)
-                                .background(Color.primary.opacity(0.08), in: Circle())
+                                .background(Color.primary.opacity(0.10), in: Circle())
                         }
                         .buttonStyle(.plain)
                     }
 
-                    HStack(spacing: 10) {
+                    HStack(spacing: 12) {
                         layerThumbnailTile(
                             label: state.strings.layerStreets,
                             imageName: isDark ? "streets_dark_96" : "streets_96",
@@ -67,10 +69,17 @@ struct LayerControlsView: View {
                         )
                     }
                 }
+                .fixedSize(horizontal: true, vertical: false)
                 .padding(16)
-                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).strokeBorder(.white.opacity(isDark ? 0.14 : 0.45), lineWidth: 1))
-                .shadow(color: .black.opacity(isDark ? 0.35 : 0.14), radius: 14, y: 5)
+                .background {
+                    let shape = RoundedRectangle(cornerRadius: 28, style: .continuous)
+                    ZStack {
+                        shape.fill(.regularMaterial)
+                        shape.fill(backing)
+                    }
+                }
+                .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).strokeBorder(.white.opacity(isDark ? 0.16 : 0.45), lineWidth: 1))
+                .shadow(color: .black.opacity(isDark ? 0.40 : 0.16), radius: 14, y: 5)
                 .transition(.scale(scale: 0.94, anchor: .topTrailing).combined(with: .opacity))
             }
 
@@ -176,9 +185,10 @@ struct LayerControlsView: View {
                     )
 
                 Text(label)
-                    .font(.system(size: 12, weight: selected ? .bold : .medium))
-                    .foregroundStyle(selected ? accent : .secondary)
+                    .font(.system(size: 12, weight: selected ? .bold : .semibold))
+                    .foregroundStyle(selected ? accent : (isDark ? Color(hex: 0xC8D0DF) : Color(hex: 0x3D4656)))
             }
+            .frame(width: 68)
         }
         .buttonStyle(.plain)
     }
