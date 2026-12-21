@@ -101,16 +101,18 @@ async function main() {
     return;
   }
 
-  const existingCaDates = new Set(
-    queryRemoteD1<{ date: string }>("SELECT DISTINCT date FROM crowding_attendance").map(
-      (r) => r.date
-    )
+  const remoteCaCounts = new Map(
+    queryRemoteD1<{ date: string; cnt: number }>(
+      "SELECT date, COUNT(*) AS cnt FROM crowding_attendance GROUP BY date"
+    ).map((r) => [r.date, Number(r.cnt)])
   );
-  const existingMovDates = new Set(
-    queryRemoteD1<{ date: string }>("SELECT DISTINCT date FROM movements").map((r) => r.date)
+  const remoteMovCounts = new Map(
+    queryRemoteD1<{ date: string; cnt: number }>(
+      "SELECT date, COUNT(*) AS cnt FROM movements GROUP BY date"
+    ).map((r) => [r.date, Number(r.cnt)])
   );
   console.log(
-    `Remote dates loaded: crowding_attendance=${existingCaDates.size} days, movements=${existingMovDates.size} days`
+    `Remote dates loaded: crowding_attendance=${remoteCaCounts.size} days, movements=${remoteMovCounts.size} days`
   );
 
   // Stage full Bologna OpenData into a temporary local SQLite file
@@ -173,38 +175,56 @@ async function main() {
 
     let addedCa = 0;
     let addedMov = 0;
+    let budgetFull = false;
+
+    const groupByDate = (rows: Record<string, unknown>[]): [string, Record<string, unknown>[]][] => {
+      const grouped = new Map<string, Record<string, unknown>[]>();
+      for (const r of rows) {
+        const d = String(r.date);
+        const list = grouped.get(d);
+        if (list) list.push(r);
+        else grouped.set(d, [r]);
+      }
+      return Array.from(grouped.entries());
+    };
 
     for (const year of stageYears) {
-      if (totalRows >= MAX_ROWS_PER_RUN) break;
+      if (budgetFull) break;
 
-      const caRows = (
-        stageDb
-          .prepare("SELECT * FROM crowding_attendance WHERE date LIKE ? ORDER BY date DESC, zone_id")
-          .all(`${year}-%`) as Record<string, unknown>[]
-      ).filter((r) => !existingCaDates.has(String(r.date)));
+      const caAll = stageDb
+        .prepare("SELECT * FROM crowding_attendance WHERE date LIKE ? ORDER BY date DESC, zone_id")
+        .all(`${year}-%`) as Record<string, unknown>[];
 
-      if (caRows.length > 0 && totalRows < MAX_ROWS_PER_RUN) {
-        const take = caRows.slice(0, MAX_ROWS_PER_RUN - totalRows);
-        lines.push(...buildInsertLines("crowding_attendance", take));
-        totalRows += take.length;
-        addedCa += take.length;
+      for (const [day, dayRows] of groupByDate(caAll)) {
+        // Skip days already 100% present; automatically self-heal any partial boundary day!
+        if ((remoteCaCounts.get(day) ?? 0) >= dayRows.length) continue;
+        if (totalRows > 0 && totalRows + dayRows.length > MAX_ROWS_PER_RUN) {
+          budgetFull = true;
+          break;
+        }
+        lines.push(...buildInsertLines("crowding_attendance", dayRows));
+        totalRows += dayRows.length;
+        addedCa += dayRows.length;
       }
 
-      if (totalRows >= MAX_ROWS_PER_RUN) break;
+      if (budgetFull) break;
 
-      const movRows = (
-        stageDb
-          .prepare(
-            "SELECT * FROM movements WHERE date LIKE ? ORDER BY date DESC, zone_id_from, zone_id_to"
-          )
-          .all(`${year}-%`) as Record<string, unknown>[]
-      ).filter((r) => !existingMovDates.has(String(r.date)));
+      const movAll = stageDb
+        .prepare(
+          "SELECT * FROM movements WHERE date LIKE ? ORDER BY date DESC, zone_id_from, zone_id_to"
+        )
+        .all(`${year}-%`) as Record<string, unknown>[];
 
-      if (movRows.length > 0 && totalRows < MAX_ROWS_PER_RUN) {
-        const take = movRows.slice(0, MAX_ROWS_PER_RUN - totalRows);
-        lines.push(...buildInsertLines("movements", take));
-        totalRows += take.length;
-        addedMov += take.length;
+      for (const [day, dayRows] of groupByDate(movAll)) {
+        // Skip days already 100% present; automatically self-heal any partial boundary day!
+        if ((remoteMovCounts.get(day) ?? 0) >= dayRows.length) continue;
+        if (totalRows > 0 && totalRows + dayRows.length > MAX_ROWS_PER_RUN) {
+          budgetFull = true;
+          break;
+        }
+        lines.push(...buildInsertLines("movements", dayRows));
+        totalRows += dayRows.length;
+        addedMov += dayRows.length;
       }
     }
 
