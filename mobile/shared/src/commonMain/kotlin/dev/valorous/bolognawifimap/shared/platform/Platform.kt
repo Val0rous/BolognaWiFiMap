@@ -42,4 +42,7 @@ expect object PlatformContext {
 
     /** Device default language mapped to AppLocale.En or AppLocale.It. */
     fun systemLocale(): AppLocale
+
+    /** Whether the user's device defaults to a 24-hour clock. */
+    fun systemUses24HourClock(): Boolean
 }

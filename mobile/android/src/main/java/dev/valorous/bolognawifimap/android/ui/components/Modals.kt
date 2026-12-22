@@ -12,8 +12,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -30,6 +32,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -72,6 +75,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -81,7 +85,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.ui.draw.alpha
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import dev.valorous.bolognawifimap.shared.model.PickerTab
@@ -196,74 +199,99 @@ private fun M3eSheetDialog(
             }
         }
 
-        Box(
+        BoxWithConstraints(
             contentAlignment = Alignment.BottomCenter,
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color(0x700A0E16))
                 .clickable(onClick = onDismiss),
         ) {
-            val shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+            val isDesktop = maxWidth >= 640.dp
+            val shape = if (isDesktop) {
+                RoundedCornerShape(28.dp)
+            } else {
+                RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+            }
             Surface(
                 shape = shape,
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
                 shadowElevation = 16.dp,
                 modifier = Modifier
-                    .fillMaxWidth()
+                    .align(if (isDesktop) Alignment.Center else Alignment.BottomCenter)
                     .then(
-                        if (fixedSheetHeight) {
-                            Modifier.fillMaxHeight(0.86f).heightIn(max = 670.dp)
+                        if (isDesktop) {
+                            Modifier
+                                .padding(24.dp)
+                                .widthIn(max = 460.dp)
+                                .fillMaxWidth()
+                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
                         } else {
-                            Modifier.heightIn(max = 670.dp)
+                            Modifier.fillMaxWidth()
                         }
                     )
-                    .offset { IntOffset(0, dragOffsetY.value.roundToInt()) }
-                    .nestedScroll(nestedScrollConnection)
+                    .then(
+                        when {
+                            fixedSheetHeight && isDesktop -> Modifier.fillMaxHeight(0.86f).heightIn(max = 670.dp)
+                            fixedSheetHeight -> Modifier.fillMaxHeight(0.92f)
+                            isDesktop -> Modifier.heightIn(max = 670.dp)
+                            else -> Modifier.heightIn(max = 670.dp)
+                        }
+                    )
+                    .then(
+                        if (isDesktop) {
+                            Modifier
+                        } else {
+                            Modifier
+                                .offset { IntOffset(0, dragOffsetY.value.roundToInt()) }
+                                .nestedScroll(nestedScrollConnection)
+                        }
+                    )
                     .clickable(enabled = false, onClick = {}),
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .navigationBarsPadding()
-                        .padding(bottom = 16.dp),
+                        .then(if (isDesktop) Modifier.padding(top = 8.dp, bottom = 18.dp) else Modifier.navigationBarsPadding().padding(bottom = 16.dp)),
                 ) {
-                    // Draggable top grab handle
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .pointerInput(Unit) {
-                                detectVerticalDragGestures(
-                                    onDragEnd = {
-                                        scope.launch {
-                                            if (dragOffsetY.value > dismissThresholdPx) {
-                                                onDismiss()
-                                                dragOffsetY.snapTo(0f)
-                                            } else {
-                                                dragOffsetY.animateTo(0f, spring(dampingRatio = 0.8f, stiffness = 500f))
-                                            }
-                                        }
-                                    },
-                                    onDragCancel = {
-                                        scope.launch { dragOffsetY.animateTo(0f, spring()) }
-                                    },
-                                    onVerticalDrag = { change, dragAmount ->
-                                        change.consume()
-                                        scope.launch {
-                                            dragOffsetY.snapTo((dragOffsetY.value + dragAmount).coerceAtLeast(0f))
-                                        }
-                                    },
-                                )
-                            }
-                            .padding(top = 10.dp, bottom = 4.dp),
-                    ) {
+                    // Draggable top grab handle (mobile bottom sheet only)
+                    if (!isDesktop) {
                         Box(
+                            contentAlignment = Alignment.Center,
                             modifier = Modifier
-                                .width(36.dp)
-                                .height(4.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.outlineVariant),
-                        )
+                                .fillMaxWidth()
+                                .pointerInput(Unit) {
+                                    detectVerticalDragGestures(
+                                        onDragEnd = {
+                                            scope.launch {
+                                                if (dragOffsetY.value > dismissThresholdPx) {
+                                                    onDismiss()
+                                                    dragOffsetY.snapTo(0f)
+                                                } else {
+                                                    dragOffsetY.animateTo(0f, spring(dampingRatio = 0.8f, stiffness = 500f))
+                                                }
+                                            }
+                                        },
+                                        onDragCancel = {
+                                            scope.launch { dragOffsetY.animateTo(0f, spring()) }
+                                        },
+                                        onVerticalDrag = { change, dragAmount ->
+                                            change.consume()
+                                            scope.launch {
+                                                dragOffsetY.snapTo((dragOffsetY.value + dragAmount).coerceAtLeast(0f))
+                                            }
+                                        },
+                                    )
+                                }
+                                .padding(top = 10.dp, bottom = 4.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .width(36.dp)
+                                    .height(4.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.outlineVariant),
+                            )
+                        }
                     }
 
                     // Header row
@@ -470,7 +498,13 @@ fun DateTimePickerModal(
     var pickedMinute by remember { mutableIntStateOf(if (state.isContinuousTime) state.minute else 0) }
     var dialFocusMinute by remember { mutableStateOf(false) }
     var keyboardMode by remember { mutableStateOf(false) }
-    var hourDraft by remember(pickedHour) { mutableStateOf(GeoMath.pad2(pickedHour)) }
+    val use24Hour = state.use24HourTime
+    fun formatHourInputDraft(h: Int): String = if (use24Hour) {
+        GeoMath.pad2(h)
+    } else {
+        (if (h % 12 == 0) 12 else h % 12).toString()
+    }
+    var hourDraft by remember(pickedHour, use24Hour) { mutableStateOf(formatHourInputDraft(pickedHour)) }
     var minuteDraft by remember(pickedMinute, state.isContinuousTime) {
         mutableStateOf(if (state.isContinuousTime) GeoMath.pad2(pickedMinute) else "00")
     }
@@ -810,7 +844,15 @@ fun DateTimePickerModal(
                                     onValueChange = { raw ->
                                         val digits = raw.filter { it.isDigit() }.take(2)
                                         hourDraft = digits
-                                        digits.toIntOrNull()?.takeIf { it in 0..23 }?.let { pickedHour = it }
+                                        val parsedHr = digits.toIntOrNull()
+                                        if (parsedHr != null) {
+                                            if (use24Hour && parsedHr in 0..23) {
+                                                pickedHour = parsedHr
+                                            } else if (!use24Hour && parsedHr in 1..12) {
+                                                val base = parsedHr % 12
+                                                pickedHour = if (pickedHour >= 12) base + 12 else base
+                                            }
+                                        }
                                     },
                                     singleLine = true,
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -825,7 +867,7 @@ fun DateTimePickerModal(
                                 )
                             } else {
                                 Text(
-                                    text = GeoMath.pad2(pickedHour),
+                                    text = formatHourInputDraft(pickedHour),
                                     fontSize = 40.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = if (hourSelected) onContainerAccent else MaterialTheme.colorScheme.onSurface,
@@ -923,6 +965,51 @@ fun DateTimePickerModal(
                             )
                         }
                     }
+
+                    if (!use24Hour) {
+                        val isPm = pickedHour >= 12
+                        val periodShape = RoundedCornerShape(16.dp)
+                        Column(
+                            modifier = Modifier
+                                .padding(start = 8.dp)
+                                .size(width = 44.dp, height = 74.dp)
+                                .clip(periodShape)
+                                .background(MaterialTheme.colorScheme.surfaceContainer)
+                                .border(1.5.dp, MaterialTheme.colorScheme.outlineVariant, periodShape),
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f)
+                                    .background(if (!isPm) containerAccent else Color.Transparent)
+                                    .clickable { pickedHour = pickedHour % 12 },
+                            ) {
+                                Text(
+                                    text = "A",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (!isPm) onContainerAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 1.dp)
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f)
+                                    .background(if (isPm) containerAccent else Color.Transparent)
+                                    .clickable { pickedHour = (pickedHour % 12) + 12 },
+                            ) {
+                                Text(
+                                    text = "P",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isPm) onContainerAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
                 }
 
                 if (!keyboardMode) {
@@ -930,6 +1017,7 @@ fun DateTimePickerModal(
                         hour = pickedHour,
                         minute = effectiveMinute,
                         isMinuteMode = focusMinuteActive,
+                        use24Hour = use24Hour,
                         accent = accent,
                         onHourChange = { h ->
                             pickedHour = h
@@ -1017,6 +1105,7 @@ private fun M3eClockDial(
     hour: Int,
     minute: Int,
     isMinuteMode: Boolean,
+    use24Hour: Boolean,
     accent: Color,
     onHourChange: (Int) -> Unit,
     onMinuteChange: (Int) -> Unit,
@@ -1042,7 +1131,7 @@ private fun M3eClockDial(
     val innerHours = remember { listOf(0, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23) }
     val minuteMarks = remember { listOf(0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55) }
 
-    val isInnerHour = hour == 0 || hour >= 13
+    val isInnerHour = use24Hour && (hour == 0 || hour >= 13)
     val angleRad = if (!isMinuteMode) {
         ((hour % 12) * 30.0 - 90.0) * PI / 180.0
     } else {
@@ -1053,6 +1142,7 @@ private fun M3eClockDial(
 
     val currentHour by rememberUpdatedState(hour)
     val currentMinute by rememberUpdatedState(minute)
+    val currentUse24Hour by rememberUpdatedState(use24Hour)
     val currentOnHourChange by rememberUpdatedState(onHourChange)
     val currentOnMinuteChange by rememberUpdatedState(onMinuteChange)
     val currentOnHourCommit by rememberUpdatedState(onHourCommit)
@@ -1065,11 +1155,15 @@ private fun M3eClockDial(
         if (deg < 0.0) deg += 360.0
         if (!isMinuteMode) {
             val step = (deg / 30.0).roundToInt() % 12
-            val inner = dist < ringSplitPx
-            val nextHour = if (inner) {
-                if (step == 0) 0 else step + 12
+            val nextHour = if (currentUse24Hour) {
+                val inner = dist < ringSplitPx
+                if (inner) {
+                    if (step == 0) 0 else step + 12
+                } else {
+                    if (step == 0) 12 else step
+                }
             } else {
-                if (step == 0) 12 else step
+                if (currentHour >= 12) step + 12 else step
             }
             if (nextHour != currentHour) {
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -1139,7 +1233,7 @@ private fun M3eClockDial(
                 val rad = (idx * 30.0 - 90.0) * PI / 180.0
                 val ox = (cos(rad) * outerRadiusPx).roundToInt()
                 val oy = (sin(rad) * outerRadiusPx).roundToInt()
-                val selected = hour == h
+                val selected = if (use24Hour) hour == h else (if (hour % 12 == 0) 12 else hour % 12) == h
                 Text(
                     text = "$h",
                     fontSize = 15.sp,
@@ -1148,18 +1242,20 @@ private fun M3eClockDial(
                     modifier = Modifier.offset { IntOffset(ox, oy) },
                 )
             }
-            innerHours.forEachIndexed { idx, h ->
-                val rad = (idx * 30.0 - 90.0) * PI / 180.0
-                val ox = (cos(rad) * innerRadiusPx).roundToInt()
-                val oy = (sin(rad) * innerRadiusPx).roundToInt()
-                val selected = hour == h
-                Text(
-                    text = GeoMath.pad2(h),
-                    fontSize = 12.5.sp,
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
-                    color = if (selected) Color.White else secondaryTextColor,
-                    modifier = Modifier.offset { IntOffset(ox, oy) },
-                )
+            if (use24Hour) {
+                innerHours.forEachIndexed { idx, h ->
+                    val rad = (idx * 30.0 - 90.0) * PI / 180.0
+                    val ox = (cos(rad) * innerRadiusPx).roundToInt()
+                    val oy = (sin(rad) * innerRadiusPx).roundToInt()
+                    val selected = hour == h
+                    Text(
+                        text = GeoMath.pad2(h),
+                        fontSize = 12.5.sp,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                        color = if (selected) Color.White else secondaryTextColor,
+                        modifier = Modifier.offset { IntOffset(ox, oy) },
+                    )
+                }
             }
         } else {
             minuteMarks.forEachIndexed { idx, m ->
@@ -1196,6 +1292,7 @@ fun SettingsModal(
 
     M3eSheetDialog(
         onDismiss = { store.closeSettings() },
+        fixedSheetHeight = true,
         header = {
             Text(
                 text = s.settingsTitle,
@@ -1214,6 +1311,25 @@ fun SettingsModal(
                     accent = accent,
                     onSelect = { store.setLocale(it) },
                 )
+            }
+
+            // 1b. 24-hour / 12-hour clock format toggle (defaults to system setting)
+            M3eCard {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text(s.use24HourTimeLabel, fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                        Text(s.use24HourTimeDesc, fontSize = 12.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(
+                        checked = state.use24HourTime,
+                        onCheckedChange = { store.setUse24HourTime(it) },
+                        colors = SwitchDefaults.colors(checkedTrackColor = accent),
+                    )
+                }
             }
 
             // 2. Appearance
@@ -1416,16 +1532,6 @@ fun GuideAboutModal(
                 )
             }
         },
-        footer = {
-            Button(
-                onClick = { store.closeGuide() },
-                colors = ButtonDefaults.buttonColors(containerColor = accent),
-                shape = RoundedCornerShape(999.dp),
-                modifier = Modifier.fillMaxWidth().height(44.dp),
-            ) {
-                Text(s.gotIt, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-            }
-        },
     ) {
         if (state.guideTab == GuideTab.Guide) {
             Text(s.guideSubtitle, fontSize = 13.5.sp, lineHeight = 19.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1592,10 +1698,10 @@ fun OpenDataModal(
 ) {
     val s = state.strings
     val context = LocalContext.current
-    val accent = BolognaColors.accentFor(state.view, isDark)
 
     M3eSheetDialog(
         onDismiss = { store.closeOpenData() },
+        fixedSheetHeight = true,
         header = {
             Image(
                 painter = painterResource(id = if (isDark) R.drawable.opendata_bw else R.drawable.opendata),
@@ -1605,20 +1711,6 @@ fun OpenDataModal(
                     .height(30.dp)
                     .aspectRatio(239f / 62f),
             )
-        },
-        footer = {
-            Button(
-                onClick = {
-                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://opendata.comune.bologna.it")))
-                },
-                colors = ButtonDefaults.buttonColors(containerColor = accent),
-                shape = RoundedCornerShape(999.dp),
-                modifier = Modifier.fillMaxWidth().height(44.dp),
-            ) {
-                Text(s.visitPortal, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.width(8.dp))
-                Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
-            }
         },
     ) {
         Text(s.openDataTitle, fontSize = 19.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
@@ -1632,6 +1724,32 @@ fun OpenDataModal(
             CenteredIconRow(Icons.Rounded.Groups, BolognaColors.onContainerFor(ViewType.Crowding, isDark), BolognaColors.containerFor(ViewType.Crowding, isDark), s.datasetCrowdingTitle, s.datasetCrowding)
             CenteredIconRow(Icons.Rounded.BarChart, BolognaColors.onContainerFor(ViewType.Attendance, isDark), BolognaColors.containerFor(ViewType.Attendance, isDark), s.datasetAttendanceTitle, s.datasetAttendance)
             CenteredIconRow(Icons.AutoMirrored.Rounded.DirectionsWalk, BolognaColors.onContainerFor(ViewType.Movements, isDark), BolognaColors.containerFor(ViewType.Movements, isDark), s.datasetMovementsTitle, s.datasetMovements)
+            Spacer(Modifier.height(8.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(999.dp))
+                    .clickable {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://opendata.comune.bologna.it")))
+                    }
+                    .padding(horizontal = 11.dp, vertical = 5.dp),
+            ) {
+                Text(
+                    text = s.visitPortal,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(13.dp),
+                )
+            }
         }
 
         Spacer(Modifier.height(10.dp))
@@ -1759,5 +1877,413 @@ private fun LegalSection(title: String, body: String) {
         Text(title, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
         Spacer(Modifier.height(3.dp))
         Text(body, fontSize = 12.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+// --- 6. Weather & Air Quality Modal (Google Maps-style details + 24h hourly strip + EEA AQI) ---
+
+@Composable
+fun WeatherModal(
+    store: BolognaMapStore,
+    state: BolognaUiState,
+    isDark: Boolean,
+) {
+    val detail = state.activeWeatherDetail() ?: return
+    val s = state.strings
+    val context = LocalContext.current
+    val accent = BolognaColors.accentFor(state.view, isDark)
+    val accentContainer = BolognaColors.containerFor(state.view, isDark)
+    val precipColor = if (isDark) Color(0xFF7DD3FC) else Color(0xFF0284C7)
+
+    val formattedDate = s.formatDisplayDate(detail.date)
+    val timeText = GeoMath.formatTime(state.hour, state.minute, state.use24HourTime)
+
+    val stripScroll = rememberScrollState()
+    LaunchedEffect(state.showWeatherModal) {
+        // Auto-center active hour tile in the 24h horizontal strip
+        val targetPx = ((state.hour - 2).coerceAtLeast(0) * 168)
+        stripScroll.scrollTo(targetPx)
+    }
+
+    M3eSheetDialog(
+        onDismiss = { store.closeWeatherModal() },
+        header = {
+            Column {
+                Text(
+                    text = s.weatherModalTitle,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = "Bologna · $formattedDate · $timeText",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+    ) {
+        // Hero current-hour card
+        M3eCard {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Icon(
+                    imageVector = weatherIconVector(detail.active.category),
+                    contentDescription = detail.active.conditionLabel,
+                    tint = weatherIconColor(detail.active.category, isDark),
+                    modifier = Modifier.size(40.dp),
+                )
+                Column {
+                    Text(
+                        text = detail.active.tempLabel,
+                        fontSize = 28.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = detail.active.conditionLabel,
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                val minT = kotlin.math.round(detail.minTempC).toInt()
+                val maxT = kotlin.math.round(detail.maxTempC).toInt()
+                val activeP = detail.active.precipMm
+                val totalP = detail.totalPrecipMm
+                val activePTenths = kotlin.math.round(activeP * 10.0).toInt()
+                val totalPTenths = kotlin.math.round(totalP * 10.0).toInt()
+                val precipText = when {
+                    activeP >= 0.2 -> "${activePTenths / 10}.${activePTenths % 10} mm · ${s.weatherDayTotal} ${totalPTenths / 10}.${totalPTenths % 10} mm"
+                    totalP >= 0.2 -> "${s.weatherDayTotal} ${totalPTenths / 10}.${totalPTenths % 10} mm"
+                    else -> s.weatherNoRain
+                }
+                val isRainy = activeP >= 0.2 || totalP >= 0.2
+
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                ) {
+                    Text(
+                        text = s.weatherMinMax.uppercase(),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = "$minT° / $maxT°C",
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                ) {
+                    Text(
+                        text = s.weatherPrecipitation.uppercase(),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = precipText,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (isRainy) precipColor else MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
+
+        // Interactive 24-hour horizontal strip
+        M3eCard {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = s.weatherHourlyTitle.uppercase(),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = s.weatherTapHourHint,
+                    fontSize = 10.5.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(stripScroll),
+            ) {
+                detail.hours.forEach { item ->
+                    val isSelected = item.hour == state.hour
+                    val tileShape = RoundedCornerShape(16.dp)
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier
+                            .widthIn(min = 54.dp)
+                            .clip(tileShape)
+                            .background(if (isSelected) accentContainer else MaterialTheme.colorScheme.surfaceContainerHigh)
+                            .border(
+                                1.dp,
+                                if (isSelected) accent else Color.Transparent,
+                                tileShape,
+                            )
+                            .clickable { store.setDateTime(state.date, item.hour, 0) }
+                            .padding(horizontal = 7.dp, vertical = 8.dp),
+                    ) {
+                        Text(
+                            text = GeoMath.formatHourClock(item.hour, state.use24HourTime),
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Icon(
+                            imageVector = weatherIconVector(item.category),
+                            contentDescription = item.conditionLabel,
+                            tint = weatherIconColor(item.category, isDark),
+                            modifier = Modifier.size(19.dp),
+                        )
+                        Text(
+                            text = item.tempLabel,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = item.precipLabel ?: " ",
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (item.precipLabel != null) precipColor else Color.Transparent,
+                            maxLines = 1,
+                        )
+                        if (detail.hasAqi) {
+                            Box(
+                                modifier = Modifier
+                                    .size(6.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (item.aqiColorHex != 0L) Color(0xFF000000L or item.aqiColorHex)
+                                        else Color.Transparent
+                                    ),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // European Air Quality Index card (shown Aug 2022+)
+        if (detail.hasAqi && detail.active.aqi >= 0) {
+            Spacer(Modifier.height(10.dp))
+            val activeAqiColor = Color(0xFF000000L or detail.active.aqiColorHex)
+            val eeaColors = listOf(
+                Color(0xFF22C55E),
+                Color(0xFF84CC16),
+                Color(0xFFF59E0B),
+                Color(0xFFF97316),
+                Color(0xFFEF4444),
+                Color(0xFFA855F7),
+            )
+            val aqiPeak = maxOf(60, detail.hours.maxOfOrNull { it.aqi } ?: 60)
+
+            M3eCard {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = s.weatherAqiTitle.uppercase(),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = s.weatherAqiScaleLabel,
+                        fontSize = 10.5.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .widthIn(min = 42.dp)
+                            .height(36.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(activeAqiColor)
+                            .padding(horizontal = 10.dp),
+                    ) {
+                        Text(
+                            text = detail.active.aqi.toString(),
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = Color.White,
+                        )
+                    }
+                    Column {
+                        Text(
+                            text = detail.aqiRatingLabel ?: "",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = "AQI ${detail.active.aqi} · $timeText",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(10.dp))
+
+                // 6-tier EEA color scale with live marker
+                val markerFrac = (detail.active.aqi / 120f).coerceIn(0.02f, 0.98f)
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth().height(14.dp)) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(7.dp)
+                            .align(Alignment.CenterStart)
+                            .clip(RoundedCornerShape(999.dp)),
+                    ) {
+                        eeaColors.forEach { col ->
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .background(col),
+                            )
+                        }
+                    }
+                    val markerX = (maxWidth - 12.dp) * markerFrac
+                    Box(
+                        modifier = Modifier
+                            .offset(x = markerX)
+                            .size(12.dp)
+                            .align(Alignment.CenterStart)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                            .border(2.5.dp, MaterialTheme.colorScheme.onSurface, CircleShape),
+                    )
+                }
+                Row(
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    listOf("0", "20", "40", "60", "80", "100+").forEach { lbl ->
+                        Text(
+                            text = lbl,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(10.dp))
+
+                // 24-hour AQI mini bar chart
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    verticalAlignment = Alignment.Bottom,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp),
+                ) {
+                    detail.hours.forEach { item ->
+                        val isSel = item.hour == state.hour
+                        val hFrac = ((item.aqi.coerceAtLeast(0).toFloat() / aqiPeak.toFloat()).coerceIn(0.12f, 1f))
+                        val barCol = if (item.aqiColorHex != 0L) {
+                            Color(0xFF000000L or item.aqiColorHex).copy(alpha = if (isSel) 1f else 0.55f)
+                        } else {
+                            MaterialTheme.colorScheme.outlineVariant
+                        }
+                        Box(
+                            contentAlignment = Alignment.BottomCenter,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .clickable { store.setDateTime(state.date, item.hour, 0) },
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .fillMaxHeight(hFrac)
+                                    .clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp, bottomStart = 1.dp, bottomEnd = 1.dp))
+                                    .background(barCol),
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+                Row(
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    listOf(0, 6, 12, 18, 23).forEach { hr ->
+                        Text(
+                            text = GeoMath.formatHourTick(hr, state.use24HourTime),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(8.dp))
+        Row(
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(999.dp))
+                .clickable {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://open-meteo.com")))
+                }
+                .padding(vertical = 4.dp),
+        ) {
+            Text(
+                text = "${s.weatherAttribution} (ERA5 & CAMS · CC BY 4.0)",
+                fontSize = 11.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }

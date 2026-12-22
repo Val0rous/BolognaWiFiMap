@@ -197,3 +197,93 @@ export function computeDailyPrecipTotals(
   });
   return hasRain ? totals : [];
 }
+
+export interface HourlyWeatherEntry {
+  hour: number;
+  tempC: number;
+  tempLabel: string;
+  precipMm: number;
+  precipLabel: string | null;
+  category: WeatherCategory;
+  labelKey: WeatherLabelKey;
+  aqi: number | null;
+  aqiLevel: AqiLevel | null;
+  aqiColorHex: string | null;
+}
+
+export interface DailyWeatherDetail {
+  date: string;
+  active: ActiveWeatherSample;
+  minTempC: number;
+  maxTempC: number;
+  totalPrecipMm: number;
+  hasAqi: boolean;
+  hours: HourlyWeatherEntry[];
+}
+
+/**
+ * Build the full 24-hour weather & AQI breakdown for the active date (powers WeatherModal).
+ */
+export function buildDailyWeatherDetail(
+  weatherByYear: Record<number, YearlyWeatherPayload>,
+  date: string,
+  hour: number,
+  minute: number,
+  interpolated: boolean
+): DailyWeatherDetail | null {
+  const active = sampleActiveWeather(weatherByYear, date, hour, minute, interpolated);
+  if (!active) return null;
+  const year = Number.parseInt(date.slice(0, 4), 10);
+  const dayData = weatherByYear[year]?.days[date];
+  if (!dayData || dayData.t.length < 24 || dayData.p.length < 24 || dayData.w.length < 24) {
+    return null;
+  }
+
+  let minTempC = Infinity;
+  let maxTempC = -Infinity;
+  let totalPrecipMm = 0;
+  let hasAqi = false;
+
+  const hours: HourlyWeatherEntry[] = [];
+  for (let hr = 0; hr < 24; hr++) {
+    const tempC = dayData.t[hr]!;
+    const precipMm = Math.max(0, dayData.p[hr]!);
+    const wmo = dayData.w[hr]!;
+    if (tempC < minTempC) minTempC = tempC;
+    if (tempC > maxTempC) maxTempC = tempC;
+    totalPrecipMm += precipMm;
+
+    const { category, labelKey } = classifyWmoCode(wmo, hr);
+    const rounded = Math.round(tempC);
+    const tempLabel = `${Object.is(rounded, -0) ? 0 : rounded}°`;
+    const precipLabel = precipMm >= 0.2 ? `${precipMm.toFixed(1)} mm` : null;
+
+    const qRaw = dayData.q && dayData.q.length >= 24 ? dayData.q[hr] : undefined;
+    const aqi = typeof qRaw === "number" && Number.isFinite(qRaw) ? Math.max(0, Math.round(qRaw)) : null;
+    if (aqi !== null) hasAqi = true;
+    const aqiInfo = aqi !== null ? classifyEuropeanAqi(aqi) : null;
+
+    hours.push({
+      hour: hr,
+      tempC,
+      tempLabel,
+      precipMm,
+      precipLabel,
+      category,
+      labelKey,
+      aqi,
+      aqiLevel: aqiInfo?.level ?? null,
+      aqiColorHex: aqiInfo?.colorHex ?? null,
+    });
+  }
+
+  return {
+    date,
+    active,
+    minTempC: Number.isFinite(minTempC) ? minTempC : active.tempC,
+    maxTempC: Number.isFinite(maxTempC) ? maxTempC : active.tempC,
+    totalPrecipMm,
+    hasAqi,
+    hours,
+  };
+}

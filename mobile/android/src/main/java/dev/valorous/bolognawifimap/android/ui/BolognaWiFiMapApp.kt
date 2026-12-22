@@ -32,6 +32,7 @@ import dev.valorous.bolognawifimap.android.ui.components.LegalModal
 import dev.valorous.bolognawifimap.android.ui.components.OpenDataModal
 import dev.valorous.bolognawifimap.android.ui.components.SettingsModal
 import dev.valorous.bolognawifimap.android.ui.components.TopBar
+import dev.valorous.bolognawifimap.android.ui.components.WeatherModal
 import dev.valorous.bolognawifimap.android.ui.map.BolognaMapView
 import dev.valorous.bolognawifimap.shared.state.BolognaMapStore
 import dev.valorous.bolognawifimap.shared.state.BolognaUiState
@@ -108,6 +109,7 @@ fun BolognaWiFiMapApp(
             onTogglePlay = { store.togglePlay() },
             onToggleChartRange = { store.setChartRange(it) },
             onRetry = { store.retryLoad() },
+            onOpenWeather = { store.openWeatherModal() },
             modifier = Modifier.align(Alignment.BottomCenter),
         )
 
@@ -176,6 +178,9 @@ fun BolognaWiFiMapApp(
         }
         if (state.showOpenData) {
             OpenDataModal(store = store, state = state, isDark = isDark)
+        }
+        if (state.showWeatherModal) {
+            WeatherModal(store = store, state = state, isDark = isDark)
         }
         if (state.showLegal) {
             LegalModal(store = store, state = state, isDark = isDark)

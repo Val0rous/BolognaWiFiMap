@@ -388,20 +388,6 @@ fun DetailsBottomSheet(
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        Spacer(Modifier.height(3.dp))
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Text(
-                                text = "${state.date} · ${GeoMath.formatTime(state.hour, state.minute)}",
-                                fontSize = 12.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            state.activeWeather?.let { weather ->
-                                WeatherBadge(weather = weather, isDark = isDark, compact = true)
-                            }
-                        }
                     }
 
                     Row(
@@ -442,6 +428,32 @@ fun DetailsBottomSheet(
                                 modifier = Modifier.size(18.dp),
                             )
                         }
+                    }
+                }
+
+                Spacer(Modifier.height(4.dp))
+
+                // Date/time on left, compact single-line Weather & AQI chip flush to the right edge
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = "${s.formatDisplayDate(state.date)} · ${GeoMath.formatTime(state.hour, state.minute, state.use24HourTime)}",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    state.activeWeather?.let { weather ->
+                        WeatherBadge(
+                            weather = weather,
+                            isDark = isDark,
+                            compact = true,
+                            onClick = { store.openWeatherModal() },
+                        )
                     }
                 }
 
@@ -673,7 +685,7 @@ private fun AreaDetailsContent(
     }
     Spacer(Modifier.height(12.dp))
     Text(
-        text = "${s.topConnectionsAt} ${GeoMath.formatTime(state.hour, state.minute)}",
+        text = "${s.topConnectionsAt} ${GeoMath.formatTime(state.hour, state.minute, state.use24HourTime)}",
         fontSize = 12.sp,
         fontWeight = FontWeight.Bold,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -982,7 +994,7 @@ private fun DualScaleChartSection(
                                 .padding(horizontal = 4.dp, vertical = 2.dp),
                         ) {
                             Text(
-                                text = "${GeoMath.pad2(state.hour)}:00",
+                                text = GeoMath.formatHourClock(state.hour, state.use24HourTime),
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White,
@@ -1004,7 +1016,7 @@ private fun DualScaleChartSection(
                                 DropdownMenuItem(
                                     text = {
                                         Text(
-                                            text = "${GeoMath.pad2(hr)}:00",
+                                            text = GeoMath.formatHourClock(hr, state.use24HourTime),
                                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
                                             color = if (selected) primaryColor else MaterialTheme.colorScheme.onSurface,
                                         )
@@ -1037,7 +1049,7 @@ private fun DualScaleChartSection(
                 }
             } else {
                 Text(
-                    text = "${GeoMath.pad2(state.hour)}:00",
+                    text = GeoMath.formatHourClock(state.hour, state.use24HourTime),
                     fontSize = 11.sp,
                     fontWeight = if (isHourActive) FontWeight.Bold else FontWeight.Medium,
                     color = if (isHourActive) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1330,10 +1342,15 @@ private fun DualScaleChartSection(
                     drawLineDot(cursorX, yFor(activeVal, maxS), secondaryColor)
                 }
 
-                // X-axis hour ticks: 00 04 08 12 16 20 23
+                // X-axis hour ticks: 00 04 08 12 16 20 23 (or 12A 4A 8A 12P 4P 8P 11P in 12h)
                 val labelY = size.height - 6.dp.toPx()
                 listOf(0, 4, 8, 12, 16, 20, 23).forEach { hr ->
-                    drawContext.canvas.nativeCanvas.drawText(GeoMath.pad2(hr), xForHour(hr.toFloat()), labelY, axisPaint)
+                    drawContext.canvas.nativeCanvas.drawText(
+                        GeoMath.formatHourTick(hr, state.use24HourTime),
+                        xForHour(hr.toFloat()),
+                        labelY,
+                        axisPaint,
+                    )
                 }
             } else {
                 // YEAR MODE (matching YearlyChart.vue)

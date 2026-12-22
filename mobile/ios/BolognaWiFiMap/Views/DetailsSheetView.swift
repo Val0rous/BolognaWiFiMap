@@ -118,14 +118,6 @@ struct DetailsSheetView: View {
                                     .foregroundStyle(primaryText)
                                     .lineLimit(2)
                             }
-                            HStack(spacing: 8) {
-                                Text("\(state.date) · \(GeoMath.shared.formatTime(hour: state.hour, minute: state.minute))")
-                                    .font(.system(size: 12.5, weight: .medium))
-                                    .foregroundStyle(secondaryText)
-                                if let weather = state.activeWeather {
-                                    WeatherBadgeView(weather: weather, isDark: isDark, compact: true)
-                                }
-                            }
                         }
 
                         Spacer()
@@ -150,6 +142,24 @@ struct DetailsSheetView: View {
                                 .overlay(Circle().strokeBorder(Color.primary.opacity(0.16), lineWidth: 1))
                         }
                         .buttonStyle(.plain)
+                    }
+
+                    // Date/time on left, compact single-line Weather & AQI chip flush to right edge
+                    HStack(alignment: .center, spacing: 8) {
+                        Text("\(s.formatDisplayDate(isoDate: state.date)) · \(GeoMath.shared.formatTime(hour: state.hour, minute: state.minute, use24Hour: state.use24HourTime))")
+                            .font(.system(size: 12.5, weight: .medium))
+                            .foregroundStyle(secondaryText)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
+                        Spacer(minLength: 4)
+                        if let weather = state.activeWeather {
+                            WeatherBadgeView(
+                                weather: weather,
+                                isDark: isDark,
+                                compact: true,
+                                onTap: { store.openWeatherModal() }
+                            )
+                        }
                     }
 
                     // Mode switcher pills
@@ -404,7 +414,7 @@ struct DetailsSheetView: View {
         )
 
         let connections = store.topConnectionsForZone(zoneId: areaId, limit: 8)
-        Text("\(s.topConnectionsAt) \(GeoMath.shared.formatTime(hour: state.hour, minute: state.minute))")
+        Text("\(s.topConnectionsAt) \(GeoMath.shared.formatTime(hour: state.hour, minute: state.minute, use24Hour: state.use24HourTime))")
             .font(.system(size: 12.5, weight: .bold))
             .foregroundStyle(secondaryText)
 
@@ -633,15 +643,15 @@ struct DetailsSheetView: View {
                                         store.setDateTime(date: state.date, hour: Int32(hr), minute: 0)
                                     } label: {
                                         if hr == Int(state.hour) {
-                                            Label(String(format: "%02d:00", hr), systemImage: "checkmark")
+                                            Label(GeoMath.shared.formatHourClock(hour: Int32(hr), use24Hour: state.use24HourTime), systemImage: "checkmark")
                                         } else {
-                                            Text(String(format: "%02d:00", hr))
+                                            Text(GeoMath.shared.formatHourClock(hour: Int32(hr), use24Hour: state.use24HourTime))
                                         }
                                     }
                                 }
                             } label: {
                                 HStack(spacing: 2) {
-                                    Text(String(format: "%02d:00", state.hour))
+                                    Text(GeoMath.shared.formatHourClock(hour: state.hour, use24Hour: state.use24HourTime))
                                         .font(.system(size: 11, weight: .bold, design: .rounded))
                                         .monospacedDigit()
                                     Image(systemName: "chevron.down")
@@ -669,7 +679,7 @@ struct DetailsSheetView: View {
                         Button {
                             store.setYearlySlotMode(mode: .hour)
                         } label: {
-                            Text("\(String(format: "%02d", state.hour)):00")
+                            Text(GeoMath.shared.formatHourClock(hour: state.hour, use24Hour: state.use24HourTime))
                                 .font(.system(size: 11.5, weight: isHourActive ? .bold : .semibold))
                                 .foregroundStyle(isHourActive ? .white : secondaryText)
                                 .padding(.horizontal, 12)
@@ -859,7 +869,7 @@ struct DetailsSheetView: View {
 
                         // X-axis labels: 00 04 08 12 16 20 23
                         for hr in [0, 4, 8, 12, 16, 20, 23] {
-                            let lbl = Text(String(format: "%02d", hr)).font(.system(size: 10, weight: .bold)).foregroundStyle(secondaryText)
+                            let lbl = Text(GeoMath.shared.formatHourTick(hour: Int32(hr), use24Hour: state.use24HourTime)).font(.system(size: 10, weight: .bold)).foregroundStyle(secondaryText)
                             ctx.draw(lbl, at: CGPoint(x: xForHour(CGFloat(hr)), y: size.height - 9))
                         }
                     } else {

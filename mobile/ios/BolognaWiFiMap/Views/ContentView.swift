@@ -92,7 +92,8 @@ struct ContentView: View {
                     onResetLatest: { store.resetToLatestNow() },
                     onTogglePlay: { store.togglePlay() },
                     onToggleChartRange: { store.setChartRange(range: $0) },
-                    onRetry: { store.retryLoad() }
+                    onRetry: { store.retryLoad() },
+                    onOpenWeather: { store.openWeatherModal() }
                 )
                 .frame(maxWidth: isDesktopLayout ? 620 : .infinity)
                 .padding(.bottom, isDesktopLayout ? 12 : 0)
@@ -179,6 +180,10 @@ struct ContentView: View {
         }
         .sheet(isPresented: Binding(get: { state.showOpenData }, set: { if !$0 { store.closeOpenData() } })) {
             OpenDataSheet(store: store, state: state, isDark: isDark)
+                .presentationDetents([.large])
+        }
+        .sheet(isPresented: Binding(get: { state.showWeatherModal }, set: { if !$0 { store.closeWeatherModal() } })) {
+            WeatherModalSheet(store: store, state: state, isDark: isDark, isDesktopLayout: isDesktopLayout)
         }
         .sheet(isPresented: Binding(get: { state.showLegal }, set: { if !$0 { store.closeLegal() } })) {
             LegalSheet(store: store, state: state, isDark: isDark)

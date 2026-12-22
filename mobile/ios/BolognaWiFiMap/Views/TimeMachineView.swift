@@ -56,7 +56,7 @@ struct TimeMachineView: View {
 
                 // Center: bold tabular time
                 Button { onOpenDateTimePicker(.time) } label: {
-                    Text(GeoMath.shared.formatTime(hour: state.hour, minute: state.minute))
+                    Text(GeoMath.shared.formatTime(hour: state.hour, minute: state.minute, use24Hour: state.use24HourTime))
                         .font(.system(size: 17, weight: .bold, design: .rounded))
                         .monospacedDigit()
                         .foregroundStyle(accent)
@@ -260,7 +260,7 @@ struct TimeMachineView: View {
 
                                 if dhm.hour % 2 == 0 {
                                     if isMidnight {
-                                        drawBadgeText(in: &layer, text: "00", x: x, y: ch / 2, bold: true, size: 11)
+                                        drawBadgeText(in: &layer, text: GeoMath.shared.formatHourTick(hour: 0, use24Hour: state.use24HourTime), x: x, y: ch / 2, bold: true, size: 11)
                                         if let p = GeoMath.shared.parseIsoDate(isoDate: dhm.date) {
                                             let mo = p.second?.intValue ?? 1
                                             let dy = p.third?.intValue ?? 1
@@ -268,7 +268,7 @@ struct TimeMachineView: View {
                                             drawBadgeText(in: &layer, text: "\(mShort) \(dy)", x: x, y: ch - 13, bold: false, size: 8.5)
                                         }
                                     } else {
-                                        drawBadgeText(in: &layer, text: String(format: "%02d", dhm.hour), x: x, y: ch / 2, bold: false, size: 11)
+                                        drawBadgeText(in: &layer, text: GeoMath.shared.formatHourTick(hour: dhm.hour, use24Hour: state.use24HourTime), x: x, y: ch / 2, bold: false, size: 11)
                                     }
                                 }
                                 tickMs += kMsPerHour

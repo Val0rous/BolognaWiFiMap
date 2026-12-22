@@ -313,12 +313,6 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
               </div>
             </template>
           </div>
-
-          <div class="guide-footer">
-            <button class="done-btn" @click="emit('close')">
-              {{ t("guide.gotIt") }}
-            </button>
-          </div>
         </div>
       </div>
     </Transition>
@@ -345,8 +339,8 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
 
 .guide-surface {
   width: 100%;
-  height: min(670px, 86dvh);
-  max-height: 86dvh;
+  height: 92dvh;
+  max-height: 92dvh;
   display: flex;
   flex-direction: column;
   border-radius: 28px 28px 0 0;
@@ -360,6 +354,8 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
   padding-bottom: max(16px, env(safe-area-inset-bottom));
 
   @media (min-width: 640px) {
+    height: min(670px, 86dvh);
+    max-height: 86dvh;
     max-width: 480px;
     border-radius: 28px;
     border: 1px solid var(--md-outline-variant);
@@ -473,11 +469,6 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
   overflow-y: auto;
   min-height: 0;
   flex: 1 1 auto;
-}
-
-.guide-footer {
-  flex-shrink: 0;
-  padding: 10px 18px 0;
 }
 
 .guide-subtitle {
@@ -827,32 +818,6 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
     font-size: 11px;
     color: var(--md-on-surface-variant);
     text-align: center;
-  }
-}
-
-.done-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-  min-height: 44px;
-  height: 44px;
-  flex-shrink: 0;
-  border-radius: var(--md-shape-pill);
-  border: none;
-  background: var(--md-primary-container);
-  color: var(--md-on-primary-container);
-  font-size: 14px;
-  font-weight: 700;
-  cursor: pointer;
-  transition: transform 160ms var(--md-spring), filter 160ms ease;
-
-  &:hover {
-    filter: brightness(0.97);
-  }
-
-  &:active {
-    transform: scale(0.97);
   }
 }
 

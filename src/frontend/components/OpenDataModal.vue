@@ -93,9 +93,22 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
                   </div>
                 </li>
               </ul>
+              <a
+                class="source-link"
+                href="https://opendata.comune.bologna.it"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <span>{{ t("openData.visitPortal") }}</span>
+                <svg width="13" height="13" viewBox="0 -960 960 960" fill="currentColor" aria-hidden="true">
+                  <path
+                    d="M200-120q-33 0-56.5-23.5T120-200v-560q0-33 23.5-56.5T200-840h280v80H200v560h560v-280h80v280q0 33-23.5 56.5T760-120H200Zm188-212-56-56 372-372H560v-80h280v280h-80v-144L388-332Z"
+                  />
+                </svg>
+              </a>
             </div>
 
-            <div class="datasets-card weather-card">
+            <div class="datasets-card">
               <span class="datasets-title">{{ t("openData.externalWeatherTitle") }}</span>
               <ul>
                 <li>
@@ -113,7 +126,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
                 </li>
               </ul>
               <a
-                class="weather-link"
+                class="source-link"
                 href="https://open-meteo.com"
                 target="_blank"
                 rel="noopener noreferrer"
@@ -126,22 +139,6 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
                 </svg>
               </a>
             </div>
-          </div>
-
-          <div class="od-footer">
-            <a
-              class="portal-cta"
-              href="https://opendata.comune.bologna.it"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              <span>{{ t("openData.visitPortal") }}</span>
-              <svg width="16" height="16" viewBox="0 -960 960 960" fill="currentColor">
-                <path
-                  d="M200-120q-33 0-56.5-23.5T120-200v-560q0-33 23.5-56.5T200-840h280v80H200v560h560v-280h80v280q0 33-23.5 56.5T760-120H200Zm188-212-56-56 372-372H560v-80h280v280h-80v-144L388-332Z"
-                />
-              </svg>
-            </a>
           </div>
         </div>
       </div>
@@ -169,7 +166,8 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
 
 .od-surface {
   width: 100%;
-  max-height: 86dvh;
+  height: 92dvh;
+  max-height: 92dvh;
   display: flex;
   flex-direction: column;
   border-radius: 28px 28px 0 0;
@@ -183,6 +181,8 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
   padding-bottom: max(16px, env(safe-area-inset-bottom));
 
   @media (min-width: 640px) {
+    height: auto;
+    max-height: 86dvh;
     max-width: 460px;
     border-radius: 28px;
     border: 1px solid var(--md-outline-variant);
@@ -355,15 +355,11 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
     }
   }
 
-  &.weather-card {
-    margin-top: 10px;
-  }
-
-  .weather-link {
+  .source-link {
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    margin-top: 10px;
+    margin-top: 12px;
     padding: 5px 11px;
     border-radius: var(--md-shape-pill);
     background: var(--md-surface-container-high);
@@ -377,37 +373,6 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
     &:hover {
       background: var(--md-surface-container-highest);
     }
-  }
-}
-
-.od-footer {
-  flex-shrink: 0;
-  padding: 10px 18px 0;
-}
-
-.portal-cta {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  width: 100%;
-  min-height: 44px;
-  height: 44px;
-  flex-shrink: 0;
-  border-radius: var(--md-shape-pill);
-  background: var(--md-primary);
-  color: var(--md-on-primary);
-  font-size: 14px;
-  font-weight: 700;
-  text-decoration: none;
-  transition: transform 160ms var(--md-spring), filter 160ms ease;
-
-  &:hover {
-    filter: brightness(1.06);
-  }
-
-  &:active {
-    transform: scale(0.97);
   }
 }
 

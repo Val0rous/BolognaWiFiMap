@@ -21,8 +21,10 @@ import View, { type ViewType } from "@/utils/views";
 import { isDark } from "@/utils/theme";
 import { settings } from "@/utils/settings";
 import {
+  formatClockTime,
   formatDistanceMeters,
   formatDurationSeconds,
+  formatHourClock,
   formatSpeedKmh,
   sampleHourlyMedian,
   sampleHourlyValue,
@@ -71,14 +73,26 @@ const emit = defineEmits<{
   "update:yearly-slot-mode": [mode: "max" | "hour"];
   "select-movement": [movement: SelectedMovement];
   "select-area": [zoneId: string];
+  "open-weather": [];
 }>();
 
 const chartScope = ref<"day" | "year">("day");
 const activeYear = computed(() => Number.parseInt(props.date.slice(0, 4), 10) || 2026);
+const formattedDate = computed(() => {
+  const d = new Date(`${props.date}T12:00:00Z`);
+  if (Number.isNaN(d.getTime())) return props.date;
+  return new Intl.DateTimeFormat(intlLocale.value, {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(d);
+});
 const yearlyDailyPrecip = computed<number[]>(() =>
   props.yearlyStats ? computeDailyPrecipTotals(props.yearlyWeather, props.yearlyStats.dates) : []
 );
-const discreteHourLabel = computed(() => `${String(props.hour).padStart(2, "0")}:00`);
+const discreteHourLabel = computed(() => formatHourClock(props.hour, settings.use24HourTime));
 const HOURS = Array.from({ length: 24 }, (_, i) => i);
 
 const isOpen = computed(() => props.selectedAreaId !== null || props.selectedMovement !== null);
@@ -695,8 +709,8 @@ const movementChartSeries = computed<ChartSeries[]>(() => [
   },
 ]);
 
-const hourLabel = computed(
-  () => `${String(props.hour).padStart(2, "0")}:${String(props.minute).padStart(2, "0")}`
+const hourLabel = computed(() =>
+  formatClockTime(props.hour, props.minute, settings.use24HourTime)
 );
 </script>
 
@@ -719,14 +733,20 @@ const hourLabel = computed(
         <div class="sheet-header">
           <div class="sheet-title-wrap">
             <h2 class="sheet-title">{{ selectedArea.zone_name }}</h2>
-            <div class="sheet-subtitle-row">
-              <span class="sheet-subtitle">{{ date }} · {{ hourLabel }}</span>
-              <WeatherBadge v-if="activeWeather" :weather="activeWeather" compact />
-            </div>
           </div>
           <button class="sheet-close" :aria-label="t('sheet.close')" @click="emit('close')">
             <IconClose />
           </button>
+        </div>
+
+        <div class="sheet-meta-row">
+          <span class="sheet-subtitle">{{ formattedDate }} · {{ hourLabel }}</span>
+          <WeatherBadge
+            v-if="activeWeather"
+            :weather="activeWeather"
+            compact
+            @open="emit('open-weather')"
+          />
         </div>
 
         <!-- Quick mode switcher: alternate between Crowding/Attendance and Passengers/Medians -->
@@ -867,7 +887,7 @@ const hourLabel = computed(
                         @change="handleYearlyHourSelect"
                       >
                         <option v-for="h in HOURS" :key="h" :value="h">
-                          {{ String(h).padStart(2, "0") }}:00
+                          {{ formatHourClock(h, settings.use24HourTime) }}
                         </option>
                       </select>
                     </span>
@@ -1067,7 +1087,7 @@ const hourLabel = computed(
                         @change="handleYearlyHourSelect"
                       >
                         <option v-for="h in HOURS" :key="h" :value="h">
-                          {{ String(h).padStart(2, "0") }}:00
+                          {{ formatHourClock(h, settings.use24HourTime) }}
                         </option>
                       </select>
                     </span>
@@ -1168,10 +1188,6 @@ const hourLabel = computed(
                 <span class="endpoint-text">{{ toArea?.zone_name ?? selectedMovement.toId }}</span>
               </span>
             </h2>
-            <div class="sheet-subtitle-row">
-              <span class="sheet-subtitle">{{ date }} · {{ hourLabel }}</span>
-              <WeatherBadge v-if="activeWeather" :weather="activeWeather" compact />
-            </div>
           </div>
           <div class="header-actions">
             <button
@@ -1191,6 +1207,16 @@ const hourLabel = computed(
               <IconClose />
             </button>
           </div>
+        </div>
+
+        <div class="sheet-meta-row">
+          <span class="sheet-subtitle">{{ formattedDate }} · {{ hourLabel }}</span>
+          <WeatherBadge
+            v-if="activeWeather"
+            :weather="activeWeather"
+            compact
+            @open="emit('open-weather')"
+          />
         </div>
 
         <div class="sheet-mode-bar" role="tablist">
@@ -1598,12 +1624,12 @@ const hourLabel = computed(
   }
 }
 
-.sheet-subtitle-row {
+.sheet-meta-row {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 3px;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 0 18px 8px;
 }
 
 .sheet-subtitle {

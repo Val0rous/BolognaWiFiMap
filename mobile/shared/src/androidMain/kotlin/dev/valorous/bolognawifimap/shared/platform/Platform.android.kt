@@ -1,6 +1,7 @@
 package dev.valorous.bolognawifimap.shared.platform
 
 import android.content.Context
+import android.text.format.DateFormat
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.SharedPreferencesMigration
 import androidx.datastore.preferences.core.Preferences
@@ -181,5 +182,10 @@ actual object PlatformContext {
     actual fun systemLocale(): AppLocale {
         val lang = Locale.getDefault().language.lowercase()
         return if (lang.startsWith("it")) AppLocale.It else AppLocale.En
+    }
+
+    actual fun systemUses24HourClock(): Boolean {
+        val ctx = appContext ?: return true
+        return runCatching { DateFormat.is24HourFormat(ctx) }.getOrDefault(true)
     }
 }

@@ -156,6 +156,31 @@ data class ActiveWeatherSample(
     val aqiColorHex: Long = 0L,
 )
 
+/** Single hour entry for the Google Maps-style Weather & Air Quality detail modal. */
+data class HourlyWeatherEntry(
+    val hour: Int,
+    val tempC: Double,
+    val tempLabel: String,
+    val precipMm: Double,
+    val precipLabel: String?,
+    val category: WeatherCategory,
+    val conditionLabel: String,
+    val aqi: Int = -1,
+    val aqiColorHex: Long = 0L,
+)
+
+/** Full daily weather & AQI summary backing the WeatherModal on Android and iOS. */
+data class DailyWeatherDetail(
+    val date: String,
+    val active: ActiveWeatherSample,
+    val minTempC: Double,
+    val maxTempC: Double,
+    val totalPrecipMm: Double,
+    val hasAqi: Boolean,
+    val aqiRatingLabel: String?,
+    val hours: List<HourlyWeatherEntry>,
+)
+
 @Serializable
 data class ApiEnvelope<T>(
     val success: Boolean,
@@ -255,6 +280,7 @@ enum class GuideTab {
 data class AppSettings(
     val theme: ThemeMode = ThemeMode.System,
     val locale: AppLocale? = null, // null = follow device language
+    val use24HourTime: Boolean? = null, // null = follow device 12/24h setting
     val mapStyle: MapStyleType = MapStyleType.Default,
     val dataMode: DataDisplayMode = DataDisplayMode.Interpolated,
     val timeScrubMode: TimeScrubMode = TimeScrubMode.Continuous,

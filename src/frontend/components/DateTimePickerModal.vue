@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import IconClose from "@/components/icons/IconClose.vue";
-import { isContinuousTime } from "@/utils/settings";
-import { getCurrentTime } from "@/utils/utils";
+import { isContinuousTime, settings } from "@/utils/settings";
+import { formatClockTime, getCurrentTime } from "@/utils/utils";
 import { intlLocale, t } from "@/i18n";
 
 export type PickerTab = "date" | "time";
@@ -55,6 +55,20 @@ function formatIso(year: number, monthZeroBased: number, day: number): string {
   return `${year}-${String(monthZeroBased + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
 }
 
+function formatHourDraft(h: number): string {
+  if (settings.use24HourTime) return String(h).padStart(2, "0");
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  return String(h12);
+}
+
+const isPm = computed(() => props.hour >= 12);
+const displayHourText = computed(() => formatHourDraft(props.hour));
+
+const setPeriod = (pm: boolean) => {
+  const base12 = props.hour % 12;
+  selectHour(pm ? base12 + 12 : base12);
+};
+
 watch(
   () => props.open,
   (isOpen) => {
@@ -63,7 +77,7 @@ watch(
       showYearMonth.value = false;
       dialFocus.value = "hour";
       keyboardMode.value = false;
-      hourDraft.value = String(props.hour).padStart(2, "0");
+      hourDraft.value = formatHourDraft(props.hour);
       minuteDraft.value = String(effectiveMinute.value).padStart(2, "0");
       const { year, month } = parseIsoParts(props.date);
       viewYear.value = year;
@@ -86,9 +100,9 @@ watch(isContinuousTime, (continuous) => {
 });
 
 watch(
-  () => props.hour,
-  (h) => {
-    hourDraft.value = String(h).padStart(2, "0");
+  [() => props.hour, () => settings.use24HourTime],
+  ([h]) => {
+    hourDraft.value = formatHourDraft(h);
   }
 );
 
@@ -150,8 +164,8 @@ const formattedSelectedDate = computed(() => {
   return str.charAt(0).toUpperCase() + str.slice(1);
 });
 
-const formattedSelectedTime = computed(
-  () => `${String(props.hour).padStart(2, "0")}:${String(effectiveMinute.value).padStart(2, "0")}`
+const formattedSelectedTime = computed(() =>
+  formatClockTime(props.hour, effectiveMinute.value, settings.use24HourTime)
 );
 
 // Monday-first weekday headers (European / Bologna convention)
@@ -303,7 +317,9 @@ function minutePos(minuteVal: number, radius: number): { x: number; y: number } 
   };
 }
 
-const isSelectedInnerHour = computed(() => props.hour === 0 || props.hour >= 13);
+const isSelectedInnerHour = computed(
+  () => settings.use24HourTime && (props.hour === 0 || props.hour >= 13)
+);
 
 const handTarget = computed(() => {
   if (dialFocus.value === "hour") {
@@ -353,8 +369,13 @@ function updateFromDialPointer(e: PointerEvent) {
 
   if (dialFocus.value === "hour") {
     const step = Math.round(deg / 30) % 12;
-    const isInner = dist < RING_SPLIT_R;
-    const nextHour = isInner ? (step === 0 ? 0 : step + 12) : step === 0 ? 12 : step;
+    let nextHour: number;
+    if (settings.use24HourTime) {
+      const isInner = dist < RING_SPLIT_R;
+      nextHour = isInner ? (step === 0 ? 0 : step + 12) : step === 0 ? 12 : step;
+    } else {
+      nextHour = isPm.value ? step + 12 : step;
+    }
     if (nextHour !== props.hour) selectHour(nextHour);
   } else if (isContinuousTime.value) {
     const nextMin = Math.round(deg / 6) % 60;
@@ -387,13 +408,18 @@ const onHourInput = (e: Event) => {
   const raw = (e.target as HTMLInputElement).value.replace(/\D/g, "").slice(0, 2);
   hourDraft.value = raw;
   const parsed = Number.parseInt(raw, 10);
-  if (Number.isFinite(parsed) && parsed >= 0 && parsed <= 23) {
-    selectHour(parsed);
+  if (settings.use24HourTime) {
+    if (Number.isFinite(parsed) && parsed >= 0 && parsed <= 23) {
+      selectHour(parsed);
+    }
+  } else if (Number.isFinite(parsed) && parsed >= 1 && parsed <= 12) {
+    const base = parsed % 12;
+    selectHour(isPm.value ? base + 12 : base);
   }
 };
 
 const onHourBlur = () => {
-  hourDraft.value = String(props.hour).padStart(2, "0");
+  hourDraft.value = formatHourDraft(props.hour);
 };
 
 const onMinuteInput = (e: Event) => {
@@ -639,7 +665,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
                       :aria-label="t('picker.hour')"
                       @click="dialFocus = 'hour'"
                     >
-                      {{ String(hour).padStart(2, "0") }}
+                      {{ displayHourText }}
                     </button>
                     <span v-if="keyboardMode" class="m3-field-caption">{{ t("picker.hour") }}</span>
                   </div>
@@ -675,6 +701,29 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
                       {{ String(effectiveMinute).padStart(2, "0") }}
                     </button>
                     <span v-if="keyboardMode" class="m3-field-caption">{{ t("picker.minutes") }}</span>
+                  </div>
+
+                  <div v-if="!settings.use24HourTime" class="m3-period-toggle" role="radiogroup">
+                    <button
+                      type="button"
+                      role="radio"
+                      :aria-checked="!isPm"
+                      class="m3-period-btn"
+                      :class="{ active: !isPm }"
+                      @click="setPeriod(false)"
+                    >
+                      A
+                    </button>
+                    <button
+                      type="button"
+                      role="radio"
+                      :aria-checked="isPm"
+                      class="m3-period-btn"
+                      :class="{ active: isPm }"
+                      @click="setPeriod(true)"
+                    >
+                      P
+                    </button>
                   </div>
                 </div>
 
@@ -721,7 +770,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
                       class="dial-knob-pip"
                     />
 
-                    <!-- Hour mode: Outer 12,1..11 + Inner 00,13..23 -->
+                    <!-- Hour mode: Outer 12,1..11 (+ Inner 00,13..23 when 24-hour clock is active) -->
                     <template v-if="dialFocus === 'hour'">
                       <text
                         v-for="(h, idx) in outerHours"
@@ -729,20 +778,26 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
                         :x="polarPos(idx, OUTER_RING_R).x"
                         :y="polarPos(idx, OUTER_RING_R).y"
                         class="dial-label outer"
-                        :class="{ selected: hour === h }"
+                        :class="{
+                          selected: settings.use24HourTime
+                            ? hour === h
+                            : (hour % 12 === 0 ? 12 : hour % 12) === h,
+                        }"
                       >
                         {{ h }}
                       </text>
-                      <text
-                        v-for="(h, idx) in innerHours"
-                        :key="'ih-' + h"
-                        :x="polarPos(idx, INNER_RING_R).x"
-                        :y="polarPos(idx, INNER_RING_R).y"
-                        class="dial-label inner"
-                        :class="{ selected: hour === h }"
-                      >
-                        {{ String(h).padStart(2, "0") }}
-                      </text>
+                      <template v-if="settings.use24HourTime">
+                        <text
+                          v-for="(h, idx) in innerHours"
+                          :key="'ih-' + h"
+                          :x="polarPos(idx, INNER_RING_R).x"
+                          :y="polarPos(idx, INNER_RING_R).y"
+                          class="dial-label inner"
+                          :class="{ selected: hour === h }"
+                        >
+                          {{ String(h).padStart(2, "0") }}
+                        </text>
+                      </template>
                     </template>
 
                     <!-- Minute mode: 00, 05 .. 55 -->
@@ -1303,6 +1358,39 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
   line-height: 1;
   color: var(--md-on-surface);
   user-select: none;
+}
+
+.m3-period-toggle {
+  display: flex;
+  flex-direction: column;
+  height: 74px;
+  width: 44px;
+  margin-left: 6px;
+  border-radius: 16px;
+  border: 1.5px solid var(--md-outline-variant);
+  overflow: hidden;
+  background: var(--md-surface-container);
+}
+
+.m3-period-btn {
+  flex: 1;
+  border: none;
+  background: transparent;
+  color: var(--md-on-surface-variant);
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+
+  & + & {
+    border-top: 1px solid var(--md-outline-variant);
+  }
+
+  &.active {
+    background: color-mix(in srgb, var(--picker-accent, var(--md-primary)) 20%, var(--md-surface-container));
+    color: var(--picker-accent, var(--md-primary));
+  }
 }
 
 .m3-dial-wrap {

@@ -15,10 +15,12 @@ import dev.valorous.bolognawifimap.shared.model.Area
 import dev.valorous.bolognawifimap.shared.model.AttendanceMap
 import dev.valorous.bolognawifimap.shared.model.ChartRange
 import dev.valorous.bolognawifimap.shared.model.CrowdingMap
+import dev.valorous.bolognawifimap.shared.model.DailyWeatherDetail
 import dev.valorous.bolognawifimap.shared.model.DataDisplayMode
 import dev.valorous.bolognawifimap.shared.model.DateRangeMetadata
 import dev.valorous.bolognawifimap.shared.model.DockSnackbar
 import dev.valorous.bolognawifimap.shared.model.GuideTab
+import dev.valorous.bolognawifimap.shared.model.HourlyWeatherEntry
 import dev.valorous.bolognawifimap.shared.model.LegalTab
 import dev.valorous.bolognawifimap.shared.model.MapStyleType
 import dev.valorous.bolognawifimap.shared.model.MediansMap
@@ -125,6 +127,7 @@ data class BolognaUiState(
     val showGuide: Boolean = false,
     val guideTab: GuideTab = GuideTab.Guide,
     val showOpenData: Boolean = false,
+    val showWeatherModal: Boolean = false,
     val showLegal: Boolean = false,
     val legalTab: LegalTab = LegalTab.Privacy,
     val showLayerPicker: Boolean = false,
@@ -133,6 +136,7 @@ data class BolognaUiState(
 ) {
     val interpolated: Boolean get() = settings.dataMode == DataDisplayMode.Interpolated
     val isContinuousTime: Boolean get() = interpolated && settings.timeScrubMode == TimeScrubMode.Continuous
+    val use24HourTime: Boolean get() = settings.use24HourTime ?: PlatformContext.systemUses24HourClock()
     val selectedArea: Area? get() = selectedAreaId?.let { id -> areas.firstOrNull { it.zoneId == id } }
     val selectedFromArea: Area? get() = selectedMovement?.let { m -> areas.firstOrNull { it.zoneId == m.fromId } }
     val selectedToArea: Area? get() = selectedMovement?.let { m -> areas.firstOrNull { it.zoneId == m.toId } }
@@ -264,6 +268,74 @@ data class BolognaUiState(
             sum
         }
         return if (hasRain) out else emptyList()
+    }
+
+    /** Full 24-hour weather & AQI breakdown for the active date (powers WeatherModal). */
+    fun activeWeatherDetail(): DailyWeatherDetail? {
+        val active = activeWeather ?: return null
+        val dayData = weatherByYear[currentYear]?.days?.get(date) ?: return null
+        if (dayData.t.size < 24 || dayData.p.size < 24 || dayData.w.size < 24) return null
+
+        var minT = Double.POSITIVE_INFINITY
+        var maxT = Double.NEGATIVE_INFINITY
+        var totalP = 0.0
+        var hasAqi = false
+
+        val hours = List(24) { hr ->
+            val tVal = dayData.t[hr]
+            val pVal = maxOf(0.0, dayData.p[hr])
+            val wVal = dayData.w[hr]
+            if (tVal < minT) minT = tVal
+            if (tVal > maxT) maxT = tVal
+            totalP += pVal
+
+            val isNight = hr < 6 || hr >= 20
+            val cat = when {
+                wVal == 0 -> if (isNight) WeatherCategory.ClearNight else WeatherCategory.ClearDay
+                wVal == 1 || wVal == 2 -> if (isNight) WeatherCategory.PartlyCloudyNight else WeatherCategory.PartlyCloudyDay
+                wVal == 3 -> WeatherCategory.Cloudy
+                wVal == 45 || wVal == 48 -> WeatherCategory.Fog
+                wVal in 51..57 -> WeatherCategory.Drizzle
+                wVal in 61..67 || wVal in 80..82 -> WeatherCategory.Rain
+                wVal in 71..77 || wVal == 85 || wVal == 86 -> WeatherCategory.Snow
+                wVal in 95..99 -> WeatherCategory.Storm
+                else -> WeatherCategory.Cloudy
+            }
+            val qVal = dayData.q?.takeIf { it.size >= 24 }?.get(hr)?.coerceAtLeast(0) ?: -1
+            if (qVal >= 0) hasAqi = true
+            val qColor = when {
+                qVal < 0 -> 0L
+                qVal <= 20 -> 0x22C55EL
+                qVal <= 40 -> 0x84CC16L
+                qVal <= 60 -> 0xF59E0BL
+                qVal <= 80 -> 0xF97316L
+                qVal <= 100 -> 0xEF4444L
+                else -> 0xA855F7L
+            }
+            val pTenths = (pVal * 10.0).roundToInt()
+            HourlyWeatherEntry(
+                hour = hr,
+                tempC = tVal,
+                tempLabel = "${tVal.roundToInt()}°",
+                precipMm = pVal,
+                precipLabel = if (pVal >= 0.2) "${pTenths / 10}.${pTenths % 10} mm" else null,
+                category = cat,
+                conditionLabel = strings.weatherLabel(cat),
+                aqi = qVal,
+                aqiColorHex = qColor,
+            )
+        }
+
+        return DailyWeatherDetail(
+            date = date,
+            active = active,
+            minTempC = if (minT.isFinite()) minT else active.tempC,
+            maxTempC = if (maxT.isFinite()) maxT else active.tempC,
+            totalPrecipMm = totalP,
+            hasAqi = hasAqi,
+            aqiRatingLabel = if (active.aqi >= 0) strings.aqiRating(active.aqi) else null,
+            hours = hours,
+        )
     }
 
     /**
@@ -723,6 +795,7 @@ class BolognaMapStore(
     fun toggle3d() = updateSettings { it.copy(is3d = !it.is3d) }
     fun setTheme(mode: ThemeMode) = updateSettings { it.copy(theme = mode) }
     fun setLocale(locale: AppLocale?) = updateSettings { it.copy(locale = locale) }
+    fun setUse24HourTime(enabled: Boolean) = updateSettings { it.copy(use24HourTime = enabled) }
     fun setDataMode(mode: DataDisplayMode) = updateSettings { it.copy(dataMode = mode) }
     fun setTimeScrubMode(mode: TimeScrubMode) = updateSettings { it.copy(timeScrubMode = mode) }
     fun setMovementPathMode(mode: MovementPathMode) = updateSettings { it.copy(movementPathMode = mode) }
@@ -755,6 +828,9 @@ class BolognaMapStore(
     }
     fun openOpenData() = _state.update { it.copy(showOpenData = true, showLayerPicker = false) }
     fun closeOpenData() = _state.update { it.copy(showOpenData = false) }
+
+    fun openWeatherModal() = _state.update { it.copy(showWeatherModal = true, showLayerPicker = false) }
+    fun closeWeatherModal() = _state.update { it.copy(showWeatherModal = false) }
     fun openLegal(tab: LegalTab = LegalTab.Privacy) = _state.update {
         it.copy(showLegal = true, legalTab = tab, showGuide = false)
     }

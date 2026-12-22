@@ -91,6 +91,23 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
               </div>
             </div>
 
+            <!-- 24-hour / 12-hour clock format toggle (defaults to browser/OS locale) -->
+            <button
+              type="button"
+              role="switch"
+              :aria-checked="settings.use24HourTime"
+              class="setting-row"
+              @click="settings.use24HourTime = !settings.use24HourTime"
+            >
+              <div class="setting-copy">
+                <span class="setting-title">{{ t("settings.use24HourTime") }}</span>
+                <span class="setting-desc">{{ t("settings.use24HourTimeDesc") }}</span>
+              </div>
+              <span class="m3e-switch" :class="{ checked: settings.use24HourTime }">
+                <span class="m3e-thumb" />
+              </span>
+            </button>
+
             <!-- Appearance: Auto / Light / Dark -->
             <div class="setting-block">
               <div class="setting-copy">
@@ -170,8 +187,8 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
                   :class="{ active: settings.dataMode === 'interpolated' && settings.timeScrubMode === 'continuous' }"
                   @click="settings.timeScrubMode = 'continuous'"
                 >
-                  <svg class="seg-icon" viewBox="0 -960 960 960" fill="currentColor" aria-hidden="true">
-                    <path d="M160-380q-42 0-71-29t-29-71q0-42 29-71t71-29q31 0 56.5 17.5T253-516h134q11-29 36.5-46.5T480-580q31 0 56.5 17.5T573-516h134q11-29 36.5-46.5T800-580q42 0 71 29t29 71q0 42-29 71t-71 29q-31 0-56.5-17.5T707-444H573q-11 29-36.5 46.5T480-380q-31 0-56.5-17.5T387-444H253q-11 29-36.5 46.5T160-380Z" />
+                  <svg class="seg-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <path d="M19.5 9.5c-1.03 0-1.9.62-2.29 1.5h-2.92c-.39-.88-1.26-1.5-2.29-1.5s-1.9.62-2.29 1.5H6.79C6.4 10.12 5.53 9.5 4.5 9.5 3.12 9.5 2 10.62 2 12s1.12 2.5 2.5 2.5c1.03 0 1.9-.62 2.29-1.5h2.92c.39.88 1.26 1.5 2.29 1.5s1.9-.62 2.29-1.5h2.92c.39.88 1.26 1.5 2.29 1.5 1.38 0 2.5-1.12 2.5-2.5s-1.12-2.5-2.5-2.5z" />
                   </svg>
                   <span>{{ t("settings.continuous") }}</span>
                 </button>
@@ -207,16 +224,14 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
                   :class="{ active: settings.movementPathMode === opt.value }"
                   @click="settings.movementPathMode = opt.value"
                 >
-                  <svg v-if="opt.value === 'arteries'" class="seg-icon" viewBox="0 -960 960 960" fill="currentColor" aria-hidden="true">
-                    <path d="M240-120q-50 0-85-35t-35-85q0-50 35-85t85-35q50 0 85 35t35 85q0 50-35 85t-85 35Zm480-480q-50 0-85-35t-35-85q0-50 35-85t85-35q50 0 85 35t35 85q0 50-35 85t-85 35ZM280-240h180q42 0 71-29t29-71v-240q0-75 52.5-127.5T740-760h20v80h-20q-42 0-71 29t-29 71v240q0 75-52.5 127.5T460-160H280v-80Z" />
+                  <svg v-if="opt.value === 'arteries'" class="seg-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <path d="M19 15.18V7c0-2.21-1.79-4-4-4s-4 1.79-4 4v10c0 1.1-.9 2-2 2s-2-.9-2-2V8.82C8.16 8.4 9 7.3 9 6c0-1.66-1.34-3-3-3S3 4.34 3 6c0 1.3.84 2.4 2 2.82V17c0 2.21 1.79 4 4 4s4-1.79 4-4V7c0-1.1.9-2 2-2s2 .9 2 2v8.18c-1.16.41-2 1.51-2 2.82 0 1.66 1.34 3 3 3s3-1.34 3-3c0-1.3-.84-2.4-2-2.82z" />
                   </svg>
-                  <svg v-else-if="opt.value === 'hybrid'" class="seg-icon" viewBox="0 -960 960 960" fill="currentColor" aria-hidden="true">
-                    <path d="M440-120v-264L240-584v104h-80v-240h240v80H296l224 224v296h-80Zm144-392-56-56 136-136H560v-80h240v240h-80v-104L584-512Z" />
+                  <svg v-else-if="opt.value === 'hybrid'" class="seg-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <path d="M9.78 11.16l-1.42 1.42c-.68-.69-1.34-1.58-1.79-2.94l1.94-.49c.32.89.77 1.5 1.27 2.01zM11 6L7 2 3 6h3.02c.02.81.08 1.54.19 2.17l1.94-.49C8.08 7.2 8.03 6.63 8.02 6H11zm10 0l-4-4-4 4h2.99c-.1 3.68-1.28 4.75-2.54 5.88-.5.44-1.01.92-1.45 1.55-.34-.49-.73-.88-1.13-1.24L9.46 13.6C10.39 14.45 11 15.14 11 17v5h2v-5c0-2.02.71-2.66 1.79-3.63 1.38-1.24 3.08-2.78 3.2-7.37H21z" />
                   </svg>
-                  <svg v-else class="seg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" aria-hidden="true">
-                    <path d="M4 17C8 7 16 7 20 17" />
-                    <circle cx="4" cy="17" r="1.8" fill="currentColor" stroke="none" />
-                    <circle cx="20" cy="17" r="1.8" fill="currentColor" stroke="none" />
+                  <svg v-else class="seg-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <path d="M4.59 6.89c.7-.71 1.4-1.35 1.71-1.22.5.2 0 1.03-.3 1.52-.25.42-2.86 3.89-2.86 6.31 0 1.28.48 2.34 1.34 2.98.75.56 1.74.73 2.64.46 1.07-.31 1.95-1.4 3.06-2.77 1.21-1.49 2.83-3.44 4.08-3.44 1.63 0 1.65 1.01 1.76 1.79-3.78.64-5.38 3.67-5.38 5.37 0 1.7 1.44 3.09 3.21 3.09 1.63 0 4.29-1.33 4.69-6.1H21c.55 0 1-.45 1-1s-.45-1-1-1h-2.47c-.15-1.65-1.09-4.2-4.03-4.2-2.25 0-4.18 1.91-4.94 2.84-.58.73-2.06 2.48-2.29 2.72-.25.3-.68.84-1.11.84-.45 0-.72-.83-.36-1.92.35-1.09 1.4-2.86 1.85-3.52.78-1.14 1.3-1.92 1.3-3.28C8.95 3.69 7.31 3 6.44 3 5.12 3 3.97 4 3.72 4.25c-.36.36-.66.66-.88.93l1.75 1.71zm9.2 12.12c-.31 0-.74-.26-.74-.72 0-.6.73-2.2 2.87-2.76-.31 2.7-1.43 3.48-2.13 3.48z" />
                   </svg>
                   <span>{{ t(opt.labelKey) }}</span>
                 </button>
@@ -324,7 +339,8 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
 
 .settings-surface {
   width: 100%;
-  max-height: 85dvh;
+  height: 92dvh;
+  max-height: 92dvh;
   display: flex;
   flex-direction: column;
   border-radius: 28px 28px 0 0;
@@ -338,6 +354,8 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
   padding-bottom: max(14px, env(safe-area-inset-bottom));
 
   @media (min-width: 640px) {
+    height: auto;
+    max-height: 85dvh;
     max-width: 430px;
     border-radius: 28px;
     border: 1px solid var(--md-outline-variant);

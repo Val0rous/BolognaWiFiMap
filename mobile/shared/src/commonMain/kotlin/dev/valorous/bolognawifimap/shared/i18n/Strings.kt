@@ -1,5 +1,6 @@
 package dev.valorous.bolognawifimap.shared.i18n
 
+import dev.valorous.bolognawifimap.shared.math.GeoMath
 import dev.valorous.bolognawifimap.shared.model.AppLocale
 import dev.valorous.bolognawifimap.shared.model.ViewType
 import dev.valorous.bolognawifimap.shared.model.WeatherCategory
@@ -97,6 +98,8 @@ data class AppStrings(
     val settingsTitle: String,
     val languageLabel: String,
     val languageDesc: String,
+    val use24HourTimeLabel: String,
+    val use24HourTimeDesc: String,
     val dataModeLabel: String,
     val dataModeDesc: String,
     val rawHourly: String,
@@ -231,6 +234,15 @@ data class AppStrings(
     val aqiPoor: String,
     val aqiVeryPoor: String,
     val aqiExtremelyPoor: String,
+    val weatherModalTitle: String,
+    val weatherHourlyTitle: String,
+    val weatherAqiTitle: String,
+    val weatherAqiScaleLabel: String,
+    val weatherMinMax: String,
+    val weatherPrecipitation: String,
+    val weatherDayTotal: String,
+    val weatherNoRain: String,
+    val weatherTapHourHint: String,
     val weatherAttribution: String,
 ) {
     fun viewName(view: ViewType): String = when (view) {
@@ -269,16 +281,27 @@ data class AppStrings(
         WeatherCategory.Storm -> weatherStorm
     }
 
-    fun formatAqiLabel(aqi: Int): String {
-        val rating = when {
-            aqi <= 20 -> aqiGood
-            aqi <= 40 -> aqiFair
-            aqi <= 60 -> aqiModerate
-            aqi <= 80 -> aqiPoor
-            aqi <= 100 -> aqiVeryPoor
-            else -> aqiExtremelyPoor
+    fun aqiRating(aqi: Int): String = when {
+        aqi <= 20 -> aqiGood
+        aqi <= 40 -> aqiFair
+        aqi <= 60 -> aqiModerate
+        aqi <= 80 -> aqiPoor
+        aqi <= 100 -> aqiVeryPoor
+        else -> aqiExtremelyPoor
+    }
+
+    fun formatAqiLabel(aqi: Int): String = "AQI $aqi ${aqiRating(aqi)}"
+
+    fun formatDisplayDate(isoDate: String): String {
+        val p = GeoMath.parseIsoDate(isoDate) ?: return isoDate
+        val dow = GeoMath.dayOfWeekMonday0(p.first, p.second, p.third)
+        val wd = weekdayAbbrev.getOrElse(dow) { "" }
+        val mo = monthShort.getOrElse(p.second - 1) { "" }
+        return if (this === Strings.IT) {
+            "$wd ${p.third} $mo ${p.first}"
+        } else {
+            "$wd, $mo ${p.third}, ${p.first}"
         }
-        return "AQI $aqi $rating"
     }
 }
 
@@ -367,6 +390,8 @@ object Strings {
         settingsTitle = "Map settings",
         languageLabel = "Language",
         languageDesc = "Defaults to your device language",
+        use24HourTimeLabel = "24-hour time",
+        use24HourTimeDesc = "Show 24-hour times (14:00) instead of 12-hour format (2P)",
         dataModeLabel = "Data transitions",
         dataModeDesc = "Interpolate smoothly minute-by-minute between hours or show raw hourly values",
         rawHourly = "Raw hourly",
@@ -499,6 +524,15 @@ object Strings {
         aqiPoor = "Poor",
         aqiVeryPoor = "Very poor",
         aqiExtremelyPoor = "Extremely poor",
+        weatherModalTitle = "Weather & Air Quality",
+        weatherHourlyTitle = "Hourly breakdown",
+        weatherAqiTitle = "European Air Quality Index",
+        weatherAqiScaleLabel = "EEA scale",
+        weatherMinMax = "Day range",
+        weatherPrecipitation = "Precipitation",
+        weatherDayTotal = "Day total",
+        weatherNoRain = "Dry",
+        weatherTapHourHint = "Tap any hour to inspect",
         weatherAttribution = "Weather & air quality by Open-Meteo.com",
     )
 
@@ -581,6 +615,8 @@ object Strings {
         settingsTitle = "Impostazioni mappa",
         languageLabel = "Lingua",
         languageDesc = "Segue automaticamente la lingua del dispositivo",
+        use24HourTimeLabel = "Formato 24 ore",
+        use24HourTimeDesc = "Mostra l'orario a 24 ore (14:00) invece del formato a 12 ore (2P)",
         dataModeLabel = "Transizioni dati",
         dataModeDesc = "Interpola fluidamente minuto per minuto oppure mostra i valori orari grezzi",
         rawHourly = "Orari grezzi",
@@ -713,6 +749,15 @@ object Strings {
         aqiPoor = "Scarsa",
         aqiVeryPoor = "Molto scarsa",
         aqiExtremelyPoor = "Pessima",
+        weatherModalTitle = "Meteo e Qualità dell'Aria",
+        weatherHourlyTitle = "Andamento orario",
+        weatherAqiTitle = "Indice Europeo Qualità dell'Aria",
+        weatherAqiScaleLabel = "Scala EEA",
+        weatherMinMax = "Escursione giorno",
+        weatherPrecipitation = "Precipitazioni",
+        weatherDayTotal = "Totale giorno",
+        weatherNoRain = "Asciutto",
+        weatherTapHourHint = "Tocca un'ora per selezionarla",
         weatherAttribution = "Dati meteo e aria da Open-Meteo.com",
     )
 }

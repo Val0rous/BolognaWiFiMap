@@ -3,7 +3,12 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import View, { type ViewType } from "@/utils/views";
 import { isDark } from "@/utils/theme";
 import { isContinuousTime, settings } from "@/utils/settings";
-import { dateHourToEpochMs, epochMsToDateHour } from "@/utils/utils";
+import {
+  dateHourToEpochMs,
+  epochMsToDateHour,
+  formatClockTime,
+  formatHourTick,
+} from "@/utils/utils";
 import { intlLocale, t } from "@/i18n";
 import DateTimePickerModal, { type PickerTab } from "./DateTimePickerModal.vue";
 
@@ -117,8 +122,8 @@ const formattedDate = computed(() => {
   return `${weekday} ${rest}`.replace(/,/g, "").toUpperCase();
 });
 
-const formattedHour = computed(
-  () => `${String(props.hour).padStart(2, "0")}:${String(props.minute).padStart(2, "0")}`
+const formattedHour = computed(() =>
+  formatClockTime(props.hour, props.minute, settings.use24HourTime)
 );
 
 const clampEpoch = (ms: number): number =>
@@ -246,6 +251,7 @@ watch(
     mode,
     isDark,
     intlLocale,
+    () => settings.use24HourTime,
     () => props.view,
     () => props.hourlyActivity,
     () => props.weekdayBaseline,
@@ -686,10 +692,10 @@ function drawCanvas() {
           })
             .format(tickDate)
             .toUpperCase();
-          drawOutlinedLabel(ctx, "00", x, h / 2, true, dark);
+          drawOutlinedLabel(ctx, formatHourTick(0, settings.use24HourTime), x, h / 2, true, dark);
           drawOutlinedLabel(ctx, dayLabel, x, h - 13, false, dark, 9);
         } else {
-          drawOutlinedLabel(ctx, String(hr).padStart(2, "0"), x, h / 2, false, dark);
+          drawOutlinedLabel(ctx, formatHourTick(hr, settings.use24HourTime), x, h / 2, false, dark);
         }
       }
 

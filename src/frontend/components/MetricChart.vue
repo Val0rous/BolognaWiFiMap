@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { isContinuousTime } from "@/utils/settings";
+import { isContinuousTime, settings } from "@/utils/settings";
+import { formatHourTick } from "@/utils/utils";
 
 export interface ChartSeries {
   label: string;
@@ -404,7 +405,7 @@ const onPointerUp = (e: PointerEvent) => {
         text-anchor="middle"
         class="axis-label"
       >
-        {{ String(hr).padStart(2, "0") }}
+        {{ formatHourTick(hr, settings.use24HourTime) }}
       </text>
     </svg>
 

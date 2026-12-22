@@ -16,8 +16,10 @@ import platform.Foundation.NSCalendarUnitMinute
 import platform.Foundation.NSCalendarUnitMonth
 import platform.Foundation.NSCalendarUnitYear
 import platform.Foundation.NSDate
+import platform.Foundation.NSDateFormatter
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSLocale
+import platform.Foundation.currentLocale
 import platform.Foundation.NSString
 import platform.Foundation.NSTimeZone
 import platform.Foundation.NSURL
@@ -153,5 +155,10 @@ actual object PlatformContext {
     actual fun systemLocale(): AppLocale {
         val preferred = (NSLocale.preferredLanguages.firstOrNull() as? String)?.lowercase() ?: "en"
         return if (preferred.startsWith("it")) AppLocale.It else AppLocale.En
+    }
+
+    actual fun systemUses24HourClock(): Boolean {
+        val fmt = NSDateFormatter.dateFormatFromTemplate("j", options = 0u, locale = NSLocale.currentLocale)
+        return fmt == null || !fmt.contains("a")
     }
 }

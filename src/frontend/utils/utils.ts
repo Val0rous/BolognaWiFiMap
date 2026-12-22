@@ -171,6 +171,38 @@ export function sampleHourlyMedian(
 }
 
 /**
+ * Format a compact whole-hour tick label (`00`..`23` in 24h, or `12A`, `1A`, ..., `12P`, `4P` in 12h).
+ */
+export function formatHourTick(hour: number, use24Hour: boolean): string {
+  const h = ((Math.trunc(hour) % 24) + 24) % 24;
+  if (use24Hour) return String(h).padStart(2, "0");
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  return `${h12}${h < 12 ? "A" : "P"}`;
+}
+
+/**
+ * Format a discrete whole hour (`14:00` in 24h, or `2P` in 12h).
+ */
+export function formatHourClock(hour: number, use24Hour: boolean): string {
+  const h = ((Math.trunc(hour) % 24) + 24) % 24;
+  if (use24Hour) return `${String(h).padStart(2, "0")}:00`;
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  return `${h12}${h < 12 ? "A" : "P"}`;
+}
+
+/**
+ * Format an exact hour & minute (`14:05` in 24h, or `2:05P` in 12h).
+ */
+export function formatClockTime(hour: number, minute: number, use24Hour: boolean): string {
+  const h = ((Math.trunc(hour) % 24) + 24) % 24;
+  const m = Math.max(0, Math.min(59, Math.trunc(minute)));
+  const mm = String(m).padStart(2, "0");
+  if (use24Hour) return `${String(h).padStart(2, "0")}:${mm}`;
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  return `${h12}:${mm}${h < 12 ? "A" : "P"}`;
+}
+
+/**
  * Format duration in seconds into a readable label (e.g. "4m 12s" or "45s") for median travel times.
  */
 export function formatDurationSeconds(seconds: number): string {

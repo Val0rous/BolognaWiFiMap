@@ -183,7 +183,7 @@ fun TimeMachine(
         } else state.date
     }
 
-    val formattedTime = GeoMath.formatTime(state.hour, state.minute)
+    val formattedTime = GeoMath.formatTime(state.hour, state.minute, state.use24HourTime)
 
     Column(
         modifier = modifier
@@ -590,10 +590,10 @@ fun TimeMachine(
                                     val p = GeoMath.parseIsoDate(dhm.date)
                                     val mShort = p?.let { state.strings.monthShort.getOrElse(it.second - 1) { "" }.uppercase() } ?: ""
                                     val dayLabel = if (p != null) "$mShort ${p.third}" else ""
-                                    drawOutlinedLabel("00", x, h / 2f, bold = true, spSize = 11f)
+                                    drawOutlinedLabel(GeoMath.formatHourTick(0, state.use24HourTime), x, h / 2f, bold = true, spSize = 11f)
                                     drawOutlinedLabel(dayLabel, x, h - 13.dp.toPx(), bold = false, spSize = 8.5f)
                                 } else {
-                                    drawOutlinedLabel(GeoMath.pad2(dhm.hour), x, h / 2f, bold = false, spSize = 11f)
+                                    drawOutlinedLabel(GeoMath.formatHourTick(dhm.hour, state.use24HourTime), x, h / 2f, bold = false, spSize = 11f)
                                 }
                             }
                             tickMs += MS_PER_HOUR

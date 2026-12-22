@@ -15,11 +15,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -45,16 +43,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextOverflow
@@ -85,6 +80,7 @@ fun BottomDock(
     onTogglePlay: () -> Unit,
     onToggleChartRange: (ChartRange) -> Unit,
     onRetry: () -> Unit,
+    onOpenWeather: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val accent = BolognaColors.accentFor(state.view, isDark)
@@ -217,7 +213,7 @@ fun BottomDock(
             }
         }
 
-        // Compact historical weather badge perched above the left corner of the dock
+        // Compact Google Maps-style Weather & AQI chip perched above the left corner of the dock
         state.activeWeather?.let { weather ->
             Box(
                 contentAlignment = Alignment.CenterStart,
@@ -226,7 +222,11 @@ fun BottomDock(
                     .fillMaxWidth()
                     .padding(start = 4.dp, bottom = 6.dp),
             ) {
-                WeatherBadge(weather = weather, isDark = isDark)
+                WeatherBadge(
+                    weather = weather,
+                    isDark = isDark,
+                    onClick = onOpenWeather,
+                )
             }
         }
 
@@ -261,41 +261,49 @@ fun BottomDock(
     }
 }
 
+internal fun weatherIconVector(category: WeatherCategory): ImageVector = when (category) {
+    WeatherCategory.ClearDay -> Icons.Rounded.WbSunny
+    WeatherCategory.ClearNight -> Icons.Rounded.DarkMode
+    WeatherCategory.PartlyCloudyDay -> Icons.Rounded.FilterDrama
+    WeatherCategory.PartlyCloudyNight -> Icons.Rounded.NightsStay
+    WeatherCategory.Cloudy -> Icons.Rounded.Cloud
+    WeatherCategory.Fog -> Icons.Rounded.Dehaze
+    WeatherCategory.Drizzle -> Icons.Rounded.Grain
+    WeatherCategory.Rain -> Icons.Rounded.WaterDrop
+    WeatherCategory.Snow -> Icons.Rounded.AcUnit
+    WeatherCategory.Storm -> Icons.Rounded.Thunderstorm
+}
+
+internal fun weatherIconColor(category: WeatherCategory, isDark: Boolean): Color = when (category) {
+    WeatherCategory.ClearDay -> if (isDark) Color(0xFFFBBF24) else Color(0xFFD97706)
+    WeatherCategory.ClearNight, WeatherCategory.PartlyCloudyNight ->
+        if (isDark) Color(0xFFA5B4FC) else Color(0xFF4F46E5)
+    WeatherCategory.Drizzle, WeatherCategory.Rain ->
+        if (isDark) Color(0xFF38BDF8) else Color(0xFF0284C7)
+    WeatherCategory.Snow -> if (isDark) Color(0xFFBAE6FD) else Color(0xFF0EA5E9)
+    WeatherCategory.Storm -> if (isDark) Color(0xFFA5B4FC) else Color(0xFF6366F1)
+    else -> if (isDark) Color(0xFFCBD5E1) else Color(0xFF64748B)
+}
+
 @Composable
 fun WeatherBadge(
     weather: ActiveWeatherSample,
     isDark: Boolean,
     compact: Boolean = false,
+    onClick: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    var expanded by remember { mutableStateOf(false) }
-    val pillShape = RoundedCornerShape(999.dp)
-    val iconVector = when (weather.category) {
-        WeatherCategory.ClearDay -> Icons.Rounded.WbSunny
-        WeatherCategory.ClearNight -> Icons.Rounded.DarkMode
-        WeatherCategory.PartlyCloudyDay -> Icons.Rounded.FilterDrama
-        WeatherCategory.PartlyCloudyNight -> Icons.Rounded.NightsStay
-        WeatherCategory.Cloudy -> Icons.Rounded.Cloud
-        WeatherCategory.Fog -> Icons.Rounded.Dehaze
-        WeatherCategory.Drizzle -> Icons.Rounded.Grain
-        WeatherCategory.Rain -> Icons.Rounded.WaterDrop
-        WeatherCategory.Snow -> Icons.Rounded.AcUnit
-        WeatherCategory.Storm -> Icons.Rounded.Thunderstorm
+    val hasAqi = weather.aqi >= 0 && weather.aqiColorHex != 0L
+    val aqiColor = if (hasAqi) Color(0xFF000000L or weather.aqiColorHex) else Color.Transparent
+    val chipShape = if (hasAqi && !compact) {
+        RoundedCornerShape(14.dp)
+    } else {
+        RoundedCornerShape(999.dp)
     }
-    val iconColor = when (weather.category) {
-        WeatherCategory.ClearDay -> if (isDark) Color(0xFFFBBF24) else Color(0xFFD97706)
-        WeatherCategory.ClearNight, WeatherCategory.PartlyCloudyNight ->
-            if (isDark) Color(0xFFA5B4FC) else Color(0xFF4F46E5)
-        WeatherCategory.Drizzle, WeatherCategory.Rain ->
-            if (isDark) Color(0xFF38BDF8) else Color(0xFF0284C7)
-        WeatherCategory.Snow -> if (isDark) Color(0xFFBAE6FD) else Color(0xFF0EA5E9)
-        WeatherCategory.Storm -> if (isDark) Color(0xFFA5B4FC) else Color(0xFF6366F1)
-        else -> if (isDark) Color(0xFFCBD5E1) else Color(0xFF64748B)
-    }
-    val precipColor = if (isDark) Color(0xFF7DD3FC) else Color(0xFF0284C7)
+    val leadSize = if (compact) 13.dp else 15.dp
 
     Surface(
-        shape = pillShape,
+        shape = chipShape,
         color = if (compact) {
             MaterialTheme.colorScheme.surfaceContainerHigh
         } else {
@@ -303,92 +311,40 @@ fun WeatherBadge(
         },
         shadowElevation = if (compact) 0.dp else 6.dp,
         modifier = modifier
-            .height(if (compact) 22.dp else 28.dp)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, pillShape)
-            .clip(pillShape)
-            .clickable { expanded = !expanded },
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, chipShape)
+            .clip(chipShape)
+            .clickable(onClick = onClick),
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-            modifier = Modifier.padding(
-                start = if (compact) 6.dp else 8.dp,
-                end = if (compact) 7.dp else 10.dp,
-            ),
-        ) {
-            val hasAqi = weather.aqi >= 0 && weather.aqiColorHex != 0L
-            val aqiColor = if (hasAqi) Color(0xFF000000L or weather.aqiColorHex) else Color.Transparent
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(1.5.dp),
+        if (compact) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.padding(start = 8.dp, end = 9.dp, top = 4.dp, bottom = 4.dp),
             ) {
-                Icon(
-                    imageVector = iconVector,
-                    contentDescription = weather.conditionLabel,
-                    tint = iconColor,
-                    modifier = Modifier.size(
-                        when {
-                            compact && hasAqi -> 11.5.dp
-                            compact -> 13.dp
-                            hasAqi -> 13.5.dp
-                            else -> 15.dp
-                        }
-                    ),
-                )
-                if (hasAqi) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
                     Box(
-                        modifier = Modifier
-                            .size(if (compact) 3.5.dp else 4.5.dp)
-                            .clip(CircleShape)
-                            .background(aqiColor),
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.size(leadSize),
+                    ) {
+                        Icon(
+                            imageVector = weatherIconVector(weather.category),
+                            contentDescription = weather.conditionLabel,
+                            tint = weatherIconColor(weather.category, isDark),
+                            modifier = Modifier.size(leadSize),
+                        )
+                    }
+                    Text(
+                        text = weather.tempLabel,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
                     )
                 }
-            }
-            Text(
-                text = weather.tempLabel,
-                fontSize = if (compact) 11.sp else 12.sp,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-            )
-            if (expanded) {
-                Box(
-                    modifier = Modifier
-                        .width(1.dp)
-                        .height(10.dp)
-                        .background(MaterialTheme.colorScheme.outlineVariant),
-                )
-                Text(
-                    text = weather.conditionLabel,
-                    fontSize = if (compact) 11.sp else 12.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                )
-            }
-            weather.precipLabel?.let { precip ->
-                Box(
-                    modifier = Modifier
-                        .width(1.dp)
-                        .height(10.dp)
-                        .background(MaterialTheme.colorScheme.outlineVariant),
-                )
-                Text(
-                    text = precip,
-                    fontSize = if (compact) 11.sp else 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = precipColor,
-                    maxLines = 1,
-                )
-            }
-            if (expanded && hasAqi) {
-                weather.aqiLabel?.let { aqiText ->
-                    Box(
-                        modifier = Modifier
-                            .width(1.dp)
-                            .height(10.dp)
-                            .background(MaterialTheme.colorScheme.outlineVariant),
-                    )
+                if (hasAqi) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -400,8 +356,68 @@ fun WeatherBadge(
                                 .background(aqiColor),
                         )
                         Text(
-                            text = aqiText,
-                            fontSize = if (compact) 11.sp else 12.sp,
+                            text = weather.aqi.toString(),
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        } else {
+            Column(
+                horizontalAlignment = Alignment.Start,
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+                modifier = Modifier.padding(
+                    start = 8.dp,
+                    end = 10.dp,
+                    top = if (hasAqi) 5.dp else 6.dp,
+                    bottom = if (hasAqi) 5.dp else 6.dp,
+                ),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.size(leadSize),
+                    ) {
+                        Icon(
+                            imageVector = weatherIconVector(weather.category),
+                            contentDescription = weather.conditionLabel,
+                            tint = weatherIconColor(weather.category, isDark),
+                            modifier = Modifier.size(leadSize),
+                        )
+                    }
+                    Text(
+                        text = weather.tempLabel,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                    )
+                }
+                if (hasAqi) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.size(leadSize),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(aqiColor),
+                            )
+                        }
+                        Text(
+                            text = weather.aqi.toString(),
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,

@@ -44,6 +44,7 @@ const emit = defineEmits<{
   reset: [];
   "jump-date": [targetDate: string];
   retry: [];
+  "open-weather": [];
 }>();
 
 const snackbarAccent = computed(() => {
@@ -162,7 +163,7 @@ const snackbarIconComponent = computed(() => {
       </Transition>
 
       <div v-if="weather" class="dock-weather-row">
-        <WeatherBadge :weather="weather" />
+        <WeatherBadge :weather="weather" @open="emit('open-weather')" />
       </div>
 
       <div class="bottom-dock-surface">

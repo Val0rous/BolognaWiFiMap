@@ -14,6 +14,7 @@ export interface SavedMapCamera {
 
 export interface AppSettings {
   mapStyle: MapsType;
+  use24HourTime: boolean;
   dataMode: DataDisplayMode;
   timeScrubMode: TimeScrubMode;
   movementPathMode: MovementPathMode;
@@ -21,6 +22,22 @@ export interface AppSettings {
   skyline3d: boolean;
   ambientAnimations: boolean;
   timelapseSpeed: TimelapseSpeed;
+}
+
+/** Detect whether the user's browser/OS locale defaults to a 24-hour clock. */
+export function detectLocal24HourClock(): boolean {
+  try {
+    const resolved = new Intl.DateTimeFormat(undefined, { hour: "numeric" }).resolvedOptions();
+    if (resolved.hourCycle) {
+      return resolved.hourCycle === "h23" || resolved.hourCycle === "h24";
+    }
+    if (typeof resolved.hour12 === "boolean") {
+      return !resolved.hour12;
+    }
+  } catch {
+    // Fallback to 24h
+  }
+  return true;
 }
 
 const STORAGE_KEY = "bologna-wifi-map-settings";
@@ -64,8 +81,10 @@ export function saveMapCamera(lat: number, lon: number, zoom: number): void {
 }
 
 function loadSettings(): AppSettings {
+  const local24h = detectLocal24HourClock();
   const defaults: AppSettings = {
     mapStyle: Maps.Default,
+    use24HourTime: local24h,
     dataMode: "interpolated",
     timeScrubMode: "continuous",
     movementPathMode: "arteries",
@@ -83,6 +102,8 @@ function loadSettings(): AppSettings {
         parsed.mapStyle === Maps.Satellite || parsed.mapStyle === Maps.Terrain
           ? parsed.mapStyle
           : Maps.Default,
+      use24HourTime:
+        typeof parsed.use24HourTime === "boolean" ? parsed.use24HourTime : local24h,
       dataMode: parsed.dataMode === "raw" ? "raw" : "interpolated",
       timeScrubMode: parsed.timeScrubMode === "discrete" ? "discrete" : "continuous",
       movementPathMode:

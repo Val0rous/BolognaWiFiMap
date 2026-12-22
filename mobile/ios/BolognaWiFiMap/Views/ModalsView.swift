@@ -190,12 +190,26 @@ struct DateTimePickerSheet: View {
                         VStack(spacing: 14) {
                             // Crisp native iOS digital readout
                             HStack(spacing: 2) {
-                                Text(String(format: "%02d", pickedHour))
-                                    .foregroundStyle(accent)
-                                Text(":")
-                                    .foregroundStyle(.secondary)
-                                Text(String(format: "%02d", effectiveMinute))
-                                    .foregroundStyle(state.isContinuousTime ? accent : .secondary.opacity(0.5))
+                                if state.use24HourTime {
+                                    Text(String(format: "%02d", pickedHour))
+                                        .foregroundStyle(accent)
+                                    Text(":")
+                                        .foregroundStyle(.secondary)
+                                    Text(String(format: "%02d", effectiveMinute))
+                                        .foregroundStyle(state.isContinuousTime ? accent : .secondary.opacity(0.5))
+                                } else {
+                                    let h12 = pickedHour % 12 == 0 ? 12 : Int(pickedHour % 12)
+                                    Text("\(h12)")
+                                        .foregroundStyle(accent)
+                                    Text(":")
+                                        .foregroundStyle(.secondary)
+                                    Text(String(format: "%02d", effectiveMinute))
+                                        .foregroundStyle(state.isContinuousTime ? accent : .secondary.opacity(0.5))
+                                    Text(pickedHour < 12 ? "A" : "P")
+                                        .font(.system(size: 24, weight: .bold, design: .rounded))
+                                        .foregroundStyle(accent)
+                                        .padding(.leading, 2)
+                                }
                             }
                             .font(.system(size: 36, weight: .bold, design: .rounded))
                             .monospacedDigit()
@@ -231,7 +245,7 @@ struct DateTimePickerSheet: View {
                                         )
                                     ) {
                                         ForEach(0..<24, id: \.self) { h in
-                                            Text(String(format: "%02d", h))
+                                            Text(GeoMath.shared.formatHourTick(hour: Int32(h), use24Hour: state.use24HourTime))
                                                 .font(.system(size: 22, weight: .semibold, design: .rounded))
                                                 .monospacedDigit()
                                                 .tag(h)
@@ -397,6 +411,20 @@ struct SettingsSheet: View {
                         .pickerStyle(.segmented)
                     }
 
+                    // 1b. 24-hour / 12-hour clock format toggle (defaults to system setting)
+                    modalCard(heading: nil) {
+                        Toggle(isOn: Binding(
+                            get: { state.use24HourTime },
+                            set: { store.setUse24HourTime(enabled: $0) }
+                        )) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(s.use24HourTimeLabel).font(.system(size: 13.5, weight: .bold))
+                                Text(s.use24HourTimeDesc).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                        .tint(accent)
+                    }
+
                     // 2. Appearance
                     settingSquircleCard(title: s.themeLabel, desc: s.themeDesc) {
                         IconSegmentedControl(
@@ -443,9 +471,9 @@ struct SettingsSheet: View {
                     settingSquircleCard(title: s.movementStyleLabel, desc: s.movementStyleDesc) {
                         IconSegmentedControl(
                             options: [
-                                (MovementPathMode.arteries, s.modeArteries, "road.lanes"),
+                                (MovementPathMode.arteries, s.modeArteries, "point.topleft.down.curvedto.point.bottomright.up"),
                                 (MovementPathMode.hybrid, s.modeHybrid, "arrow.triangle.branch"),
-                                (MovementPathMode.arcs, s.modeArcs, "point.topleft.down.curvedto.point.bottomright.up"),
+                                (MovementPathMode.arcs, s.modeArcs, "scribble.variable"),
                             ],
                             selection: cfg.movementPathMode,
                             accent: accent,
@@ -724,23 +752,8 @@ struct GuideAboutSheet: View {
                     }
                 }
                 .padding(.horizontal, 18)
-                .padding(.bottom, 12)
+                .padding(.bottom, 18)
             }
-
-            // Sticky full-pill "Got it" footer on both tabs
-            Button {
-                store.closeGuide()
-            } label: {
-                Text(s.gotIt)
-                    .font(.system(size: 14, weight: .bold))
-                    .foregroundStyle(.white)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 44)
-                    .background(accent, in: Capsule())
-            }
-            .buttonStyle(.plain)
-            .padding(.horizontal, 18)
-            .padding(.vertical, 12)
         }
     }
 
@@ -776,11 +789,8 @@ struct OpenDataSheet: View {
     let state: BolognaUiState
     let isDark: Bool
 
-    @State private var measuredHeight: CGFloat = 560
-
     var body: some View {
         let s = state.strings
-        let accent = ViewTheme.accent(for: state.view, dark: isDark)
 
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
@@ -817,6 +827,20 @@ struct OpenDataSheet: View {
                     centeredRow("person.3.fill", ViewTheme.accent(for: .crowding, dark: isDark), ViewTheme.container(for: .crowding, dark: isDark), s.datasetCrowdingTitle, s.datasetCrowding)
                     centeredRow("chart.bar.fill", ViewTheme.accent(for: .attendance, dark: isDark), ViewTheme.container(for: .attendance, dark: isDark), s.datasetAttendanceTitle, s.datasetAttendance)
                     centeredRow("figure.walk", ViewTheme.accent(for: .movements, dark: isDark), ViewTheme.container(for: .movements, dark: isDark), s.datasetMovementsTitle, s.datasetMovements)
+                    Link(destination: URL(string: "https://opendata.comune.bologna.it")!) {
+                        HStack(spacing: 5) {
+                            Text(s.visitPortal)
+                                .font(.system(size: 12, weight: .semibold))
+                            Image(systemName: "arrow.up.right.square")
+                                .font(.system(size: 11.5, weight: .semibold))
+                        }
+                        .foregroundStyle(isDark ? Color(hex: 0xF5F7FC) : Color(hex: 0x141820))
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 5)
+                        .background(Color.primary.opacity(isDark ? 0.10 : 0.06), in: Capsule())
+                        .overlay(Capsule().strokeBorder(Color.primary.opacity(0.16), lineWidth: 1))
+                    }
+                    .padding(.top, 4)
                 }
 
                 modalCard(heading: s.externalWeatherTitle) {
@@ -836,43 +860,13 @@ struct OpenDataSheet: View {
                     }
                     .padding(.top, 4)
                 }
-
-                Link(destination: URL(string: "https://opendata.comune.bologna.it")!) {
-                    HStack(spacing: 8) {
-                        Text(s.visitPortal)
-                            .font(.system(size: 14, weight: .bold))
-                        Image(systemName: "arrow.up.right.square")
-                            .font(.system(size: 14, weight: .semibold))
-                    }
-                    .foregroundStyle(.white)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 44)
-                    .background(accent, in: Capsule())
-                }
-                .padding(.top, 2)
             }
             .padding(.horizontal, 18)
             .padding(.top, 20)
             .padding(.bottom, 18)
-            .background(
-                GeometryReader { geo in
-                    Color.clear.preference(key: OpenDataHeightKey.self, value: geo.size.height)
-                }
-            )
         }
         .scrollBounceBehavior(.basedOnSize)
-        .onPreferenceChange(OpenDataHeightKey.self) { h in
-            if h > 100 { measuredHeight = ceil(h) }
-        }
-        .presentationDetents([.height(measuredHeight), .large])
         .presentationDragIndicator(.visible)
-    }
-}
-
-private struct OpenDataHeightKey: PreferenceKey {
-    static var defaultValue: CGFloat = 560
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-        value = max(value, nextValue())
     }
 }
 
@@ -973,5 +967,351 @@ private func centeredRow(_ symbol: String, _ tint: Color, _ bg: Color, _ title: 
             Text(title).font(.subheadline.bold()).foregroundStyle(.primary)
             Text(desc).font(.caption).foregroundStyle(Color.primary.opacity(0.75))
         }
+    }
+}
+
+// --- 6. Weather & Air Quality Sheet (Google Maps-style details + 24h strip + EEA AQI) ---
+
+struct WeatherModalSheet: View {
+    let store: BolognaMapStore
+    let state: BolognaUiState
+    let isDark: Bool
+    let isDesktopLayout: Bool
+
+    @State private var measuredHeight: CGFloat = 560
+
+    private let eeaColors: [Color] = [
+        Color(hex: 0x22C55E),
+        Color(hex: 0x84CC16),
+        Color(hex: 0xF59E0B),
+        Color(hex: 0xF97316),
+        Color(hex: 0xEF4444),
+        Color(hex: 0xA855F7),
+    ]
+
+    var body: some View {
+        if let detail = state.activeWeatherDetail() {
+            let s = state.strings
+            let accent = ViewTheme.accent(for: state.view, dark: isDark)
+            let accentBg = ViewTheme.container(for: state.view, dark: isDark)
+            let precipColor = Color(hex: isDark ? 0x7DD3FC : 0x0284C7)
+            let primaryText = isDark ? Color(hex: 0xF5F7FC) : Color(hex: 0x141820)
+            let secondaryText = isDark ? Color(hex: 0xC8D0DF) : Color(hex: 0x3D4656)
+            let timeText = GeoMath.shared.formatTime(hour: state.hour, minute: state.minute, use24Hour: state.use24HourTime)
+
+            let formattedDate = s.formatDisplayDate(isoDate: detail.date)
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    // Header
+                    HStack(alignment: .top) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(s.weatherModalTitle)
+                                .font(.system(size: 19, weight: .bold))
+                                .foregroundStyle(primaryText)
+                            Text("Bologna · \(formattedDate) · \(timeText)")
+                                .font(.system(size: 12, weight: .semibold))
+                                .monospacedDigit()
+                                .foregroundStyle(secondaryText)
+                        }
+                        Spacer()
+                        Button { store.closeWeatherModal() } label: {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 13, weight: .bold))
+                                .foregroundStyle(.primary)
+                                .frame(width: 34, height: 34)
+                                .background(Color.primary.opacity(0.09), in: Circle())
+                                .overlay(Circle().strokeBorder(Color.primary.opacity(0.18), lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+                    }
+
+                    // Hero current-hour card
+                    modalCard(heading: nil) {
+                        HStack(spacing: 14) {
+                            Image(systemName: weatherSFSymbol(for: detail.active.category))
+                                .font(.system(size: 34, weight: .semibold))
+                                .foregroundStyle(weatherIconColor(for: detail.active.category, isDark: isDark))
+                                .frame(width: 44, height: 44)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(detail.active.tempLabel)
+                                    .font(.system(size: 28, weight: .heavy, design: .rounded))
+                                    .monospacedDigit()
+                                    .foregroundStyle(primaryText)
+                                Text(detail.active.conditionLabel)
+                                    .font(.system(size: 13.5, weight: .semibold))
+                                    .foregroundStyle(secondaryText)
+                            }
+                        }
+
+                        let minT = Int(round(detail.minTempC))
+                        let maxT = Int(round(detail.maxTempC))
+                        let activeP = detail.active.precipMm
+                        let totalP = detail.totalPrecipMm
+                        let isRainy = activeP >= 0.2 || totalP >= 0.2
+                        let precipText: String = {
+                            if activeP >= 0.2 {
+                                return String(format: "%.1f mm · %@ %.1f mm", activeP, s.weatherDayTotal, totalP)
+                            } else if totalP >= 0.2 {
+                                return String(format: "%@ %.1f mm", s.weatherDayTotal, totalP)
+                            }
+                            return s.weatherNoRain
+                        }()
+
+                        HStack(spacing: 8) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(s.weatherMinMax.uppercased())
+                                    .font(.system(size: 10, weight: .bold))
+                                    .foregroundStyle(secondaryText)
+                                Text("\(minT)° / \(maxT)°C")
+                                    .font(.system(size: 12.5, weight: .bold))
+                                    .monospacedDigit()
+                                    .foregroundStyle(primaryText)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 8)
+                            .background(Color.primary.opacity(isDark ? 0.08 : 0.05), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(s.weatherPrecipitation.uppercased())
+                                    .font(.system(size: 10, weight: .bold))
+                                    .foregroundStyle(secondaryText)
+                                Text(precipText)
+                                    .font(.system(size: 12.5, weight: .bold))
+                                    .monospacedDigit()
+                                    .foregroundStyle(isRainy ? precipColor : primaryText)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.8)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 8)
+                            .background(Color.primary.opacity(isDark ? 0.08 : 0.05), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        }
+                    }
+
+                    // 24-hour horizontal strip
+                    modalCard(heading: nil) {
+                        HStack(alignment: .firstTextBaseline) {
+                            Text(s.weatherHourlyTitle.uppercased())
+                                .font(.system(size: 11, weight: .bold))
+                                .tracking(0.4)
+                                .foregroundStyle(secondaryText)
+                            Spacer()
+                            Text(s.weatherTapHourHint)
+                                .font(.system(size: 10.5, weight: .medium))
+                                .foregroundStyle(secondaryText.opacity(0.8))
+                        }
+
+                        ScrollViewReader { proxy in
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 6) {
+                                    ForEach(detail.hours, id: \.hour) { item in
+                                        let isSel = item.hour == state.hour
+                                        Button {
+                                            store.setDateTime(date: state.date, hour: item.hour, minute: 0)
+                                        } label: {
+                                            VStack(spacing: 4) {
+                                                Text(GeoMath.shared.formatHourClock(hour: item.hour, use24Hour: state.use24HourTime))
+                                                    .font(.system(size: 10.5, weight: .bold))
+                                                    .monospacedDigit()
+                                                    .foregroundStyle(secondaryText)
+                                                Image(systemName: weatherSFSymbol(for: item.category))
+                                                    .font(.system(size: 16, weight: .semibold))
+                                                    .foregroundStyle(weatherIconColor(for: item.category, isDark: isDark))
+                                                    .frame(height: 20)
+                                                Text(item.tempLabel)
+                                                    .font(.system(size: 13, weight: .heavy))
+                                                    .monospacedDigit()
+                                                    .foregroundStyle(primaryText)
+                                                Text(item.precipLabel ?? " ")
+                                                    .font(.system(size: 9.5, weight: .semibold))
+                                                    .foregroundStyle(item.precipLabel != nil ? precipColor : .clear)
+                                                    .lineLimit(1)
+                                                if detail.hasAqi {
+                                                    Circle()
+                                                        .fill(item.aqiColorHex != 0 ? Color(hex: UInt32(item.aqiColorHex)) : .clear)
+                                                        .frame(width: 6, height: 6)
+                                                }
+                                            }
+                                            .frame(minWidth: 54)
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 8)
+                                            .background(
+                                                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                                    .fill(isSel ? accentBg.opacity(isDark ? 0.9 : 0.95) : Color.primary.opacity(isDark ? 0.08 : 0.05))
+                                            )
+                                            .overlay(
+                                                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                                    .strokeBorder(isSel ? accent : .clear, lineWidth: 1)
+                                            )
+                                        }
+                                        .buttonStyle(.plain)
+                                        .id(Int(item.hour))
+                                    }
+                                }
+                            }
+                            .onAppear {
+                                proxy.scrollTo(Int(state.hour), anchor: .center)
+                            }
+                        }
+                    }
+
+                    // European Air Quality Index card (Aug 2022+)
+                    if detail.hasAqi && detail.active.aqi >= 0 {
+                        let activeAqiColor = Color(hex: UInt32(detail.active.aqiColorHex))
+                        let aqiPeak = max(60, Int(detail.hours.map { $0.aqi }.max() ?? 60))
+
+                        modalCard(heading: nil) {
+                            HStack(alignment: .firstTextBaseline) {
+                                Text(s.weatherAqiTitle.uppercased())
+                                    .font(.system(size: 11, weight: .bold))
+                                    .tracking(0.4)
+                                    .foregroundStyle(secondaryText)
+                                Spacer()
+                                Text(s.weatherAqiScaleLabel)
+                                    .font(.system(size: 10.5, weight: .medium))
+                                    .foregroundStyle(secondaryText.opacity(0.8))
+                            }
+
+                            HStack(spacing: 12) {
+                                Text("\(detail.active.aqi)")
+                                    .font(.system(size: 17, weight: .heavy))
+                                    .monospacedDigit()
+                                    .foregroundStyle(.white)
+                                    .frame(minWidth: 42, minHeight: 36)
+                                    .padding(.horizontal, 10)
+                                    .background(activeAqiColor, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(detail.aqiRatingLabel ?? "")
+                                        .font(.system(size: 15, weight: .bold))
+                                        .foregroundStyle(primaryText)
+                                    Text("AQI \(detail.active.aqi) · \(timeText)")
+                                        .font(.system(size: 12, weight: .medium))
+                                        .monospacedDigit()
+                                        .foregroundStyle(secondaryText)
+                                }
+                            }
+
+                            // 6-tier EEA color scale with live marker
+                            let frac = min(max(Double(detail.active.aqi) / 120.0, 0.02), 0.98)
+                            GeometryReader { geo in
+                                ZStack(alignment: .leading) {
+                                    HStack(spacing: 2) {
+                                        ForEach(0..<eeaColors.count, id: \.self) { i in
+                                            eeaColors[i]
+                                        }
+                                    }
+                                    .frame(height: 7)
+                                    .clipShape(Capsule())
+
+                                    Circle()
+                                        .fill(isDark ? Color(hex: 0x161B26) : Color.white)
+                                        .overlay(Circle().strokeBorder(primaryText, lineWidth: 2.5))
+                                        .frame(width: 12, height: 12)
+                                        .offset(x: max(0, (geo.size.width - 12) * CGFloat(frac)))
+                                }
+                                .frame(height: 14)
+                            }
+                            .frame(height: 14)
+
+                            HStack {
+                                ForEach(["0", "20", "40", "60", "80", "100+"], id: \.self) { lbl in
+                                    Text(lbl)
+                                        .font(.system(size: 10, weight: .semibold))
+                                        .monospacedDigit()
+                                        .foregroundStyle(secondaryText)
+                                    if lbl != "100+" { Spacer() }
+                                }
+                            }
+
+                            // 24-hour AQI mini bar chart
+                            HStack(alignment: .bottom, spacing: 3) {
+                                ForEach(detail.hours, id: \.hour) { item in
+                                    let isSel = item.hour == state.hour
+                                    let hFrac = min(max(Double(max(0, item.aqi)) / Double(aqiPeak), 0.12), 1.0)
+                                    let barCol = item.aqiColorHex != 0
+                                        ? Color(hex: UInt32(item.aqiColorHex)).opacity(isSel ? 1.0 : 0.55)
+                                        : Color.primary.opacity(0.15)
+                                    Button {
+                                        store.setDateTime(date: state.date, hour: item.hour, minute: 0)
+                                    } label: {
+                                        VStack(spacing: 0) {
+                                            Spacer(minLength: 0)
+                                            RoundedRectangle(cornerRadius: 2.5, style: .continuous)
+                                                .fill(barCol)
+                                                .frame(height: CGFloat(hFrac) * 44.0)
+                                        }
+                                        .frame(maxWidth: .infinity, maxHeight: 44)
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                            .frame(height: 44)
+                            .padding(.top, 2)
+
+                            HStack {
+                                ForEach([0, 6, 12, 18, 23], id: \.self) { hr in
+                                    Text(GeoMath.shared.formatHourTick(hour: Int32(hr), use24Hour: state.use24HourTime))
+                                        .font(.system(size: 10, weight: .semibold))
+                                        .monospacedDigit()
+                                        .foregroundStyle(secondaryText)
+                                    if hr != 23 { Spacer() }
+                                }
+                            }
+                        }
+                    }
+
+                    Link(destination: URL(string: "https://open-meteo.com")!) {
+                        HStack(spacing: 4) {
+                            Text("\(s.weatherAttribution) (ERA5 & CAMS · CC BY 4.0)")
+                                .font(.system(size: 11, weight: .medium))
+                            Image(systemName: "arrow.up.right.square")
+                                .font(.system(size: 10.5))
+                        }
+                        .foregroundStyle(secondaryText)
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 2)
+                    }
+                }
+                .padding(.horizontal, 18)
+                .padding(.top, 20)
+                .padding(.bottom, 18)
+                .background(
+                    GeometryReader { geo in
+                        Color.clear.preference(key: WeatherModalHeightKey.self, value: geo.size.height)
+                    }
+                )
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .onPreferenceChange(WeatherModalHeightKey.self) { h in
+                if h > 100 { measuredHeight = ceil(h) }
+            }
+            .modifier(WeatherModalPresentationModifier(isDesktopLayout: isDesktopLayout, measuredHeight: measuredHeight))
+        }
+    }
+}
+
+private struct WeatherModalPresentationModifier: ViewModifier {
+    let isDesktopLayout: Bool
+    let measuredHeight: CGFloat
+
+    func body(content: Content) -> some View {
+        if isDesktopLayout {
+            content
+                .frame(minWidth: 440, idealWidth: 460, minHeight: 440, idealHeight: min(measuredHeight, 620))
+        } else {
+            content
+                .presentationDetents([.height(measuredHeight), .large])
+                .presentationDragIndicator(.visible)
+        }
+    }
+}
+
+private struct WeatherModalHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat = 560
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
     }
 }

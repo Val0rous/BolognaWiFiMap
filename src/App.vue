@@ -18,6 +18,7 @@ import BottomDock, { type DockSnackbar } from "@/components/BottomDock.vue";
 import BottomSheet from "@/components/BottomSheet.vue";
 import SettingsModal from "@/components/SettingsModal.vue";
 import OpenDataModal from "@/components/OpenDataModal.vue";
+import WeatherModal from "@/components/WeatherModal.vue";
 import GuideModal from "@/components/GuideModal.vue";
 import InstallBanner from "@/components/InstallBanner.vue";
 import InstallModal from "@/components/InstallModal.vue";
@@ -38,7 +39,7 @@ import {
   fetchYearlyStats,
   fetchYearlyWeather,
 } from "@/scripts/api";
-import { sampleActiveWeather } from "@/utils/weather";
+import { buildDailyWeatherDetail, sampleActiveWeather } from "@/utils/weather";
 import type { SelectedMovement } from "@/scripts/polygons";
 import { t } from "@/i18n";
 
@@ -78,6 +79,7 @@ watch(maps, (nextStyle) => {
 });
 const isSettingsOpen = ref(false);
 const isOpenDataOpen = ref(false);
+const isWeatherOpen = ref(false);
 const isLegalOpen = ref(initialLegalTab !== null);
 const legalTab = ref<LegalTab>(initialLegalTab ?? "privacy");
 const isGuideOpen = ref(initialLegalTab === null && !hasSeenGuide());
@@ -225,6 +227,7 @@ watchEffect(() => {
     hasSelection.value ||
     isSettingsOpen.value ||
     isOpenDataOpen.value ||
+    isWeatherOpen.value ||
     isGuideOpen.value ||
     isLegalOpen.value ||
     isInstallModalOpen.value;
@@ -375,6 +378,16 @@ const activeYearWeather = computed<YearlyWeatherPayload | null>(
 
 const activeWeather = computed(() =>
   sampleActiveWeather(
+    weatherByYear.value,
+    date.value,
+    hour.value,
+    minute.value,
+    settings.dataMode === "interpolated"
+  )
+);
+
+const activeWeatherDetail = computed(() =>
+  buildDailyWeatherDetail(
     weatherByYear.value,
     date.value,
     hour.value,
@@ -892,7 +905,7 @@ onBeforeUnmount(() => {
   />
 
   <InstallBanner
-    :suppressed="isGuideOpen || isSettingsOpen || isOpenDataOpen || isLegalOpen || hasSelection"
+    :suppressed="isGuideOpen || isSettingsOpen || isOpenDataOpen || isWeatherOpen || isLegalOpen || hasSelection"
   />
 
   <main>
@@ -943,6 +956,7 @@ onBeforeUnmount(() => {
       @update:yearly-slot-mode="yearlySlotMode = $event"
       @select-movement="handleSelectMovementFromSheet"
       @select-area="handleSelectAreaFromSheet"
+      @open-weather="isWeatherOpen = true"
     />
 
     <BottomDock
@@ -967,6 +981,7 @@ onBeforeUnmount(() => {
       @reset="handleResetToLatest"
       @jump-date="handleJumpToDate"
       @retry="loadDateData(date)"
+      @open-weather="isWeatherOpen = true"
     />
 
     <SettingsModal
@@ -975,6 +990,14 @@ onBeforeUnmount(() => {
       @open-about="handleOpenAboutFromSettings"
     />
     <OpenDataModal :open="isOpenDataOpen" @close="isOpenDataOpen = false" />
+    <WeatherModal
+      :open="isWeatherOpen"
+      :detail="activeWeatherDetail"
+      :selected-hour="hour"
+      :selected-minute="minute"
+      @close="isWeatherOpen = false"
+      @select-hour="handleHourFromChart"
+    />
     <GuideModal
       :open="isGuideOpen"
       :initial-tab="guideInitialTab"
