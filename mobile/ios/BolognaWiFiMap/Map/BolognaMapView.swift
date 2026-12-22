@@ -16,6 +16,7 @@ struct BolognaMapView: UIViewRepresentable {
     let requestedBearing: Double?
     let requestedBearingToken: Int
     let onBearingChanged: (Double) -> Void
+    let onCameraIdle: (Double, Double, Double) -> Void
     let onSelectArea: (String) -> Void
     let onSelectMovement: (String, String) -> Void
 
@@ -41,9 +42,10 @@ struct BolognaMapView: UIViewRepresentable {
         mapView.logoView.isHidden = true
         mapView.attributionButton.isHidden = true
 
+        let initCam = state.initialCamera
         mapView.setCenter(
-            CLLocationCoordinate2D(latitude: GeoMath.shared.BOLOGNA_LAT, longitude: GeoMath.shared.BOLOGNA_LON),
-            zoomLevel: GeoMath.shared.DEFAULT_ZOOM,
+            CLLocationCoordinate2D(latitude: initCam.lat, longitude: initCam.lon),
+            zoomLevel: initCam.zoom,
             animated: false
         )
 
@@ -270,6 +272,10 @@ struct BolognaMapView: UIViewRepresentable {
         func mapView(_ mapView: MLNMapView, regionDidChangeAnimated animated: Bool) {
             parent.onBearingChanged(mapView.direction)
             refreshEndpointOverlays(state: latestState)
+            if !latestState.hasSelection && savedCamera == nil {
+                let c = mapView.centerCoordinate
+                parent.onCameraIdle(c.latitude, c.longitude, mapView.zoomLevel)
+            }
         }
 
         func pushGeoJson(state: BolognaUiState) {

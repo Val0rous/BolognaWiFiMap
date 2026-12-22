@@ -24,6 +24,7 @@ import dev.valorous.bolognawifimap.shared.model.MediansMap
 import dev.valorous.bolognawifimap.shared.model.MovementPathMode
 import dev.valorous.bolognawifimap.shared.model.MovementsMap
 import dev.valorous.bolognawifimap.shared.model.PickerTab
+import dev.valorous.bolognawifimap.shared.model.SavedMapCamera
 import dev.valorous.bolognawifimap.shared.model.SelectedMovement
 import dev.valorous.bolognawifimap.shared.model.SnackbarAction
 import dev.valorous.bolognawifimap.shared.model.StreetRoutesBundle
@@ -122,6 +123,7 @@ data class BolognaUiState(
     val legalTab: LegalTab = LegalTab.Privacy,
     val showLayerPicker: Boolean = false,
     val cameraRestoreToken: Int = 0,
+    val initialCamera: SavedMapCamera = SavedMapCamera(),
 ) {
     val interpolated: Boolean get() = settings.dataMode == DataDisplayMode.Interpolated
     val isContinuousTime: Boolean get() = interpolated && settings.timeScrubMode == TimeScrubMode.Continuous
@@ -213,6 +215,17 @@ class BolognaMapStore(
         val savedSettings = storage.getString(SETTINGS_KEY)?.let {
             runCatching { json.decodeFromString(AppSettings.serializer(), it) }.getOrNull()
         } ?: AppSettings()
+        val savedCamera = storage.getString(CAMERA_KEY)?.let { raw ->
+            runCatching { json.decodeFromString(SavedMapCamera.serializer(), raw) }.getOrNull()
+        }?.let { cam ->
+            if (cam.lat.isFinite() && cam.lon.isFinite() && cam.zoom.isFinite()) {
+                SavedMapCamera(
+                    lat = cam.lat.coerceIn(44.37, 44.63),
+                    lon = cam.lon.coerceIn(11.13, 11.57),
+                    zoom = cam.zoom.coerceIn(10.5, 19.0),
+                )
+            } else null
+        } ?: SavedMapCamera(GeoMath.BOLOGNA_LAT, GeoMath.BOLOGNA_LON, GeoMath.DEFAULT_ZOOM)
         val seenGuide = storage.getString(SEEN_GUIDE_KEY) == "1"
         val locale = savedSettings.locale ?: PlatformContext.systemLocale()
         val initialDate = computeLatestExpectedDate(ViewType.Crowding)
@@ -220,6 +233,8 @@ class BolognaMapStore(
         val minute = if (savedSettings.dataMode == DataDisplayMode.Interpolated) m else 0
 
         return BolognaUiState(
+            view = ViewType.Areas, // Always open fresh on Areas view
+            mapStyle = savedSettings.mapStyle,
             date = initialDate,
             hour = h,
             minute = minute,
@@ -230,6 +245,7 @@ class BolognaMapStore(
             effectiveLocale = locale,
             strings = Strings.forLocale(locale),
             showGuide = !seenGuide,
+            initialCamera = savedCamera,
         )
     }
 
@@ -322,7 +338,21 @@ class BolognaMapStore(
     }
 
     fun setMapStyle(style: MapStyleType) {
+        updateSettings { it.copy(mapStyle = style) }
         _state.update { it.copy(mapStyle = style, showLayerPicker = false) }
+    }
+
+    /** Persist the user's current map center & zoom so reopening resumes where they left off. */
+    fun saveMapCamera(lat: Double, lon: Double, zoom: Double) {
+        if (!lat.isFinite() || !lon.isFinite() || !zoom.isFinite()) return
+        val clamped = SavedMapCamera(
+            lat = ((lat.coerceIn(44.37, 44.63)) * 100_000.0).roundToInt() / 100_000.0,
+            lon = ((lon.coerceIn(11.13, 11.57)) * 100_000.0).roundToInt() / 100_000.0,
+            zoom = ((zoom.coerceIn(10.5, 19.0)) * 100.0).roundToInt() / 100.0,
+        )
+        runCatching {
+            storage.putString(CAMERA_KEY, json.encodeToString(SavedMapCamera.serializer(), clamped))
+        }
     }
 
     fun toggleLayerPicker() {
@@ -1108,6 +1138,7 @@ class BolognaMapStore(
 
     companion object {
         private const val SETTINGS_KEY = "app_settings_v1"
+        private const val CAMERA_KEY = "map_camera_v1"
         private const val SEEN_GUIDE_KEY = "seen_guide_v1"
 
         /**

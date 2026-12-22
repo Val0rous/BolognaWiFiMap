@@ -1,11 +1,19 @@
 import { computed, reactive, watch } from "vue";
+import Maps, { type MapsType } from "@/utils/maps";
 
 export type DataDisplayMode = "raw" | "interpolated";
 export type TimeScrubMode = "continuous" | "discrete";
 export type MovementPathMode = "arteries" | "hybrid" | "arcs";
 export type TimelapseSpeed = 0.5 | 1 | 2;
 
+export interface SavedMapCamera {
+  lat: number;
+  lon: number;
+  zoom: number;
+}
+
 export interface AppSettings {
+  mapStyle: MapsType;
   dataMode: DataDisplayMode;
   timeScrubMode: TimeScrubMode;
   movementPathMode: MovementPathMode;
@@ -16,9 +24,48 @@ export interface AppSettings {
 }
 
 const STORAGE_KEY = "bologna-wifi-map-settings";
+const CAMERA_STORAGE_KEY = "bologna-wifi-map-camera";
+
+const DEFAULT_CAMERA: SavedMapCamera = { lat: 44.4949, lon: 11.3426, zoom: 12.6 };
+
+export function loadSavedMapCamera(): SavedMapCamera {
+  try {
+    const raw = localStorage.getItem(CAMERA_STORAGE_KEY);
+    if (!raw) return { ...DEFAULT_CAMERA };
+    const parsed = JSON.parse(raw) as Partial<SavedMapCamera>;
+    const lat = Number(parsed.lat);
+    const lon = Number(parsed.lon);
+    const zoom = Number(parsed.zoom);
+    if (!Number.isFinite(lat) || !Number.isFinite(lon) || !Number.isFinite(zoom)) {
+      return { ...DEFAULT_CAMERA };
+    }
+    return {
+      lat: Math.min(44.63, Math.max(44.37, lat)),
+      lon: Math.min(11.57, Math.max(11.13, lon)),
+      zoom: Math.min(19.0, Math.max(10.5, zoom)),
+    };
+  } catch {
+    return { ...DEFAULT_CAMERA };
+  }
+}
+
+export function saveMapCamera(lat: number, lon: number, zoom: number): void {
+  if (!Number.isFinite(lat) || !Number.isFinite(lon) || !Number.isFinite(zoom)) return;
+  try {
+    const payload: SavedMapCamera = {
+      lat: Math.round(Math.min(44.63, Math.max(44.37, lat)) * 100_000) / 100_000,
+      lon: Math.round(Math.min(11.57, Math.max(11.13, lon)) * 100_000) / 100_000,
+      zoom: Math.round(Math.min(19.0, Math.max(10.5, zoom)) * 100) / 100,
+    };
+    localStorage.setItem(CAMERA_STORAGE_KEY, JSON.stringify(payload));
+  } catch {
+    // Ignore storage write errors
+  }
+}
 
 function loadSettings(): AppSettings {
   const defaults: AppSettings = {
+    mapStyle: Maps.Default,
     dataMode: "interpolated",
     timeScrubMode: "continuous",
     movementPathMode: "arteries",
@@ -32,6 +79,10 @@ function loadSettings(): AppSettings {
     if (!raw) return defaults;
     const parsed = JSON.parse(raw) as Partial<AppSettings>;
     return {
+      mapStyle:
+        parsed.mapStyle === Maps.Satellite || parsed.mapStyle === Maps.Terrain
+          ? parsed.mapStyle
+          : Maps.Default,
       dataMode: parsed.dataMode === "raw" ? "raw" : "interpolated",
       timeScrubMode: parsed.timeScrubMode === "discrete" ? "discrete" : "continuous",
       movementPathMode:

@@ -86,6 +86,7 @@ fun BolognaMapView(
     zoomInToken: Int,
     zoomOutToken: Int,
     onBearingChanged: (Double) -> Unit,
+    onCameraIdle: (Double, Double, Double) -> Unit = { _, _, _ -> },
     onSelectArea: (String) -> Unit,
     onSelectMovement: (String, String) -> Unit,
     modifier: Modifier = Modifier,
@@ -326,9 +327,10 @@ fun BolognaMapView(
                         isLogoEnabled = false
                         isAttributionEnabled = false // Attributions live inside Guide -> About
                     }
+                    val initCam = latestState.initialCamera
                     map.cameraPosition = CameraPosition.Builder()
-                        .target(LatLng(GeoMath.BOLOGNA_LAT, GeoMath.BOLOGNA_LON))
-                        .zoom(GeoMath.DEFAULT_ZOOM)
+                        .target(LatLng(initCam.lat, initCam.lon))
+                        .zoom(initCam.zoom)
                         .build()
 
                     map.addOnCameraMoveStartedListener {
@@ -338,6 +340,14 @@ fun BolognaMapView(
                     map.addOnCameraMoveListener {
                         onBearingChanged(map.cameraPosition.bearing)
                         refreshEndpointPins(map, latestState)
+                    }
+
+                    map.addOnCameraIdleListener {
+                        val pos = map.cameraPosition
+                        val target = pos.target
+                        if (target != null && !latestState.hasSelection && savedCameraBeforeSelection == null) {
+                            onCameraIdle(target.latitude, target.longitude, pos.zoom)
+                        }
                     }
 
                     fun findAreaAtScreenPoint(screenPt: PointF, st: BolognaUiState): String? {

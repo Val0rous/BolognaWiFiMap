@@ -69,7 +69,10 @@ function pathForLegalTab(tab: LegalTab): string {
 const initialLegalTab =
   typeof window !== "undefined" ? legalTabFromPath(window.location.pathname) : null;
 
-const maps = ref<MapsType>(Maps.Default);
+const maps = ref<MapsType>(settings.mapStyle);
+watch(maps, (nextStyle) => {
+  settings.mapStyle = nextStyle;
+});
 const isSettingsOpen = ref(false);
 const isOpenDataOpen = ref(false);
 const isLegalOpen = ref(initialLegalTab !== null);

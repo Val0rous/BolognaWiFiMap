@@ -14,7 +14,7 @@ import MapCompass from "@/components/MapCompass.vue";
 import View, { type ViewType } from "@/utils/views";
 import Maps, { type MapsType } from "@/utils/maps";
 import { isDark } from "@/utils/theme";
-import { settings } from "@/utils/settings";
+import { loadSavedMapCamera, saveMapCamera, settings } from "@/utils/settings";
 import { canShowInstallButton, triggerInstallAction } from "@/utils/pwa";
 import { getMapStyle } from "@/scripts/mapStyles";
 import {
@@ -1308,11 +1308,12 @@ function fitMovementBounds(fromId: string, toId: string) {
 onMounted(() => {
   if (!mapContainer.value) return;
 
+  const initCam = loadSavedMapCamera();
   const m = new maplibregl.Map({
     container: mapContainer.value,
     style: getMapStyle(props.maps, isDark.value, settings.skyline3d),
-    center: [11.3426, 44.4949],
-    zoom: 12.6,
+    center: [initCam.lon, initCam.lat],
+    zoom: initCam.zoom,
     pitch: settings.skyline3d ? 48 : 0,
     minZoom: 10.5,
     maxZoom: 19,
@@ -1339,7 +1340,13 @@ onMounted(() => {
   };
   m.on("rotate", syncCameraOrientation);
   m.on("pitch", syncCameraOrientation);
-  m.on("moveend", syncCameraOrientation);
+  m.on("moveend", () => {
+    syncCameraOrientation();
+    if (!props.selectedAreaId && !props.selectedMovement && savedCamera === null) {
+      const c = m.getCenter();
+      saveMapCamera(c.lat, c.lng, m.getZoom());
+    }
+  });
 
   map.value = m;
 

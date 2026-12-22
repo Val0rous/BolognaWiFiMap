@@ -202,6 +202,7 @@ enum class GuideTab {
 data class AppSettings(
     val theme: ThemeMode = ThemeMode.System,
     val locale: AppLocale? = null, // null = follow device language
+    val mapStyle: MapStyleType = MapStyleType.Default,
     val dataMode: DataDisplayMode = DataDisplayMode.Interpolated,
     val timeScrubMode: TimeScrubMode = TimeScrubMode.Continuous,
     val movementPathMode: MovementPathMode = MovementPathMode.Arteries,
@@ -209,6 +210,13 @@ data class AppSettings(
     val is3d: Boolean = false,
     val ambientAnimations: Boolean = true,
     val timelapseSpeed: Double = 1.0,
+)
+
+@Serializable
+data class SavedMapCamera(
+    val lat: Double = 44.4949,
+    val lon: Double = 11.3426,
+    val zoom: Double = 12.6,
 )
 
 data class SelectedMovement(

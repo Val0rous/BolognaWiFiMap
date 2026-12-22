@@ -1,24 +1,46 @@
 package dev.valorous.bolognawifimap.shared.platform
 
 import android.content.Context
-import android.content.SharedPreferences
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.SharedPreferencesMigration
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
 import dev.valorous.bolognawifimap.shared.model.AppLocale
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.serialization.kotlinx.json.json
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import java.io.File
 import java.security.MessageDigest
 import java.util.Calendar
 import java.util.Locale
 import java.util.TimeZone
+import java.util.concurrent.ConcurrentHashMap
+
+private val Context.bolognaDataStore: DataStore<Preferences> by preferencesDataStore(
+    name = "bwfm_datastore",
+    produceMigrations = { ctx -> listOf(SharedPreferencesMigration(ctx, "bwfm_settings")) },
+)
 
 private var appContext: Context? = null
+private var dataStoreKv: AndroidDataStoreKeyValueStorage? = null
 
 /** Must be called once from `MainActivity.onCreate` or `Application.onCreate`. */
 fun initAndroidPlatform(context: Context) {
-    appContext = context.applicationContext
+    val ctx = context.applicationContext
+    appContext = ctx
+    if (dataStoreKv == null) {
+        dataStoreKv = AndroidDataStoreKeyValueStorage(ctx.bolognaDataStore)
+    }
 }
 
 private class AndroidDiskCache(private val dir: File) : DiskCache {
@@ -61,10 +83,37 @@ private class AndroidDiskCache(private val dir: File) : DiskCache {
     }
 }
 
-private class AndroidKeyValueStorage(private val prefs: SharedPreferences) : KeyValueStorage {
-    override fun getString(key: String): String? = prefs.getString(key, null)
+/**
+ * Jetpack Preferences DataStore-backed KeyValueStorage:
+ * hydrates an in-memory snapshot once on startup for instant synchronous reads, and writes
+ * updates asynchronously to DataStore on Dispatchers.IO with automatic SharedPreferences migration.
+ */
+private class AndroidDataStoreKeyValueStorage(
+    private val dataStore: DataStore<Preferences>,
+) : KeyValueStorage {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val cache = ConcurrentHashMap<String, String>()
+
+    init {
+        runCatching {
+            val prefs = runBlocking(Dispatchers.IO) { dataStore.data.first() }
+            for ((k, v) in prefs.asMap()) {
+                if (v is String) cache[k.name] = v
+            }
+        }
+    }
+
+    override fun getString(key: String): String? = cache[key]
+
     override fun putString(key: String, value: String) {
-        prefs.edit().putString(key, value).apply()
+        cache[key] = value
+        scope.launch {
+            runCatching {
+                dataStore.edit { prefs ->
+                    prefs[stringPreferencesKey(key)] = value
+                }
+            }
+        }
     }
 }
 
@@ -94,8 +143,9 @@ actual object PlatformContext {
     }
 
     actual fun createKeyValueStorage(): KeyValueStorage {
+        dataStoreKv?.let { return it }
         val ctx = appContext ?: return MemoryKeyValueStorage
-        return AndroidKeyValueStorage(ctx.getSharedPreferences("bwfm_settings", Context.MODE_PRIVATE))
+        return AndroidDataStoreKeyValueStorage(ctx.bolognaDataStore).also { dataStoreKv = it }
     }
 
     actual fun nowEpochMs(): Long = System.currentTimeMillis()

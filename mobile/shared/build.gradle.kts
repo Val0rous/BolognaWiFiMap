@@ -38,6 +38,7 @@ kotlin {
         androidMain.dependencies {
             implementation(libs.ktor.client.okhttp)
             implementation(libs.kotlinx.coroutines.android)
+            implementation(libs.androidx.datastore.preferences)
         }
 
         appleMain.dependencies {

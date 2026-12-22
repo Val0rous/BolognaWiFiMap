@@ -63,6 +63,7 @@ fun BolognaWiFiMapApp(
             zoomInToken = zoomInToken,
             zoomOutToken = zoomOutToken,
             onBearingChanged = { mapBearing = it },
+            onCameraIdle = { lat, lon, zoom -> store.saveMapCamera(lat, lon, zoom) },
             onSelectArea = { store.selectArea(it) },
             onSelectMovement = { from, to -> store.selectMovement(from, to) },
         )

@@ -43,6 +43,7 @@ struct ContentView: View {
                 requestedBearing: requestedBearing,
                 requestedBearingToken: requestedBearingToken,
                 onBearingChanged: { bearing = $0 },
+                onCameraIdle: { lat, lon, zoom in store.saveMapCamera(lat: lat, lon: lon, zoom: zoom) },
                 onSelectArea: { store.selectArea(zoneId: $0) },
                 onSelectMovement: { from, to in store.selectMovement(fromId: from, toId: to) }
             )
