@@ -19,13 +19,18 @@ const it: MessageSchema = {
       "Gli Open Data sono dati pubblici rilasciati liberamente dalle istituzioni con licenze aperte, così che chiunque possa consultarli, analizzarli, verificarli e costruirci servizi senza restrizioni.",
     bolognaDetail:
       "Ogni metrica su questa mappa proviene direttamente dagli Open Data del Wi-Fi pubblico del Comune di Bologna, già anonimizzati e aggregati per zona prima della pubblicazione. I dati coprono 81 aree cittadine dal 2021 e vengono sincronizzati ogni giorno, ma non sono in tempo reale: vengono pubblicati alla fonte con 2–4 giorni di ritardo.",
-    datasetsTitle: "Dataset che alimentano la mappa",
+    datasetsTitle: "Open Data Comune di Bologna",
     datasetCrowdingTitle: "Affollamento",
     datasetCrowding: "Presenza media simultanea rilevata ogni ora all'interno di ciascuna area Wi-Fi.",
     datasetAttendanceTitle: "Affluenza",
     datasetAttendance: "Passaggi orari complessivi registrati in ogni zona di copertura pubblica.",
     datasetMovementsTitle: "Matrice Spostamenti",
     datasetMovements: "Transiti orari e tempi mediani di percorrenza registrati tra coppie di zone.",
+    externalWeatherTitle: "Fonte Meteo Aggiuntiva",
+    datasetWeatherTitle: "Meteo Storico e Qualità dell'Aria (Open-Meteo)",
+    datasetWeather:
+      "Temperatura oraria, precipitazioni, condizioni meteo e indice europeo AQI su Bologna dagli archivi indipendenti ERA5 e CAMS di Open-Meteo (CC BY 4.0).",
+    visitOpenMeteo: "Visita Open-Meteo",
     visitPortal: "Visita Open Data Bologna",
   },
   guide: {
@@ -234,7 +239,7 @@ const it: MessageSchema = {
       "Questo è un progetto civico ed educativo indipendente e non è affiliato né sponsorizzato dal Comune di Bologna. I dati sono forniti 'così come sono' secondo pubblicazione alla fonte (in genere con 2–4 giorni di ritardo) e possono contenere lacune o arrotondamenti. Non vanno usati per scopi critici o commerciali.",
     termsThirdPartyTitle: "Licenze di terze parti",
     termsThirdPartyBody:
-      "I dataset pubblici (Open Data Comune di Bologna, AGEA Regione Emilia-Romagna) e le librerie open-source (MapLibre GL JS, Protomaps, OpenStreetMap, Mapterhorn, Vue, Hono) restano regolati dalle rispettive licenze aperte.",
+      "I dataset pubblici (Open Data Comune di Bologna, AGEA Regione Emilia-Romagna, Open-Meteo CC BY 4.0) e le librerie open-source (MapLibre GL JS, Protomaps, OpenStreetMap, Mapterhorn, Vue, Hono) restano regolati dalle rispettive licenze aperte.",
     termsContactTitle: "Contatti e segnalazioni",
     termsContactBody:
       "Hai suggerimenti, hai trovato un bug o vuoi richiedere informazioni sulla licenza? Apri una segnalazione direttamente su GitHub.",
@@ -244,7 +249,7 @@ const it: MessageSchema = {
       "Bologna Wi-Fi Map non sarebbe stato possibile senza gli Open Data pubblici e le straordinarie community open-source della cartografia e del web.",
     thanksOpenDataTitle: "Open Data pubblici",
     thanksOpenDataBody:
-      "Grazie al team Open Data del Comune di Bologna per mantenere dal 2021 dataset pubblici e leggibili sul Wi-Fi cittadino, e al Geoportale della Regione Emilia-Romagna e AGEA per le ortofoto ad alta risoluzione a 20 cm/px.",
+      "Grazie al team Open Data del Comune di Bologna per mantenere dal 2021 dataset pubblici e leggibili sul Wi-Fi cittadino, a Open-Meteo per i dati meteo storici aperti, e al Geoportale della Regione Emilia-Romagna e AGEA per le ortofoto ad alta risoluzione a 20 cm/px.",
     thanksMapsTitle: "Community della cartografia aperta",
     thanksMapsBody:
       "Un sentito grazie ai contributori di OpenStreetMap nel mondo, a Protomaps per lo standard PMTiles e le mappe vettoriali, a Mapterhorn per i dati altimetrici 3D e a MapLibre GL JS per il motore cartografico GPU aperto.",
@@ -278,6 +283,25 @@ const it: MessageSchema = {
     iosStep2: "Scorri e seleziona 'Aggiungi alla schermata Home'",
     genericBrowserHint: "Apri il menu del browser e seleziona 'Installa app' o 'Aggiungi al Dock'.",
     maybeLater: "Magari più tardi",
+  },
+  weather: {
+    clear: "Sereno",
+    partlyCloudy: "Parzialmente nuvoloso",
+    cloudy: "Nuvoloso",
+    fog: "Nebbia",
+    drizzle: "Pioggerella",
+    rain: "Pioggia",
+    snow: "Neve",
+    storm: "Temporale",
+    rainyDay: "Giornata piovosa",
+    aqiPrefix: "AQI",
+    aqiGood: "Buona",
+    aqiFair: "Discreta",
+    aqiModerate: "Moderata",
+    aqiPoor: "Scarsa",
+    aqiVeryPoor: "Molto scarsa",
+    aqiExtremelyPoor: "Pessima",
+    attribution: "Dati meteo e aria da Open-Meteo.com",
   },
   popup: {
     value: "Valore",

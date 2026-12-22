@@ -4,6 +4,8 @@ import View, { type ViewType } from "@/utils/views";
 import { t } from "@/i18n";
 import TimeMachine from "./TimeMachine.vue";
 import Navbar from "./Navbar.vue";
+import WeatherBadge from "./WeatherBadge.vue";
+import type { ActiveWeatherSample } from "@/utils/weather";
 import IconMap from "@/components/icons/IconMap.vue";
 import IconCrowding from "@/components/icons/IconCrowding.vue";
 import IconAttendance from "@/components/icons/IconAttendance.vue";
@@ -30,6 +32,7 @@ const props = defineProps<{
   hourlyActivity: { epochMs: number; value: number }[];
   weekdayBaseline?: (number[] | null)[];
   yearlyActivity: { epochMs: number; value: number }[];
+  weather?: ActiveWeatherSample | null;
   snackbar: DockSnackbar | null;
 }>();
 
@@ -157,6 +160,10 @@ const snackbarIconComponent = computed(() => {
           </button>
         </div>
       </Transition>
+
+      <div v-if="weather" class="dock-weather-row">
+        <WeatherBadge :weather="weather" />
+      </div>
 
       <div class="bottom-dock-surface">
         <TimeMachine
@@ -328,6 +335,14 @@ const snackbarIconComponent = computed(() => {
 .snackbar-pop-leave-to {
   opacity: 0;
   transform: translateY(10px) scale(0.96);
+}
+
+.dock-weather-row {
+  width: 100%;
+  display: flex;
+  justify-content: flex-start;
+  padding: 0 4px;
+  pointer-events: none;
 }
 
 .bottom-dock-surface {

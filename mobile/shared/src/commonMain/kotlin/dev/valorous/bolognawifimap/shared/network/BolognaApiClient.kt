@@ -10,6 +10,7 @@ import dev.valorous.bolognawifimap.shared.model.StreetRoutesBundle
 import dev.valorous.bolognawifimap.shared.model.WeekdayArcsPayload
 import dev.valorous.bolognawifimap.shared.model.WeekdayZonesPayload
 import dev.valorous.bolognawifimap.shared.model.YearlyStatsPayload
+import dev.valorous.bolognawifimap.shared.model.YearlyWeatherPayload
 import dev.valorous.bolognawifimap.shared.platform.DiskCache
 import dev.valorous.bolognawifimap.shared.platform.PlatformContext
 import io.ktor.client.HttpClient
@@ -208,6 +209,24 @@ class BolognaApiClient(
 
         val result = env.results?.takeIf { env.success && it.dayCount > 0 } ?: return null
         writeCache(key, result, WeekdayArcsPayload.serializer(), TTL_WEEKDAY_PROFILES)
+        return result
+    }
+
+    suspend fun fetchYearlyWeather(year: Int): YearlyWeatherPayload? {
+        val key = "/api/yearly?weather=$year"
+        readCache(key, YearlyWeatherPayload.serializer())?.takeIf { payload ->
+            payload.days.isNotEmpty() && (year < 2023 || payload.days.values.any { it.q != null })
+        }?.let { return it }
+
+        val text = getText(key) ?: return null
+        val env = runCatching {
+            json.decodeFromString(ApiEnvelope.serializer(YearlyWeatherPayload.serializer()), text)
+        }.getOrNull() ?: return null
+
+        val result = env.results?.takeIf { env.success && it.days.isNotEmpty() } ?: return null
+        val isPastYear = year < PlatformContext.currentUtcYear()
+        val ttl = if (isPastYear) TTL_HISTORICAL_YEAR else TTL_CURRENT_YEAR
+        writeCache(key, result, YearlyWeatherPayload.serializer(), ttl)
         return result
     }
 

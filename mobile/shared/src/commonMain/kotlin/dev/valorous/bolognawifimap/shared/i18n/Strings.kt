@@ -2,6 +2,7 @@ package dev.valorous.bolognawifimap.shared.i18n
 
 import dev.valorous.bolognawifimap.shared.model.AppLocale
 import dev.valorous.bolognawifimap.shared.model.ViewType
+import dev.valorous.bolognawifimap.shared.model.WeatherCategory
 
 /**
  * Bilingual English & Italian copy mirroring `src/frontend/i18n/en.ts` and `it.ts`.
@@ -30,6 +31,10 @@ data class AppStrings(
     val datasetAttendance: String,
     val datasetMovementsTitle: String,
     val datasetMovements: String,
+    val externalWeatherTitle: String,
+    val datasetWeatherTitle: String,
+    val datasetWeather: String,
+    val visitOpenMeteo: String,
     val visitPortal: String,
     // Guide & About
     val guideTitle: String,
@@ -211,6 +216,22 @@ data class AppStrings(
     val thanksEcosystemTitle: String,
     val thanksEcosystemBody: String,
     val close: String,
+    // Weather
+    val weatherClear: String,
+    val weatherPartlyCloudy: String,
+    val weatherCloudy: String,
+    val weatherFog: String,
+    val weatherDrizzle: String,
+    val weatherRain: String,
+    val weatherSnow: String,
+    val weatherStorm: String,
+    val aqiGood: String,
+    val aqiFair: String,
+    val aqiModerate: String,
+    val aqiPoor: String,
+    val aqiVeryPoor: String,
+    val aqiExtremelyPoor: String,
+    val weatherAttribution: String,
 ) {
     fun viewName(view: ViewType): String = when (view) {
         ViewType.Areas -> viewAreas
@@ -236,6 +257,29 @@ data class AppStrings(
 
     fun formatFetchError(date: String): String =
         fetchErrorTemplate.replace("{date}", date)
+
+    fun weatherLabel(category: WeatherCategory): String = when (category) {
+        WeatherCategory.ClearDay, WeatherCategory.ClearNight -> weatherClear
+        WeatherCategory.PartlyCloudyDay, WeatherCategory.PartlyCloudyNight -> weatherPartlyCloudy
+        WeatherCategory.Cloudy -> weatherCloudy
+        WeatherCategory.Fog -> weatherFog
+        WeatherCategory.Drizzle -> weatherDrizzle
+        WeatherCategory.Rain -> weatherRain
+        WeatherCategory.Snow -> weatherSnow
+        WeatherCategory.Storm -> weatherStorm
+    }
+
+    fun formatAqiLabel(aqi: Int): String {
+        val rating = when {
+            aqi <= 20 -> aqiGood
+            aqi <= 40 -> aqiFair
+            aqi <= 60 -> aqiModerate
+            aqi <= 80 -> aqiPoor
+            aqi <= 100 -> aqiVeryPoor
+            else -> aqiExtremelyPoor
+        }
+        return "AQI $aqi $rating"
+    }
 }
 
 object Strings {
@@ -255,13 +299,17 @@ object Strings {
         openDataTitle = "What is Open Data?",
         openDataIntro = "Open Data is public information published freely by institutions under open licenses, so anyone can access, analyze, verify, and build services on top of it without restrictions.",
         openDataBolognaDetail = "Every metric on this map comes directly from Comune di Bologna's public Wi-Fi Open Data, already anonymized and aggregated by zone before publication. Measurements span 81 city areas since 2021 and sync daily, though they are not live: upstream datasets are published with a 2 to 4 day delay.",
-        openDataDatasetsTitle = "Datasets powering this map",
+        openDataDatasetsTitle = "Comune di Bologna Open Data",
         datasetCrowdingTitle = "Crowding (Affollamento)",
         datasetCrowding = "Average simultaneous presence measured inside each Wi-Fi area every hour.",
         datasetAttendanceTitle = "Attendance (Affluenza)",
         datasetAttendance = "Total hourly footfall passing through each public coverage zone.",
         datasetMovementsTitle = "Movements Matrix (Matrice Spostamenti)",
         datasetMovements = "Hourly trips and median travel times recorded between pairs of zones.",
+        externalWeatherTitle = "Additional Weather Source",
+        datasetWeatherTitle = "Historical Weather & Air Quality (Open-Meteo)",
+        datasetWeather = "Hourly Bologna temperature, rainfall, sky conditions, and European AQI from Open-Meteo's independent ERA5 and CAMS archives (CC BY 4.0).",
+        visitOpenMeteo = "Visit Open-Meteo",
         visitPortal = "Visit Open Data Bologna",
         guideTitle = "Bologna Wi-Fi Map Guide",
         tabGuide = "Guide",
@@ -424,19 +472,34 @@ object Strings {
         termsDisclaimerTitle = "Informational use & disclaimer",
         termsDisclaimerBody = "This is an independent civic and educational project and is not affiliated with or endorsed by Comune di Bologna. Data is provided 'as is' as published upstream (typically with a 2–4 day delay) and may include sensor gaps or rounding. Do not rely on it for safety-critical or commercial decisions.",
         termsThirdPartyTitle = "Third-party licenses",
-        termsThirdPartyBody = "Public datasets (Comune di Bologna Open Data, AGEA Regione Emilia-Romagna) and open-source libraries (MapLibre Native, Protomaps, OpenStreetMap, Mapterhorn, Kotlin, Ktor) remain governed by their respective open licenses.",
+        termsThirdPartyBody = "Public datasets (Comune di Bologna Open Data, AGEA Regione Emilia-Romagna, Open-Meteo CC BY 4.0) and open-source libraries (MapLibre Native, Protomaps, OpenStreetMap, Mapterhorn, Kotlin, Ktor) remain governed by their respective open licenses.",
         termsContactTitle = "Contact & Bug Reports",
         termsContactBody = "Have feedback, noticed a bug, or want to get in touch regarding licensing? Open an issue directly on GitHub.",
         openGithubIssues = "Open GitHub Issues",
         thanksTitle = "Thank You & Acknowledgements",
         thanksIntro = "Bologna Wi-Fi Map wouldn't exist without open public data and the extraordinary open-source mapping communities.",
         thanksOpenDataTitle = "Public Open Data",
-        thanksOpenDataBody = "Thank you to Comune di Bologna's Open Data team for maintaining public, machine-readable urban Wi-Fi datasets since 2021, and to Regione Emilia-Romagna Geoportale & AGEA for high-resolution 20 cm/px aerial orthophotos.",
+        thanksOpenDataBody = "Thank you to Comune di Bologna's Open Data team for maintaining public, machine-readable urban Wi-Fi datasets since 2021, to Open-Meteo for open historical weather reanalysis, and to Regione Emilia-Romagna Geoportale & AGEA for high-resolution 20 cm/px aerial orthophotos.",
         thanksMapsTitle = "Open Mapping Community",
         thanksMapsBody = "Deep gratitude to OpenStreetMap contributors around the world, Protomaps for the PMTiles specification and vector basemaps, Mapterhorn for open terrain elevation tiles, and MapLibre Native for GPU-accelerated open cartography.",
         thanksEcosystemTitle = "Open-Source Tools",
         thanksEcosystemBody = "Built on the shoulders of Kotlin Multiplatform, Jetpack Compose, SwiftUI, Ktor, Hono, and the broader open-source ecosystem.",
         close = "Close",
+        weatherClear = "Clear sky",
+        weatherPartlyCloudy = "Partly cloudy",
+        weatherCloudy = "Overcast",
+        weatherFog = "Fog",
+        weatherDrizzle = "Drizzle",
+        weatherRain = "Rain",
+        weatherSnow = "Snow",
+        weatherStorm = "Thunderstorm",
+        aqiGood = "Good",
+        aqiFair = "Fair",
+        aqiModerate = "Moderate",
+        aqiPoor = "Poor",
+        aqiVeryPoor = "Very poor",
+        aqiExtremelyPoor = "Extremely poor",
+        weatherAttribution = "Weather & air quality by Open-Meteo.com",
     )
 
     val IT = AppStrings(
@@ -450,13 +513,17 @@ object Strings {
         openDataTitle = "Cosa sono gli Open Data?",
         openDataIntro = "Gli Open Data sono dati pubblici rilasciati liberamente dalle istituzioni con licenze aperte, così che chiunque possa consultarli, analizzarli, verificarli e costruirci servizi senza restrizioni.",
         openDataBolognaDetail = "Ogni metrica su questa mappa proviene direttamente dagli Open Data del Wi-Fi pubblico del Comune di Bologna, già anonimizzati e aggregati per zona prima della pubblicazione. I dati coprono 81 aree cittadine dal 2021 e vengono sincronizzati ogni giorno, ma non sono in tempo reale: vengono pubblicati alla fonte con 2–4 giorni di ritardo.",
-        openDataDatasetsTitle = "Dataset che alimentano la mappa",
+        openDataDatasetsTitle = "Open Data Comune di Bologna",
         datasetCrowdingTitle = "Affollamento",
         datasetCrowding = "Presenza media simultanea rilevata ogni ora all'interno di ciascuna area Wi-Fi.",
         datasetAttendanceTitle = "Affluenza",
         datasetAttendance = "Passaggi orari complessivi registrati in ogni zona di copertura pubblica.",
         datasetMovementsTitle = "Matrice Spostamenti",
         datasetMovements = "Transiti orari e tempi mediani di percorrenza registrati tra coppie di zone.",
+        externalWeatherTitle = "Fonte Meteo Aggiuntiva",
+        datasetWeatherTitle = "Meteo Storico e Qualità dell'Aria (Open-Meteo)",
+        datasetWeather = "Temperatura oraria, precipitazioni, condizioni meteo e indice europeo AQI su Bologna dagli archivi indipendenti ERA5 e CAMS di Open-Meteo (CC BY 4.0).",
+        visitOpenMeteo = "Visita Open-Meteo",
         visitPortal = "Visita Open Data Bologna",
         guideTitle = "Guida a Bologna Wi-Fi Map",
         tabGuide = "Guida",
@@ -619,18 +686,33 @@ object Strings {
         termsDisclaimerTitle = "Scopo informativo ed esclusione di responsabilità",
         termsDisclaimerBody = "Questo è un progetto civico ed educativo indipendente e non è affiliato né sponsorizzato dal Comune di Bologna. I dati sono forniti 'così come sono' secondo pubblicazione alla fonte (in genere con 2–4 giorni di ritardo) e possono contenere lacune o arrotondamenti. Non vanno usati per scopi critici o commerciali.",
         termsThirdPartyTitle = "Licenze di terze parti",
-        termsThirdPartyBody = "I dataset pubblici (Open Data Comune di Bologna, AGEA Regione Emilia-Romagna) e le librerie open-source (MapLibre Native, Protomaps, OpenStreetMap, Mapterhorn, Kotlin, Ktor) restano regolati dalle rispettive licenze aperte.",
+        termsThirdPartyBody = "I dataset pubblici (Open Data Comune di Bologna, AGEA Regione Emilia-Romagna, Open-Meteo CC BY 4.0) e le librerie open-source (MapLibre Native, Protomaps, OpenStreetMap, Mapterhorn, Kotlin, Ktor) restano regolati dalle rispettive licenze aperte.",
         termsContactTitle = "Contatti e segnalazioni",
         termsContactBody = "Hai suggerimenti, hai trovato un bug o vuoi richiedere informazioni sulla licenza? Apri una segnalazione direttamente su GitHub.",
         openGithubIssues = "Apri GitHub Issues",
         thanksTitle = "Ringraziamenti",
         thanksIntro = "Bologna Wi-Fi Map non sarebbe stato possibile senza gli Open Data pubblici e le straordinarie community open-source della cartografia.",
         thanksOpenDataTitle = "Open Data pubblici",
-        thanksOpenDataBody = "Grazie al team Open Data del Comune di Bologna per mantenere dal 2021 dataset pubblici e leggibili sul Wi-Fi cittadino, e al Geoportale della Regione Emilia-Romagna e AGEA per le ortofoto ad alta risoluzione a 20 cm/px.",
+        thanksOpenDataBody = "Grazie al team Open Data del Comune di Bologna per mantenere dal 2021 dataset pubblici e leggibili sul Wi-Fi cittadino, a Open-Meteo per i dati meteo storici aperti, e al Geoportale della Regione Emilia-Romagna e AGEA per le ortofoto ad alta risoluzione a 20 cm/px.",
         thanksMapsTitle = "Community della cartografia aperta",
         thanksMapsBody = "Un sentito grazie ai contributori di OpenStreetMap nel mondo, a Protomaps per lo standard PMTiles e le mappe vettoriali, a Mapterhorn per i dati altimetrici 3D e a MapLibre Native per il motore cartografico GPU aperto.",
         thanksEcosystemTitle = "Strumenti Open-Source",
         thanksEcosystemBody = "Costruito sulle spalle di Kotlin Multiplatform, Jetpack Compose, SwiftUI, Ktor, Hono e dell'intero ecosistema open-source.",
         close = "Chiudi",
+        weatherClear = "Sereno",
+        weatherPartlyCloudy = "Parzialmente nuvoloso",
+        weatherCloudy = "Nuvoloso",
+        weatherFog = "Nebbia",
+        weatherDrizzle = "Pioggerella",
+        weatherRain = "Pioggia",
+        weatherSnow = "Neve",
+        weatherStorm = "Temporale",
+        aqiGood = "Buona",
+        aqiFair = "Discreta",
+        aqiModerate = "Moderata",
+        aqiPoor = "Scarsa",
+        aqiVeryPoor = "Molto scarsa",
+        aqiExtremelyPoor = "Pessima",
+        weatherAttribution = "Dati meteo e aria da Open-Meteo.com",
     )
 }

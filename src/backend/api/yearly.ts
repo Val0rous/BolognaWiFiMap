@@ -2,6 +2,11 @@ import { Hono } from "hono";
 import type { WorkerEnv } from "@backend/index";
 import { DatabaseHelper } from "@backend/utils/DatabaseHelper";
 import {
+  fetchYearlyWeatherFromOpenMeteo,
+  putYearlyWeatherToR2,
+  yearlyWeatherR2Key,
+} from "@backend/models/WeatherData";
+import {
   putWeekdayArcsToR2,
   putWeekdayZonesToR2,
   weekdayArcsR2Key,
@@ -18,6 +23,7 @@ import type {
   WeekdayZonesPayload,
   YearlyStatsPayload,
   YearlyStatsSlot,
+  YearlyWeatherPayload,
 } from "@shared/types";
 
 export const yearlyRoute = new Hono<{ Bindings: WorkerEnv }>();
@@ -30,6 +36,57 @@ export const yearlyRoute = new Hono<{ Bindings: WorkerEnv }>();
  * Only discrete integer hours ("00".."23") or "max" are accepted (no interpolation).
  */
 yearlyRoute.get("/", async (c) => {
+  // Optional historical hourly weather query served via the existing `/api/yearly` WAF-whitelisted route:
+  //   GET /api/yearly?weather=YYYY
+  const weatherParam = c.req.query("weather");
+  if (weatherParam !== undefined) {
+    const nowYear = new Date().getUTCFullYear();
+    const weatherYear = Number.parseInt(weatherParam, 10);
+    if (!Number.isInteger(weatherYear) || weatherYear < 2021 || weatherYear > nowYear + 1) {
+      return c.json<ApiResponse<YearlyWeatherPayload>>(
+        { success: false, message: "Invalid weather year parameter (expected 2021..present)" },
+        400
+      );
+    }
+    const isPastYear = weatherYear < nowYear;
+    const weatherCacheHeader = isPastYear
+      ? "public, max-age=3600, s-maxage=604800"
+      : "public, max-age=1800, s-maxage=43200";
+    try {
+      if (c.env.STATS) {
+        const obj = await c.env.STATS.get(yearlyWeatherR2Key(weatherYear));
+        if (obj) {
+          const rawJson = await obj.text();
+          // Auto-refresh 2023+ R2 weather objects once if they predate European AQI (`q`) inclusion
+          if (weatherYear < 2023 || rawJson.includes('"q":')) {
+            return new Response(`{"success":true,"results":${rawJson}}`, {
+              status: 200,
+              headers: {
+                "Content-Type": "application/json; charset=utf-8",
+                "Cache-Control": weatherCacheHeader,
+                "X-Stats-Source": "r2",
+              },
+            });
+          }
+        }
+      }
+      const payload = await fetchYearlyWeatherFromOpenMeteo(weatherYear);
+      if (c.env.STATS && Object.keys(payload.days).length > 0) {
+        c.executionCtx.waitUntil(
+          putYearlyWeatherToR2(c.env.STATS, payload).catch((err) => {
+            console.warn(`Failed to lazy-cache weather/${weatherYear}.json in R2:`, err);
+          })
+        );
+      }
+      c.header("Cache-Control", weatherCacheHeader);
+      c.header("X-Stats-Source", "open-meteo-fallback");
+      return c.json<ApiResponse<YearlyWeatherPayload>>({ success: true, results: payload });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Failed to load weather data";
+      return c.json({ success: false, message }, 500);
+    }
+  }
+
   // Optional weekday profile queries served via the existing `/api/yearly` WAF-whitelisted route:
   //   GET /api/yearly?weekday=zones
   //   GET /api/yearly?weekday=arcs&dow=0..6

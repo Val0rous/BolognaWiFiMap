@@ -682,7 +682,7 @@ struct GuideAboutSheet: View {
                         modalCard(heading: s.archTitle) {
                             centeredRow("map.fill", accent, accentBg, s.archMapsTitle, s.archMapsDesc)
                             centeredRow("square.3.layers.3d", accent, accentBg, s.archStackTitle, s.archStackDesc)
-                            centeredRow("lock.shield.fill", accent, accentBg, s.archPrivacyTitle, s.archPrivacyDesc)
+                            centeredRow("shield", accent, accentBg, s.archPrivacyTitle, s.archPrivacyDesc)
                         }
 
                         // 4. Map & Data Attributions card
@@ -693,6 +693,7 @@ struct GuideAboutSheet: View {
                                 ("© Mapterhorn", "https://mapterhorn.com/attribution"),
                                 ("AGEA 2023 © Regione Emilia-Romagna", "https://geoportale.regione.emilia-romagna.it"),
                                 ("Open Data Bologna", "https://opendata.comune.bologna.it"),
+                                ("Open-Meteo (CC BY 4.0)", "https://open-meteo.com"),
                             ]
                             LazyVGrid(columns: [GridItem(.adaptive(minimum: 115), spacing: 6)], alignment: .leading, spacing: 6) {
                                 ForEach(attribs, id: \.0) { label, url in
@@ -816,6 +817,24 @@ struct OpenDataSheet: View {
                     centeredRow("person.3.fill", ViewTheme.accent(for: .crowding, dark: isDark), ViewTheme.container(for: .crowding, dark: isDark), s.datasetCrowdingTitle, s.datasetCrowding)
                     centeredRow("chart.bar.fill", ViewTheme.accent(for: .attendance, dark: isDark), ViewTheme.container(for: .attendance, dark: isDark), s.datasetAttendanceTitle, s.datasetAttendance)
                     centeredRow("figure.walk", ViewTheme.accent(for: .movements, dark: isDark), ViewTheme.container(for: .movements, dark: isDark), s.datasetMovementsTitle, s.datasetMovements)
+                }
+
+                modalCard(heading: s.externalWeatherTitle) {
+                    centeredRow("cloud.sun.fill", Color(hex: isDark ? 0x7DD3FC : 0x0284C7), Color(hex: 0x38BDF8, alpha: isDark ? 0.20 : 0.16), s.datasetWeatherTitle, s.datasetWeather)
+                    Link(destination: URL(string: "https://open-meteo.com")!) {
+                        HStack(spacing: 5) {
+                            Text(s.visitOpenMeteo)
+                                .font(.system(size: 12, weight: .semibold))
+                            Image(systemName: "arrow.up.right.square")
+                                .font(.system(size: 11.5, weight: .semibold))
+                        }
+                        .foregroundStyle(isDark ? Color(hex: 0xF5F7FC) : Color(hex: 0x141820))
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 5)
+                        .background(Color.primary.opacity(isDark ? 0.10 : 0.06), in: Capsule())
+                        .overlay(Capsule().strokeBorder(Color.primary.opacity(0.16), lineWidth: 1))
+                    }
+                    .padding(.top, 4)
                 }
 
                 Link(destination: URL(string: "https://opendata.comune.bologna.it")!) {

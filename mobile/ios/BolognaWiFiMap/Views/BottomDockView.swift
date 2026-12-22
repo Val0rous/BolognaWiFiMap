@@ -88,6 +88,14 @@ struct BottomDockView: View {
                 .shadow(color: .black.opacity(isDark ? 0.38 : 0.14), radius: 10, y: 4)
             }
 
+            if let weather = state.activeWeather {
+                HStack {
+                    WeatherBadgeView(weather: weather, isDark: isDark)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 4)
+            }
+
             VStack(spacing: 0) {
                 TimeMachineView(
                     state: state,
@@ -148,5 +156,134 @@ struct BottomDockView: View {
         }
         .padding(.horizontal, 12)
         .padding(.bottom, 6)
+    }
+}
+
+struct WeatherBadgeView: View {
+    let weather: ActiveWeatherSample
+    let isDark: Bool
+    var compact: Bool = false
+
+    @State private var expanded = false
+
+    private var sfSymbol: String {
+        switch weather.category {
+        case .clearday: return "sun.max.fill"
+        case .clearnight: return "moon.stars.fill"
+        case .partlycloudyday: return "cloud.sun.fill"
+        case .partlycloudynight: return "cloud.moon.fill"
+        case .cloudy: return "cloud.fill"
+        case .fog: return "cloud.fog.fill"
+        case .drizzle: return "cloud.drizzle.fill"
+        case .rain: return "cloud.rain.fill"
+        case .snow: return "cloud.snow.fill"
+        case .storm: return "cloud.bolt.rain.fill"
+        default: return "cloud.fill"
+        }
+    }
+
+    private var iconColor: Color {
+        switch weather.category {
+        case .clearday:
+            return Color(hex: isDark ? 0xFBBF24 : 0xD97706)
+        case .clearnight, .partlycloudynight:
+            return Color(hex: isDark ? 0xA5B4FC : 0x4F46E5)
+        case .drizzle, .rain:
+            return Color(hex: isDark ? 0x38BDF8 : 0x0284C7)
+        case .snow:
+            return Color(hex: isDark ? 0xBAE6FD : 0x0EA5E9)
+        case .storm:
+            return Color(hex: isDark ? 0xA5B4FC : 0x6366F1)
+        default:
+            return Color(hex: isDark ? 0xCBD5E1 : 0x64748B)
+        }
+    }
+
+    var body: some View {
+        let primaryText = isDark ? Color(hex: 0xF5F7FC) : Color(hex: 0x141820)
+        let secondaryText = isDark ? Color(hex: 0xB8C2D6) : Color(hex: 0x475569)
+        let precipColor = Color(hex: isDark ? 0x7DD3FC : 0x0284C7)
+        let hasAqi = weather.aqi >= 0 && weather.aqiColorHex != 0
+        let aqiColor = hasAqi ? Color(hex: UInt32(weather.aqiColorHex)) : .clear
+
+        Button {
+            withAnimation(.spring(response: 0.25, dampingFraction: 0.82)) {
+                expanded.toggle()
+            }
+        } label: {
+            HStack(spacing: 5) {
+                VStack(spacing: 1.5) {
+                    Image(systemName: sfSymbol)
+                        .font(.system(
+                            size: compact ? (hasAqi ? 10.5 : 11.5) : (hasAqi ? 12 : 13),
+                            weight: .semibold
+                        ))
+                        .foregroundStyle(iconColor)
+                    if hasAqi {
+                        Circle()
+                            .fill(aqiColor)
+                            .frame(width: compact ? 3.5 : 4.5, height: compact ? 3.5 : 4.5)
+                    }
+                }
+                Text(weather.tempLabel)
+                    .font(.system(size: compact ? 11 : 12, weight: .bold))
+                    .monospacedDigit()
+                    .foregroundStyle(primaryText)
+                if expanded {
+                    Rectangle()
+                        .fill(Color.primary.opacity(0.18))
+                        .frame(width: 1, height: 10)
+                    Text(weather.conditionLabel)
+                        .font(.system(size: compact ? 11 : 12, weight: .medium))
+                        .foregroundStyle(secondaryText)
+                        .lineLimit(1)
+                }
+                if let precip = weather.precipLabel {
+                    Rectangle()
+                        .fill(Color.primary.opacity(0.18))
+                        .frame(width: 1, height: 10)
+                    Text(precip)
+                        .font(.system(size: compact ? 11 : 12, weight: .semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(precipColor)
+                        .lineLimit(1)
+                }
+                if expanded, hasAqi, let aqiLabel = weather.aqiLabel {
+                    Rectangle()
+                        .fill(Color.primary.opacity(0.18))
+                        .frame(width: 1, height: 10)
+                    HStack(spacing: 4) {
+                        Circle()
+                            .fill(aqiColor)
+                            .frame(width: 6, height: 6)
+                        Text(aqiLabel)
+                            .font(.system(size: compact ? 11 : 12, weight: .semibold))
+                            .foregroundStyle(secondaryText)
+                            .lineLimit(1)
+                    }
+                }
+            }
+            .frame(height: compact ? 22 : 28)
+            .padding(.leading, compact ? 6 : 8)
+            .padding(.trailing, compact ? 7 : 10)
+            .background {
+                if compact {
+                    Capsule().fill(Color.primary.opacity(isDark ? 0.10 : 0.06))
+                } else {
+                    ZStack {
+                        Capsule().fill(.regularMaterial)
+                        Capsule().fill(isDark ? Color(hex: 0x0E121A, alpha: 0.68) : Color(hex: 0xFFFFFF, alpha: 0.78))
+                    }
+                }
+            }
+            .overlay(Capsule().strokeBorder(.white.opacity(isDark ? 0.16 : 0.45), lineWidth: 1))
+            .shadow(color: compact ? .clear : .black.opacity(isDark ? 0.34 : 0.12), radius: 8, y: 3)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(
+            hasAqi && weather.aqiLabel != nil
+                ? "\(weather.conditionLabel), \(weather.tempLabel), \(weather.aqiLabel!)"
+                : "\(weather.conditionLabel), \(weather.tempLabel)"
+        )
     }
 }

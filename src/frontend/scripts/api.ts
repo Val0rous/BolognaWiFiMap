@@ -14,6 +14,7 @@ import type {
   YearlyStatsCache,
   YearlyStatsPayload,
   YearlyStatsSlot,
+  YearlyWeatherPayload,
 } from "@shared/types";
 import { addObjectToKey } from "@/utils/utils";
 import {
@@ -258,6 +259,37 @@ export async function fetchWeekdayArcProfiles(dow: number): Promise<WeekdayArcsP
     }
   } catch (error) {
     console.error("Failed to fetch weekday arc profiles:", error);
+  }
+  return null;
+}
+
+/**
+ * Fetch compact historical hourly weather for Bologna for a full calendar year from R2 edge cache
+ * (`GET /api/yearly?weather=YYYY`, cached 365d for past years and 6h for current year).
+ */
+export async function fetchYearlyWeather(year: number): Promise<YearlyWeatherPayload | null> {
+  const url = `/api/yearly?weather=${year}`;
+  const cached = await readCachedJson<YearlyWeatherPayload>(url);
+  if (
+    cached &&
+    Object.keys(cached.days ?? {}).length > 0 &&
+    (year < 2023 || Object.values(cached.days).some((d) => Array.isArray(d.q)))
+  ) {
+    return cached;
+  }
+
+  try {
+    const response = await fetch(url, { headers: API_HEADERS });
+    if (!response.ok) return null;
+    const data = (await response.json()) as ApiResponse<YearlyWeatherPayload>;
+    if (data.success && data.results && Object.keys(data.results.days ?? {}).length > 0) {
+      const isPastYear = year < new Date().getUTCFullYear();
+      const ttl = isPastYear ? CACHE_TTL.HISTORICAL_YEAR_STATS : CACHE_TTL.CURRENT_YEAR_STATS;
+      void writeCachedJson(url, data.results, ttl);
+      return data.results;
+    }
+  } catch (error) {
+    console.error(`Failed to fetch yearly weather (${year}):`, error);
   }
   return null;
 }

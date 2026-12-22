@@ -293,6 +293,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
                   <a href="https://mapterhorn.com/attribution" target="_blank" rel="noopener noreferrer">&copy; Mapterhorn</a>
                   <a href="https://geoportale.regione.emilia-romagna.it" target="_blank" rel="noopener noreferrer">AGEA 2023 &copy; Regione Emilia-Romagna</a>
                   <a href="https://opendata.comune.bologna.it" target="_blank" rel="noopener noreferrer">Open Data Bologna</a>
+                  <a href="https://open-meteo.com" target="_blank" rel="noopener noreferrer">Open-Meteo (CC BY 4.0)</a>
                 </div>
               </div>
 

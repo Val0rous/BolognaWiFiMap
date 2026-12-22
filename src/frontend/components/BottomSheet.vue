@@ -9,11 +9,14 @@ import type {
   WeekdayArcsPayload,
   WeekdayZonesPayload,
   YearlyStatsPayload,
+  YearlyWeatherPayload,
 } from "@shared/types";
 import type { SelectedMovement } from "@/scripts/polygons";
 import IconClose from "@/components/icons/IconClose.vue";
 import MetricChart, { type ChartBaseline, type ChartSeries } from "./MetricChart.vue";
 import YearlyChart, { type YearlySeries } from "./YearlyChart.vue";
+import WeatherBadge from "./WeatherBadge.vue";
+import { computeDailyPrecipTotals, type ActiveWeatherSample } from "@/utils/weather";
 import View, { type ViewType } from "@/utils/views";
 import { isDark } from "@/utils/theme";
 import { settings } from "@/utils/settings";
@@ -46,12 +49,16 @@ const props = withDefaults(
     weekdayZoneProfiles?: WeekdayZonesPayload | null;
     weekdayArcProfiles?: WeekdayArcsPayload | null;
     weekdayArcProfilesByDow?: Record<number, WeekdayArcsPayload>;
+    activeWeather?: ActiveWeatherSample | null;
+    yearlyWeather?: YearlyWeatherPayload | null;
   }>(),
   {
     loadingYearly: false,
     weekdayZoneProfiles: null,
     weekdayArcProfiles: null,
     weekdayArcProfilesByDow: () => ({}),
+    activeWeather: null,
+    yearlyWeather: null,
   }
 );
 
@@ -68,6 +75,9 @@ const emit = defineEmits<{
 
 const chartScope = ref<"day" | "year">("day");
 const activeYear = computed(() => Number.parseInt(props.date.slice(0, 4), 10) || 2026);
+const yearlyDailyPrecip = computed<number[]>(() =>
+  props.yearlyStats ? computeDailyPrecipTotals(props.yearlyWeather, props.yearlyStats.dates) : []
+);
 const discreteHourLabel = computed(() => `${String(props.hour).padStart(2, "0")}:00`);
 const HOURS = Array.from({ length: 24 }, (_, i) => i);
 
@@ -709,7 +719,10 @@ const hourLabel = computed(
         <div class="sheet-header">
           <div class="sheet-title-wrap">
             <h2 class="sheet-title">{{ selectedArea.zone_name }}</h2>
-            <span class="sheet-subtitle">{{ date }} · {{ hourLabel }}</span>
+            <div class="sheet-subtitle-row">
+              <span class="sheet-subtitle">{{ date }} · {{ hourLabel }}</span>
+              <WeatherBadge v-if="activeWeather" :weather="activeWeather" compact />
+            </div>
           </div>
           <button class="sheet-close" :aria-label="t('sheet.close')" @click="emit('close')">
             <IconClose />
@@ -891,6 +904,7 @@ const hourLabel = computed(
                 :year="yearlyStats.year"
                 :dates="yearlyStats.dates"
                 :series="areaYearlyPresenceSeries"
+                :daily-precip-mm="yearlyDailyPrecip"
                 :selected-date="date"
                 @update:date="emit('update:date', $event)"
               />
@@ -1090,6 +1104,7 @@ const hourLabel = computed(
                 :year="yearlyStats.year"
                 :dates="yearlyStats.dates"
                 :series="areaYearlyFlowSeries"
+                :daily-precip-mm="yearlyDailyPrecip"
                 :selected-date="date"
                 @update:date="emit('update:date', $event)"
               />
@@ -1153,7 +1168,10 @@ const hourLabel = computed(
                 <span class="endpoint-text">{{ toArea?.zone_name ?? selectedMovement.toId }}</span>
               </span>
             </h2>
-            <span class="sheet-subtitle">{{ date }} · {{ hourLabel }}</span>
+            <div class="sheet-subtitle-row">
+              <span class="sheet-subtitle">{{ date }} · {{ hourLabel }}</span>
+              <WeatherBadge v-if="activeWeather" :weather="activeWeather" compact />
+            </div>
           </div>
           <div class="header-actions">
             <button
@@ -1338,6 +1356,7 @@ const hourLabel = computed(
               :year="yearlyStats.year"
               :dates="yearlyStats.dates"
               :series="movementYearlySeries"
+              :daily-precip-mm="yearlyDailyPrecip"
               :selected-date="date"
               :independent-scales="true"
               @update:date="emit('update:date', $event)"
@@ -1579,9 +1598,16 @@ const hourLabel = computed(
   }
 }
 
+.sheet-subtitle-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 3px;
+}
+
 .sheet-subtitle {
   display: block;
-  margin-top: 2px;
   font-size: 12px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;

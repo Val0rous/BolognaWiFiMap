@@ -7,6 +7,7 @@ import dev.valorous.bolognawifimap.shared.math.GeoMath
 import dev.valorous.bolognawifimap.shared.math.MapDataBuilder
 import dev.valorous.bolognawifimap.shared.math.StreetRouter
 import dev.valorous.bolognawifimap.shared.model.ActiveMovementArc
+import dev.valorous.bolognawifimap.shared.model.ActiveWeatherSample
 import dev.valorous.bolognawifimap.shared.model.ActiveZonePulse
 import dev.valorous.bolognawifimap.shared.model.AppLocale
 import dev.valorous.bolognawifimap.shared.model.AppSettings
@@ -32,10 +33,12 @@ import dev.valorous.bolognawifimap.shared.model.ThemeMode
 import dev.valorous.bolognawifimap.shared.model.TimeScrubMode
 import dev.valorous.bolognawifimap.shared.model.TopConnectionItem
 import dev.valorous.bolognawifimap.shared.model.ViewType
+import dev.valorous.bolognawifimap.shared.model.WeatherCategory
 import dev.valorous.bolognawifimap.shared.model.WeekdayArcsPayload
 import dev.valorous.bolognawifimap.shared.model.WeekdayZonesPayload
 import dev.valorous.bolognawifimap.shared.model.YearlySlotMode
 import dev.valorous.bolognawifimap.shared.model.YearlyStatsPayload
+import dev.valorous.bolognawifimap.shared.model.YearlyWeatherPayload
 import dev.valorous.bolognawifimap.shared.model.ZoneNetFlow
 import dev.valorous.bolognawifimap.shared.network.BolognaApiClient
 import dev.valorous.bolognawifimap.shared.platform.KeyValueStorage
@@ -98,6 +101,7 @@ data class BolognaUiState(
     val movementsByDate: Map<String, MovementsMap> = emptyMap(),
     val mediansByDate: Map<String, MediansMap> = emptyMap(),
     val yearlyCache: Map<String, YearlyStatsPayload> = emptyMap(),
+    val weatherByYear: Map<Int, YearlyWeatherPayload> = emptyMap(),
     val weekdayZoneProfiles: WeekdayZonesPayload? = null,
     val weekdayArcProfilesByDow: Map<Int, WeekdayArcsPayload> = emptyMap(),
     val streetRoutes: StreetRoutesBundle? = null,
@@ -162,6 +166,104 @@ data class BolognaUiState(
     val activeDateDow: Int get() {
         val p = GeoMath.parseIsoDate(date) ?: return 0
         return GeoMath.dayOfWeekMonday0(p.first, p.second, p.third)
+    }
+
+    /** Active Bologna weather sample for `(date, hour, minute)` with smooth hourly interpolation. */
+    val activeWeather: ActiveWeatherSample? get() {
+        val dayData = weatherByYear[currentYear]?.days?.get(date) ?: return null
+        if (dayData.t.size < 24 || dayData.p.size < 24 || dayData.w.size < 24) return null
+        val h = hour.coerceIn(0, 23)
+        val t0 = dayData.t[h]
+        val p0 = dayData.p[h]
+        val w0 = dayData.w[h]
+
+        var tempC = t0
+        var precipMm = p0
+        var wmoCode = w0
+        var aqiRaw: Double? = dayData.q?.takeIf { it.size >= 24 }?.get(h)?.toDouble()
+
+        if (interpolated && minute > 0) {
+            val frac = (minute / 60.0).coerceIn(0.0, 1.0)
+            var t1 = t0
+            var p1 = p0
+            var w1 = w0
+            var q1 = aqiRaw
+            if (h < 23) {
+                t1 = dayData.t[h + 1]
+                p1 = dayData.p[h + 1]
+                w1 = dayData.w[h + 1]
+                dayData.q?.takeIf { it.size >= 24 }?.let { q1 = it[h + 1].toDouble() }
+            } else {
+                val nextDate = GeoMath.calculateDate(date, 1)
+                val nextYear = GeoMath.parseIsoDate(nextDate)?.first ?: currentYear
+                val nextDay = weatherByYear[nextYear]?.days?.get(nextDate)
+                if (nextDay != null && nextDay.t.isNotEmpty()) {
+                    t1 = nextDay.t[0]
+                    p1 = nextDay.p.firstOrNull() ?: p0
+                    w1 = nextDay.w.firstOrNull() ?: w0
+                    nextDay.q?.firstOrNull()?.let { q1 = it.toDouble() }
+                }
+            }
+            tempC = t0 + (t1 - t0) * frac
+            precipMm = maxOf(0.0, p0 + (p1 - p0) * frac)
+            wmoCode = if (frac >= 0.5) w1 else w0
+            if (aqiRaw != null && q1 != null) {
+                aqiRaw = aqiRaw + (q1 - aqiRaw) * frac
+            }
+        }
+
+        val isNight = h < 6 || h >= 20
+        val category = when {
+            wmoCode == 0 -> if (isNight) WeatherCategory.ClearNight else WeatherCategory.ClearDay
+            wmoCode == 1 || wmoCode == 2 -> if (isNight) WeatherCategory.PartlyCloudyNight else WeatherCategory.PartlyCloudyDay
+            wmoCode == 3 -> WeatherCategory.Cloudy
+            wmoCode == 45 || wmoCode == 48 -> WeatherCategory.Fog
+            wmoCode in 51..57 -> WeatherCategory.Drizzle
+            wmoCode in 61..67 || wmoCode in 80..82 -> WeatherCategory.Rain
+            wmoCode in 71..77 || wmoCode == 85 || wmoCode == 86 -> WeatherCategory.Snow
+            wmoCode in 95..99 -> WeatherCategory.Storm
+            else -> WeatherCategory.Cloudy
+        }
+        val roundedTemp = tempC.roundToInt()
+        val tempLabel = "${roundedTemp}°C"
+        val precipTenths = (precipMm * 10.0).roundToInt()
+        val precipLabel = if (precipMm >= 0.2) "${precipTenths / 10}.${precipTenths % 10} mm" else null
+        val aqiVal = aqiRaw?.takeIf { it.isFinite() }?.roundToInt()?.coerceAtLeast(0) ?: -1
+        val aqiColorHex = when {
+            aqiVal < 0 -> 0L
+            aqiVal <= 20 -> 0x22C55EL
+            aqiVal <= 40 -> 0x84CC16L
+            aqiVal <= 60 -> 0xF59E0BL
+            aqiVal <= 80 -> 0xF97316L
+            aqiVal <= 100 -> 0xEF4444L
+            else -> 0xA855F7L
+        }
+
+        return ActiveWeatherSample(
+            tempC = tempC,
+            precipMm = precipMm,
+            wmoCode = wmoCode,
+            category = category,
+            conditionLabel = strings.weatherLabel(category),
+            tempLabel = tempLabel,
+            precipLabel = precipLabel,
+            aqi = aqiVal,
+            aqiLabel = if (aqiVal >= 0) strings.formatAqiLabel(aqiVal) else null,
+            aqiColorHex = aqiColorHex,
+        )
+    }
+
+    /** Daily total precipitation (mm) aligned with a yearly chart's `dates` list (empty if no notable rain). */
+    fun yearlyDailyPrecipTotals(dates: List<String>): List<Double> {
+        val weather = weatherByYear[currentYear] ?: return emptyList()
+        if (dates.isEmpty()) return emptyList()
+        var hasRain = false
+        val out = dates.map { d ->
+            val sum = weather.days[d]?.p?.sum() ?: 0.0
+            if (sum >= 5.0) hasRain = true
+            sum
+        }
+        return if (hasRain) out else emptyList()
     }
 
     /**
@@ -238,6 +340,7 @@ class BolognaMapStore(
     private var playJob: Job? = null
     private var attemptedZoneProfiles = false
     private val attemptedArcProfileDows = mutableSetOf<Int>()
+    private val attemptedWeatherYears = mutableSetOf<Int>()
 
     private fun initialState(): BolognaUiState {
         val savedSettings = storage.getString(SETTINGS_KEY)?.let {
@@ -306,8 +409,10 @@ class BolognaMapStore(
                 _state.update { it.copy(areas = areas) }
             }
             metaJob.join()
+            val weatherJob = launch { ensureWeatherYearLoaded(_state.value.currentYear) }
             ensureCurrentDataLoaded()
             routesJob.join()
+            weatherJob.join()
             _state.update { it.copy(isLoadingData = false) }
         }
     }
@@ -426,6 +531,7 @@ class BolognaMapStore(
         ) {
             scope.launch {
                 ensureCurrentDataLoaded()
+                ensureWeatherYearLoaded(_state.value.currentYear)
                 if (_state.value.selectedMovement != null) {
                     ensureWeekdayArcProfilesLoaded(_state.value.activeDateDow)
                 }
@@ -895,6 +1001,17 @@ class BolognaMapStore(
                 it.copy(weekdayArcProfilesByDow = it.weekdayArcProfilesByDow + (cleanDow to payload))
             }
             rebuildCurveAndSnackbar()
+        }
+    }
+
+    private suspend fun ensureWeatherYearLoaded(year: Int) {
+        if (year < 2021) return
+        if (_state.value.weatherByYear.containsKey(year) || !attemptedWeatherYears.add(year)) return
+        val payload = api.fetchYearlyWeather(year)
+        if (payload != null) {
+            _state.update {
+                it.copy(weatherByYear = it.weatherByYear + (year to payload))
+            }
         }
     }
 

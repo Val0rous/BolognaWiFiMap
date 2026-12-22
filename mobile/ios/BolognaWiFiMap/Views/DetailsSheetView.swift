@@ -118,9 +118,14 @@ struct DetailsSheetView: View {
                                     .foregroundStyle(primaryText)
                                     .lineLimit(2)
                             }
-                            Text("\(state.date) · \(GeoMath.shared.formatTime(hour: state.hour, minute: state.minute))")
-                                .font(.system(size: 12.5, weight: .medium))
-                                .foregroundStyle(secondaryText)
+                            HStack(spacing: 8) {
+                                Text("\(state.date) · \(GeoMath.shared.formatTime(hour: state.hour, minute: state.minute))")
+                                    .font(.system(size: 12.5, weight: .medium))
+                                    .foregroundStyle(secondaryText)
+                                if let weather = state.activeWeather {
+                                    WeatherBadgeView(weather: weather, isDark: isDark, compact: true)
+                                }
+                            }
                         }
 
                         Spacer()
@@ -865,6 +870,25 @@ struct DetailsSheetView: View {
                         }
 
                         let xs = dates.map { xForIso($0) }
+                        let dailyPrecip = state.yearlyDailyPrecipTotals(dates: dates).map { $0.doubleValue }
+                        if !dailyPrecip.isEmpty {
+                            let rainBaseY = padT + pH
+                            let count = min(xs.count, dailyPrecip.count)
+                            for i in 0..<count {
+                                let mm = dailyPrecip[i]
+                                if mm < 5.0 { continue }
+                                let intensity = min(max((mm - 5.0) / 25.0, 0), 1)
+                                let tickH = CGFloat(2.5 + intensity * 4.5)
+                                var rp = Path()
+                                rp.move(to: CGPoint(x: xs[i], y: rainBaseY - tickH))
+                                rp.addLine(to: CGPoint(x: xs[i], y: rainBaseY))
+                                ctx.stroke(
+                                    rp,
+                                    with: .color(Color(hex: 0x38BDF8).opacity(0.45 + intensity * 0.40)),
+                                    style: StrokeStyle(lineWidth: 1.35, lineCap: .round)
+                                )
+                            }
+                        }
                         func drawLinear(_ values: [Double], maxVal: Double, color: Color) {
                             let n = min(xs.count, values.count)
                             guard n >= 2 else { return }

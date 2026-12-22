@@ -10,6 +10,7 @@ import type {
   WeekdayZonesPayload,
   YearlyStatsCache,
   YearlyStatsSlot,
+  YearlyWeatherPayload,
 } from "@shared/types";
 import TopBar from "@/components/TopBar.vue";
 import MapView from "@/components/Map.vue";
@@ -35,7 +36,9 @@ import {
   fetchWeekdayArcProfiles,
   fetchWeekdayZoneProfiles,
   fetchYearlyStats,
+  fetchYearlyWeather,
 } from "@/scripts/api";
+import { sampleActiveWeather } from "@/utils/weather";
 import type { SelectedMovement } from "@/scripts/polygons";
 import { t } from "@/i18n";
 
@@ -344,6 +347,41 @@ const loadYearlySlice = async (yr: number, slot: YearlyStatsSlot) => {
     loadingYearlyKeys.value = doneSet;
   }
 };
+
+// Historical hourly weather cache (1 tiny ~13 KB gzipped JSON per year from R2 edge cache)
+const weatherByYear = ref<Record<number, YearlyWeatherPayload>>({});
+const attemptedWeatherYears = new Set<number>();
+
+const ensureWeatherYear = async (yr: number) => {
+  if (weatherByYear.value[yr] || attemptedWeatherYears.has(yr)) return;
+  attemptedWeatherYears.add(yr);
+  const payload = await fetchYearlyWeather(yr);
+  if (payload) {
+    weatherByYear.value = { ...weatherByYear.value, [yr]: payload };
+  }
+};
+
+watch(
+  activeYear,
+  (yr) => {
+    void ensureWeatherYear(yr);
+  },
+  { immediate: true }
+);
+
+const activeYearWeather = computed<YearlyWeatherPayload | null>(
+  () => weatherByYear.value[activeYear.value] ?? null
+);
+
+const activeWeather = computed(() =>
+  sampleActiveWeather(
+    weatherByYear.value,
+    date.value,
+    hour.value,
+    minute.value,
+    settings.dataMode === "interpolated"
+  )
+);
 
 // Typical weekday 24-hour baseline histograms (lazily loaded once per session & cached 7d)
 const weekdayZoneProfiles = ref<WeekdayZonesPayload | null>(null);
@@ -895,6 +933,8 @@ onBeforeUnmount(() => {
       :weekday-zone-profiles="weekdayZoneProfiles"
       :weekday-arc-profiles="activeWeekdayArcProfiles"
       :weekday-arc-profiles-by-dow="weekdayArcProfilesByDow"
+      :active-weather="activeWeather"
+      :yearly-weather="activeYearWeather"
       @close="clearSelection"
       @update:hour="handleHourFromChart"
       @update:time="handleTimeFromChart"
@@ -918,6 +958,7 @@ onBeforeUnmount(() => {
       :hourly-activity="hourlyActivity"
       :weekday-baseline="hourlyWeekdayBaseline"
       :yearly-activity="yearlyActivity"
+      :weather="activeWeather"
       :snackbar="dockSnackbar"
       @update:date="date = $event"
       @update:hour="hour = $event"

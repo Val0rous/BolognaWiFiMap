@@ -5,6 +5,7 @@ import { crowdingAttendanceRoute } from "@backend/api/crowding_attendance";
 import { movementsRoute } from "@backend/api/movements";
 import { yearlyRoute } from "@backend/api/yearly";
 import { runIncrementalSync } from "@backend/controllers/sync";
+import { fetchYearlyWeatherFromOpenMeteo, putYearlyWeatherToR2 } from "@backend/models/WeatherData";
 import { putWeekdayArcsToR2, putWeekdayZonesToR2 } from "@backend/models/WeekdayProfiles";
 import { putAllYearlyStatsToR2 } from "@backend/models/YearlyStats";
 import { DatabaseHelper } from "@backend/utils/DatabaseHelper";
@@ -50,6 +51,29 @@ async function refreshWeekdayProfiles(db: DatabaseHelper, statsBucket?: R2Bucket
     }
   }
   return true;
+}
+
+async function refreshCurrentYearWeather(statsBucket?: R2Bucket): Promise<number[]> {
+  if (!statsBucket) return [];
+  const now = new Date();
+  const currentYear = now.getUTCFullYear();
+  const years = [currentYear];
+  if (now.getUTCMonth() === 0 && now.getUTCDate() <= 10) {
+    years.push(currentYear - 1);
+  }
+  const refreshed: number[] = [];
+  for (const year of years) {
+    try {
+      const payload = await fetchYearlyWeatherFromOpenMeteo(year);
+      if (Object.keys(payload.days).length > 0) {
+        await putYearlyWeatherToR2(statsBucket, payload);
+        refreshed.push(year);
+      }
+    } catch (err) {
+      console.warn(`Failed to refresh weather/${year}.json in R2:`, err);
+    }
+  }
+  return refreshed;
 }
 
 const app = new Hono<{ Bindings: WorkerEnv }>();
@@ -117,9 +141,11 @@ app.post("/api/sync", async (c) => {
     const refreshedYears = await refreshCurrentYearStats(db, c.env.STATS);
     const refreshedWeekdays =
       c.req.query("weekdays") === "1" ? await refreshWeekdayProfiles(db, c.env.STATS) : false;
+    const refreshedWeather =
+      c.req.query("weather") === "1" ? await refreshCurrentYearWeather(c.env.STATS) : [];
     return c.json({
       success: true,
-      results: { ...summary, refreshedYearlyStats: refreshedYears, refreshedWeekdays },
+      results: { ...summary, refreshedYearlyStats: refreshedYears, refreshedWeekdays, refreshedWeather },
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unknown error";
@@ -148,9 +174,17 @@ export default {
         const refreshedWeekdays = isWeeklyWindow
           ? await refreshWeekdayProfiles(db, env.STATS)
           : false;
+        // Refresh current year's hourly weather in R2 once per day (06:00 UTC cron)
+        const refreshedWeather =
+          now.getUTCHours() < 9 ? await refreshCurrentYearWeather(env.STATS) : [];
         console.log(
           "Daily scheduled sync finished:",
-          JSON.stringify({ ...summary, refreshedYearlyStats: refreshedYears, refreshedWeekdays })
+          JSON.stringify({
+            ...summary,
+            refreshedYearlyStats: refreshedYears,
+            refreshedWeekdays,
+            refreshedWeather,
+          })
         );
       })
     );

@@ -388,12 +388,20 @@ fun DetailsBottomSheet(
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = "${state.date} · ${GeoMath.formatTime(state.hour, state.minute)}",
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        Spacer(Modifier.height(3.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = "${state.date} · ${GeoMath.formatTime(state.hour, state.minute)}",
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            state.activeWeather?.let { weather ->
+                                WeatherBadge(weather = weather, isDark = isDark, compact = true)
+                            }
+                        }
                     }
 
                     Row(
@@ -1336,6 +1344,25 @@ private fun DualScaleChartSection(
                 }
 
                 val xs = dates.map { xForIso(it) }
+                // Subtle sky-blue rain ticks along baseline for notable rain days (>= 5mm)
+                val dailyPrecip = state.yearlyDailyPrecipTotals(dates)
+                if (dailyPrecip.isNotEmpty()) {
+                    val rainBaseY = padT + plotH
+                    val count = minOf(xs.size, dailyPrecip.size)
+                    for (i in 0 until count) {
+                        val mm = dailyPrecip[i]
+                        if (mm < 5.0) continue
+                        val intensity = ((mm - 5.0) / 25.0).coerceIn(0.0, 1.0).toFloat()
+                        val tickH = (2.5f + intensity * 4.5f).dp.toPx()
+                        drawLine(
+                            color = Color(0xFF38BDF8).copy(alpha = 0.45f + intensity * 0.40f),
+                            start = Offset(xs[i], rainBaseY - tickH),
+                            end = Offset(xs[i], rainBaseY),
+                            strokeWidth = 1.35.dp.toPx(),
+                            cap = StrokeCap.Round,
+                        )
+                    }
+                }
                 if (xs.size >= 2) {
                     if (primary.size >= 2) {
                         val pts = (0 until minOf(xs.size, primary.size)).map { i -> Offset(xs[i], yFor(primary[i], maxP)) }

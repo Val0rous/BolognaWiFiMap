@@ -17,13 +17,18 @@ const en = {
       "Open Data is public information published freely by institutions under open licenses, so anyone can access, analyze, verify, and build services on top of it without restrictions.",
     bolognaDetail:
       "Every metric on this map comes directly from Comune di Bologna's public Wi-Fi Open Data, already anonymized and aggregated by zone before publication. Measurements span 81 city areas since 2021 and sync daily, though they are not live: upstream datasets are published with a 2 to 4 day delay.",
-    datasetsTitle: "Datasets powering this map",
+    datasetsTitle: "Comune di Bologna Open Data",
     datasetCrowdingTitle: "Crowding (Affollamento)",
     datasetCrowding: "Average simultaneous presence measured inside each Wi-Fi area every hour.",
     datasetAttendanceTitle: "Attendance (Affluenza)",
     datasetAttendance: "Total hourly footfall passing through each public coverage zone.",
     datasetMovementsTitle: "Movements Matrix (Matrice Spostamenti)",
     datasetMovements: "Hourly trips and median travel times recorded between pairs of zones.",
+    externalWeatherTitle: "Additional Weather Source",
+    datasetWeatherTitle: "Historical Weather & Air Quality (Open-Meteo)",
+    datasetWeather:
+      "Hourly Bologna temperature, rainfall, sky conditions, and European AQI from Open-Meteo's independent ERA5 and CAMS archives (CC BY 4.0).",
+    visitOpenMeteo: "Visit Open-Meteo",
     visitPortal: "Visit Open Data Bologna",
   },
   guide: {
@@ -228,7 +233,7 @@ const en = {
       "This is an independent civic and educational project and is not affiliated with or endorsed by Comune di Bologna. Data is provided 'as is' as published upstream (typically with a 2–4 day delay) and may include sensor gaps or rounding. Do not rely on it for safety-critical or commercial decisions.",
     termsThirdPartyTitle: "Third-party licenses",
     termsThirdPartyBody:
-      "Public datasets (Comune di Bologna Open Data, AGEA Regione Emilia-Romagna) and open-source libraries (MapLibre GL JS, Protomaps, OpenStreetMap, Mapterhorn, Vue, Hono) remain governed by their respective open licenses.",
+      "Public datasets (Comune di Bologna Open Data, AGEA Regione Emilia-Romagna, Open-Meteo CC BY 4.0) and open-source libraries (MapLibre GL JS, Protomaps, OpenStreetMap, Mapterhorn, Vue, Hono) remain governed by their respective open licenses.",
     termsContactTitle: "Contact & Bug Reports",
     termsContactBody:
       "Have feedback, noticed a bug, or want to get in touch regarding licensing? Open an issue directly on GitHub.",
@@ -238,7 +243,7 @@ const en = {
       "Bologna Wi-Fi Map wouldn't exist without open public data and the extraordinary open-source mapping and web communities.",
     thanksOpenDataTitle: "Public Open Data",
     thanksOpenDataBody:
-      "Thank you to Comune di Bologna's Open Data team for maintaining public, machine-readable urban Wi-Fi datasets since 2021, and to Regione Emilia-Romagna Geoportale & AGEA for high-resolution 20 cm/px aerial orthophotos.",
+      "Thank you to Comune di Bologna's Open Data team for maintaining public, machine-readable urban Wi-Fi datasets since 2021, to Open-Meteo for open historical weather reanalysis, and to Regione Emilia-Romagna Geoportale & AGEA for high-resolution 20 cm/px aerial orthophotos.",
     thanksMapsTitle: "Open Mapping Community",
     thanksMapsBody:
       "Deep gratitude to OpenStreetMap contributors around the world, Protomaps for the PMTiles specification and vector basemaps, Mapterhorn for open terrain elevation tiles, and MapLibre GL JS for GPU-accelerated open cartography.",
@@ -272,6 +277,25 @@ const en = {
     iosStep2: "Scroll down and choose 'Add to Home Screen'",
     genericBrowserHint: "Open your browser menu and select 'Install App' or 'Add to Dock'.",
     maybeLater: "Maybe later",
+  },
+  weather: {
+    clear: "Clear sky",
+    partlyCloudy: "Partly cloudy",
+    cloudy: "Overcast",
+    fog: "Fog",
+    drizzle: "Drizzle",
+    rain: "Rain",
+    snow: "Snow",
+    storm: "Thunderstorm",
+    rainyDay: "Rainy day",
+    aqiPrefix: "AQI",
+    aqiGood: "Good",
+    aqiFair: "Fair",
+    aqiModerate: "Moderate",
+    aqiPoor: "Poor",
+    aqiVeryPoor: "Very poor",
+    aqiExtremelyPoor: "Extremely poor",
+    attribution: "Weather & air quality by Open-Meteo.com",
   },
   popup: {
     value: "Value",

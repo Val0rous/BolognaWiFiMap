@@ -181,3 +181,22 @@ export interface WeekdayArcsPayload {
   dayCount: number;
   pairs: Record<string, WeekdayArcProfile>;
 }
+
+/** 24-hour historical weather + air quality series for one ISO date (`00:00`..`23:00` Europe/Rome). */
+export interface DailyWeatherHours {
+  /** Temperature at 2m (°C, rounded to 0.5°C) */
+  t: number[];
+  /** Hourly precipitation (mm, rounded to 0.1 mm) */
+  p: number[];
+  /** WMO weather interpretation code */
+  w: number[];
+  /** Optional European AQI (0..100+, Copernicus CAMS via Open-Meteo; available from Aug 2022+) */
+  q?: number[];
+}
+
+/** Compact per-year hourly weather archive stored in R2 (`weather/{year}.json`). */
+export interface YearlyWeatherPayload {
+  year: number;
+  generatedAt: string;
+  days: Record<string, DailyWeatherHours>;
+}

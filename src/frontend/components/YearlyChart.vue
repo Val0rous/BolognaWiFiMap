@@ -16,8 +16,9 @@ const props = withDefaults(
     series: YearlySeries[];
     selectedDate: string;
     independentScales?: boolean;
+    dailyPrecipMm?: number[];
   }>(),
-  { independentScales: false }
+  { independentScales: false, dailyPrecipMm: () => [] }
 );
 
 const emit = defineEmits<{
@@ -79,6 +80,24 @@ const datePoints = computed(() =>
     x: xForDate(iso),
   }))
 );
+
+const rainTicks = computed(() => {
+  const precip = props.dailyPrecipMm;
+  if (!precip || precip.length === 0) return [];
+  const pts = datePoints.value;
+  const out: { x: number; h: number; opacity: number }[] = [];
+  for (let i = 0; i < pts.length; i++) {
+    const mm = precip[i] ?? 0;
+    if (mm < 5) continue;
+    const intensity = Math.min(1, (mm - 5) / 25);
+    out.push({
+      x: pts[i]!.x,
+      h: 2.5 + intensity * 4.5,
+      opacity: 0.45 + intensity * 0.4,
+    });
+  }
+  return out;
+});
 
 function buildPolylinePath(values: number[], maxVal: number): { line: string; area: string } {
   const pts = datePoints.value;
@@ -302,6 +321,22 @@ const onPointerUp = (e: PointerEvent) => {
       >
         {{ tick.label }}
       </text>
+
+      <!-- Subtle rain ticks along baseline for notable rain days (>= 5mm) -->
+      <g v-if="rainTicks.length > 0" class="rain-ticks">
+        <line
+          v-for="(tick, idx) in rainTicks"
+          :key="`rt-${idx}`"
+          :x1="tick.x"
+          :x2="tick.x"
+          :y1="PAD_T + PLOT_H - tick.h"
+          :y2="PAD_T + PLOT_H"
+          :stroke-opacity="tick.opacity"
+          stroke="#38BDF8"
+          stroke-width="1.35"
+          stroke-linecap="round"
+        />
+      </g>
 
       <!-- Area fills + crisp polylines -->
       <g v-for="s in renderedSeries" :key="`series-${s.id}`">

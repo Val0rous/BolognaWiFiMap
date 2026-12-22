@@ -113,6 +113,50 @@ data class WeekdayArcsPayload(
 )
 
 @Serializable
+data class DailyWeatherHours(
+    val t: List<Double> = emptyList(),
+    val p: List<Double> = emptyList(),
+    val w: List<Int> = emptyList(),
+    val q: List<Int>? = null,
+)
+
+@Serializable
+data class YearlyWeatherPayload(
+    val year: Int = 0,
+    val generatedAt: String = "",
+    val days: Map<String, DailyWeatherHours> = emptyMap(),
+)
+
+enum class WeatherCategory {
+    ClearDay,
+    ClearNight,
+    PartlyCloudyDay,
+    PartlyCloudyNight,
+    Cloudy,
+    Fog,
+    Drizzle,
+    Rain,
+    Snow,
+    Storm,
+}
+
+data class ActiveWeatherSample(
+    val tempC: Double,
+    val precipMm: Double,
+    val wmoCode: Int,
+    val category: WeatherCategory,
+    val conditionLabel: String,
+    val tempLabel: String,
+    val precipLabel: String?,
+    /** European AQI (0..100+), or -1 when unavailable (before Aug 2022) */
+    val aqi: Int = -1,
+    /** Formatted localized AQI text (e.g. "AQI 48 Moderate"), or null when unavailable */
+    val aqiLabel: String? = null,
+    /** Official EEA RGB hex color (e.g. 0x22C55E), or 0 when unavailable */
+    val aqiColorHex: Long = 0L,
+)
+
+@Serializable
 data class ApiEnvelope<T>(
     val success: Boolean,
     val results: T? = null,

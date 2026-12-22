@@ -39,11 +39,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.rounded.AltRoute
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Contrast
 import androidx.compose.material.icons.rounded.DarkMode
@@ -58,7 +60,6 @@ import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.Percent
 import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material.icons.rounded.Schedule
-import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.ShowChart
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -1488,7 +1489,7 @@ fun GuideAboutModal(
             M3eCard(heading = s.archTitle) {
                 CenteredIconRow(Icons.Rounded.Map, accentOnContainer, accentContainer, s.archMapsTitle, s.archMapsDesc)
                 CenteredIconRow(Icons.Rounded.Layers, accentOnContainer, accentContainer, s.archStackTitle, s.archStackDesc)
-                CenteredIconRow(Icons.Rounded.Security, accentOnContainer, accentContainer, s.archPrivacyTitle, s.archPrivacyDesc)
+                CenteredIconRow(Icons.Outlined.Shield, accentOnContainer, accentContainer, s.archPrivacyTitle, s.archPrivacyDesc)
             }
 
             Spacer(Modifier.height(12.dp))
@@ -1501,6 +1502,7 @@ fun GuideAboutModal(
                     "© Mapterhorn" to "https://mapterhorn.com/attribution",
                     "AGEA 2023 © Regione Emilia-Romagna" to "https://geoportale.regione.emilia-romagna.it",
                     "Open Data Bologna" to "https://opendata.comune.bologna.it",
+                    "Open-Meteo (CC BY 4.0)" to "https://open-meteo.com",
                 )
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1630,6 +1632,44 @@ fun OpenDataModal(
             CenteredIconRow(Icons.Rounded.Groups, BolognaColors.onContainerFor(ViewType.Crowding, isDark), BolognaColors.containerFor(ViewType.Crowding, isDark), s.datasetCrowdingTitle, s.datasetCrowding)
             CenteredIconRow(Icons.Rounded.BarChart, BolognaColors.onContainerFor(ViewType.Attendance, isDark), BolognaColors.containerFor(ViewType.Attendance, isDark), s.datasetAttendanceTitle, s.datasetAttendance)
             CenteredIconRow(Icons.AutoMirrored.Rounded.DirectionsWalk, BolognaColors.onContainerFor(ViewType.Movements, isDark), BolognaColors.containerFor(ViewType.Movements, isDark), s.datasetMovementsTitle, s.datasetMovements)
+        }
+
+        Spacer(Modifier.height(10.dp))
+
+        M3eCard(heading = s.externalWeatherTitle) {
+            CenteredIconRow(
+                Icons.Rounded.Cloud,
+                if (isDark) Color(0xFF7DD3FC) else Color(0xFF0284C7),
+                Color(0xFF38BDF8).copy(alpha = if (isDark) 0.20f else 0.16f),
+                s.datasetWeatherTitle,
+                s.datasetWeather,
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(999.dp))
+                    .clickable {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://open-meteo.com")))
+                    }
+                    .padding(horizontal = 11.dp, vertical = 5.dp),
+            ) {
+                Text(
+                    text = s.visitOpenMeteo,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(13.dp),
+                )
+            }
         }
     }
 }
