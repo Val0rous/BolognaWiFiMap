@@ -45,8 +45,14 @@ const props = withDefaults(
     loadingYearly?: boolean;
     weekdayZoneProfiles?: WeekdayZonesPayload | null;
     weekdayArcProfiles?: WeekdayArcsPayload | null;
+    weekdayArcProfilesByDow?: Record<number, WeekdayArcsPayload>;
   }>(),
-  { loadingYearly: false, weekdayZoneProfiles: null, weekdayArcProfiles: null }
+  {
+    loadingYearly: false,
+    weekdayZoneProfiles: null,
+    weekdayArcProfiles: null,
+    weekdayArcProfilesByDow: () => ({}),
+  }
 );
 
 const emit = defineEmits<{
@@ -268,14 +274,42 @@ const selectedArea = computed(() =>
   props.selectedAreaId ? (areaById.value.get(props.selectedAreaId) ?? null) : null
 );
 
+// Keep the last loaded date visible during brief in-flight fetches so charts & cards never collapse to 0 or wobble
+const lastPresenceDate = ref(props.date);
+const lastMovDate = ref(props.date);
+
+watch(
+  [() => props.date, () => props.crowding, () => props.attendance],
+  ([d, c, a]) => {
+    if (d in c || d in a) lastPresenceDate.value = d;
+  },
+  { immediate: true }
+);
+
+watch(
+  [() => props.date, () => props.movements, () => props.medians],
+  ([d, m, med]) => {
+    if (d in m || d in med) lastMovDate.value = d;
+  },
+  { immediate: true }
+);
+
+const effectivePresenceDate = computed(() =>
+  props.date in props.crowding || props.date in props.attendance ? props.date : lastPresenceDate.value
+);
+
+const effectiveMovDate = computed(() =>
+  props.date in props.movements || props.date in props.medians ? props.date : lastMovDate.value
+);
+
 const areaCrowding = computed<number[]>(() => {
   if (!props.selectedAreaId) return [];
-  return props.crowding[props.date]?.[props.selectedAreaId] ?? new Array(24).fill(0);
+  return props.crowding[effectivePresenceDate.value]?.[props.selectedAreaId] ?? new Array(24).fill(0);
 });
 
 const areaAttendance = computed<number[]>(() => {
   if (!props.selectedAreaId) return [];
-  return props.attendance[props.date]?.[props.selectedAreaId] ?? new Array(24).fill(0);
+  return props.attendance[effectivePresenceDate.value]?.[props.selectedAreaId] ?? new Array(24).fill(0);
 });
 
 // 24-hour inflow & outflow series for the selected area
@@ -284,7 +318,7 @@ const areaHourlyFlow = computed<{ inflow: number[]; outflow: number[] }>(() => {
   const outflow = new Array<number>(24).fill(0);
   if (!props.selectedAreaId) return { inflow, outflow };
 
-  const daily = props.movements[props.date];
+  const daily = props.movements[effectiveMovDate.value];
   if (!daily) return { inflow, outflow };
 
   for (const fromId of Object.keys(daily)) {
@@ -361,6 +395,17 @@ const typicalWeekdayLabel = computed<string>(() => {
   return t("sheet.typicalWeekday").replace("{day}", cap);
 });
 
+function matrixMax(mat: number[][] | undefined): number {
+  if (!mat) return 0;
+  let m = 0;
+  for (const row of mat) {
+    for (const v of row) {
+      if (v > m) m = v;
+    }
+  }
+  return m;
+}
+
 const areaPresenceBaseline = computed<ChartBaseline | null>(() => {
   if (!props.selectedAreaId || !props.weekdayZoneProfiles) return null;
   const zp = props.weekdayZoneProfiles.zones[props.selectedAreaId];
@@ -368,7 +413,8 @@ const areaPresenceBaseline = computed<ChartBaseline | null>(() => {
   const dow = activeDateDow.value;
   const values = props.view === View.Attendance ? zp.a[dow] : zp.c[dow];
   if (!values || values.length !== 24 || !values.some((v) => v > 0)) return null;
-  return { label: typicalWeekdayLabel.value, values };
+  const weekPeak = Math.max(matrixMax(zp.c), matrixMax(zp.a)) * 1.15;
+  return { label: typicalWeekdayLabel.value, values, scaleFloor: weekPeak };
 });
 
 const areaFlowBaseline = computed<ChartBaseline | null>(() => {
@@ -377,7 +423,8 @@ const areaFlowBaseline = computed<ChartBaseline | null>(() => {
   if (!zp) return null;
   const values = zp.f[activeDateDow.value];
   if (!values || values.length !== 24 || !values.some((v) => v > 0)) return null;
-  return { label: typicalWeekdayLabel.value, values };
+  const weekPeak = matrixMax(zp.f) * 1.15;
+  return { label: typicalWeekdayLabel.value, values, scaleFloor: weekPeak };
 });
 
 const movementBaseline = computed<ChartBaseline | null>(() => {
@@ -388,10 +435,20 @@ const movementBaseline = computed<ChartBaseline | null>(() => {
   const isMedians = props.view === View.Medians;
   const values = isMedians ? ap.m : ap.p;
   if (!values || values.length !== 24 || !values.some((v) => v > 0)) return null;
+  let weekPeak = Math.max(...values);
+  for (const payload of Object.values(props.weekdayArcProfilesByDow ?? {})) {
+    const pair = payload?.pairs?.[key];
+    if (!pair) continue;
+    const arr = isMedians ? pair.m : pair.p;
+    for (const v of arr) {
+      if (v > weekPeak) weekPeak = v;
+    }
+  }
   return {
     label: typicalWeekdayLabel.value,
     values,
     scaleWithIndex: isMedians ? 1 : 0,
+    scaleFloor: weekPeak * 1.15,
   };
 });
 
@@ -509,8 +566,8 @@ const areaFlow = computed(() => {
 // Top outgoing movement connections for the selected area at the current hour
 const areaConnections = computed(() => {
   if (!props.selectedAreaId) return [];
-  const outgoing = props.movements[props.date]?.[props.selectedAreaId];
-  const outgoingMedians = props.medians[props.date]?.[props.selectedAreaId];
+  const outgoing = props.movements[effectiveMovDate.value]?.[props.selectedAreaId];
+  const outgoingMedians = props.medians[effectiveMovDate.value]?.[props.selectedAreaId];
   if (!outgoing) return [];
 
   const list: { toId: string; toName: string; passengers: number; medianSec: number }[] = [];
@@ -540,7 +597,7 @@ const toArea = computed(() =>
 const movementPassengers = computed<number[]>(() => {
   if (!props.selectedMovement) return [];
   return (
-    props.movements[props.date]?.[props.selectedMovement.fromId]?.[props.selectedMovement.toId] ??
+    props.movements[effectiveMovDate.value]?.[props.selectedMovement.fromId]?.[props.selectedMovement.toId] ??
     new Array(24).fill(0)
   );
 });
@@ -548,7 +605,7 @@ const movementPassengers = computed<number[]>(() => {
 const movementMedians = computed<number[]>(() => {
   if (!props.selectedMovement) return [];
   return (
-    props.medians[props.date]?.[props.selectedMovement.fromId]?.[props.selectedMovement.toId] ??
+    props.medians[effectiveMovDate.value]?.[props.selectedMovement.fromId]?.[props.selectedMovement.toId] ??
     new Array(24).fill(0)
   );
 });

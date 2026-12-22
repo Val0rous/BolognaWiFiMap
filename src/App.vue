@@ -345,11 +345,11 @@ const loadYearlySlice = async (yr: number, slot: YearlyStatsSlot) => {
   }
 };
 
-// Typical weekday 24-hour baseline histograms (lazily loaded on area/arc inspection & cached 7d)
+// Typical weekday 24-hour baseline histograms (lazily loaded once per session & cached 7d)
 const weekdayZoneProfiles = ref<WeekdayZonesPayload | null>(null);
 const weekdayArcProfilesByDow = ref<Record<number, WeekdayArcsPayload>>({});
-let loadingZoneProfiles = false;
-const loadingArcProfileDows = new Set<number>();
+let attemptedZoneProfiles = false;
+const attemptedArcProfileDows = new Set<number>();
 
 const activeDateDow = computed<number>(() => {
   const d = new Date(`${date.value}T12:00:00Z`);
@@ -361,26 +361,18 @@ const activeWeekdayArcProfiles = computed<WeekdayArcsPayload | null>(
 );
 
 const ensureWeekdayZoneProfiles = async () => {
-  if (weekdayZoneProfiles.value || loadingZoneProfiles) return;
-  loadingZoneProfiles = true;
-  try {
-    const payload = await fetchWeekdayZoneProfiles();
-    if (payload) weekdayZoneProfiles.value = payload;
-  } finally {
-    loadingZoneProfiles = false;
-  }
+  if (weekdayZoneProfiles.value || attemptedZoneProfiles) return;
+  attemptedZoneProfiles = true;
+  const payload = await fetchWeekdayZoneProfiles();
+  if (payload) weekdayZoneProfiles.value = payload;
 };
 
 const ensureWeekdayArcProfiles = async (dow: number) => {
-  if (weekdayArcProfilesByDow.value[dow] || loadingArcProfileDows.has(dow)) return;
-  loadingArcProfileDows.add(dow);
-  try {
-    const payload = await fetchWeekdayArcProfiles(dow);
-    if (payload) {
-      weekdayArcProfilesByDow.value = { ...weekdayArcProfilesByDow.value, [dow]: payload };
-    }
-  } finally {
-    loadingArcProfileDows.delete(dow);
+  if (weekdayArcProfilesByDow.value[dow] || attemptedArcProfileDows.has(dow)) return;
+  attemptedArcProfileDows.add(dow);
+  const payload = await fetchWeekdayArcProfiles(dow);
+  if (payload) {
+    weekdayArcProfilesByDow.value = { ...weekdayArcProfilesByDow.value, [dow]: payload };
   }
 };
 
@@ -781,6 +773,7 @@ onBeforeUnmount(() => {
       :loading-yearly="isActiveYearlyLoading"
       :weekday-zone-profiles="weekdayZoneProfiles"
       :weekday-arc-profiles="activeWeekdayArcProfiles"
+      :weekday-arc-profiles-by-dow="weekdayArcProfilesByDow"
       @close="clearSelection"
       @update:hour="handleHourFromChart"
       @update:time="handleTimeFromChart"

@@ -17,6 +17,8 @@ export interface ChartBaseline {
   color?: string;
   /** When `independentScales` is true, align baseline Y-scale with this series index (default 0) */
   scaleWithIndex?: number;
+  /** Stable Y-axis floor (e.g. peak across all 7 weekdays) so stepping days never wobbles the scale */
+  scaleFloor?: number;
 }
 
 const props = defineProps<{
@@ -65,6 +67,9 @@ const sharedMax = computed(() => {
     for (const v of props.baseline.values) {
       if (v > max) max = v;
     }
+    if (props.baseline.scaleFloor && props.baseline.scaleFloor > max) {
+      max = props.baseline.scaleFloor;
+    }
   }
   return max || 1;
 });
@@ -78,6 +83,9 @@ function seriesMax(values: number[], idx: number): number {
   if (hasBaseline.value && props.baseline && baselineScaleIndex.value === idx) {
     for (const v of props.baseline.values) {
       if (v > max) max = v;
+    }
+    if (props.baseline.scaleFloor && props.baseline.scaleFloor > max) {
+      max = props.baseline.scaleFloor;
     }
   }
   return max || 1;
@@ -394,33 +402,41 @@ const onPointerUp = (e: PointerEvent) => {
 
 .chart-legend {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   justify-content: flex-end;
-  gap: 8px 14px;
+  gap: 10px;
+  height: 18px;
   margin-top: 4px;
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 600;
   color: var(--md-on-surface-variant);
+  overflow: hidden;
 }
 
 .legend-item {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
+  white-space: nowrap;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .legend-swatch {
-  width: 10px;
-  height: 10px;
+  width: 9px;
+  height: 9px;
   border-radius: 50%;
+  flex-shrink: 0;
 }
 
 .legend-bar-swatch {
-  width: 8px;
-  height: 10px;
-  border-radius: 2.5px;
+  width: 7px;
+  height: 9px;
+  border-radius: 2px;
   background: var(--md-on-surface);
   opacity: 0.26;
+  flex-shrink: 0;
 }
 </style>

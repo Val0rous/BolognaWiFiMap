@@ -1116,7 +1116,10 @@ private fun DualScaleChartSection(
                 }
             },
     ) {
-        val baselineMax = weekdayBaseline?.values?.maxOrNull() ?: 0.0
+        val baselineMax = maxOf(
+            weekdayBaseline?.values?.maxOrNull() ?: 0.0,
+            weekdayBaseline?.scaleFloor ?: 0.0,
+        )
         val sharedMax = maxOf(
             primary.maxOrNull() ?: 0.0,
             secondary.maxOrNull() ?: 0.0,
@@ -1346,9 +1349,11 @@ private fun DualScaleChartSection(
         if (secondaryFormatAsDuration) GeoMath.formatDurationSeconds(v) else v.roundToInt().toString()
     } else null
     Row(
-        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
+        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(18.dp),
     ) {
         if (weekdayBaseline != null) {
             Row(
@@ -1357,15 +1362,17 @@ private fun DualScaleChartSection(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(width = 8.dp, height = 10.dp)
-                        .clip(RoundedCornerShape(2.5.dp))
+                        .size(width = 7.dp, height = 9.dp)
+                        .clip(RoundedCornerShape(2.dp))
                         .background(baselineColor.copy(alpha = 0.26f)),
                 )
                 Text(
                     text = weekdayBaseline.label,
-                    fontSize = 11.5.sp,
+                    fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }

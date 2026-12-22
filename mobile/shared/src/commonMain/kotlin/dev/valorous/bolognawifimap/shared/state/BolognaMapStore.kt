@@ -70,6 +70,7 @@ data class WeekdayChartBaseline(
     val label: String,
     val values: List<Double>,
     val scaleWithSecondary: Boolean = false,
+    val scaleFloor: Double = 0.0,
 )
 
 data class BolognaUiState(
@@ -174,11 +175,24 @@ data class BolognaUiState(
         val mov = selectedMovement
         if (mov != null) {
             val arcPayload = weekdayArcProfilesByDow[dow] ?: return null
-            val ap = arcPayload.pairs["${mov.fromId}|${mov.toId}"] ?: return null
+            val key = "${mov.fromId}|${mov.toId}"
+            val ap = arcPayload.pairs[key] ?: return null
             val isMed = view == ViewType.Medians
             val vals = if (isMed) ap.m else ap.p
             if (vals.size != 24 || vals.none { it > 0.0 }) return null
-            return WeekdayChartBaseline(label = label, values = vals, scaleWithSecondary = isMed)
+            // Stable Y-axis ceiling across all loaded weekdays for this pair
+            var weekPeak = vals.maxOrNull() ?: 0.0
+            for (p in weekdayArcProfilesByDow.values) {
+                val pair = p.pairs[key] ?: continue
+                val m = (if (isMed) pair.m else pair.p).maxOrNull() ?: 0.0
+                if (m > weekPeak) weekPeak = m
+            }
+            return WeekdayChartBaseline(
+                label = label,
+                values = vals,
+                scaleWithSecondary = isMed,
+                scaleFloor = weekPeak * 1.15,
+            )
         }
 
         val zoneId = selectedAreaId ?: return null
@@ -189,7 +203,20 @@ data class BolognaUiState(
             else -> zp.c.getOrNull(dow)
         } ?: return null
         if (vals.size != 24 || vals.none { it > 0.0 }) return null
-        return WeekdayChartBaseline(label = label, values = vals, scaleWithSecondary = false)
+        val weekPeak = when (view) {
+            ViewType.Movements, ViewType.Medians ->
+                zp.f.maxOfOrNull { row -> row.maxOrNull() ?: 0.0 } ?: 0.0
+            else -> maxOf(
+                zp.c.maxOfOrNull { row -> row.maxOrNull() ?: 0.0 } ?: 0.0,
+                zp.a.maxOfOrNull { row -> row.maxOrNull() ?: 0.0 } ?: 0.0,
+            )
+        }
+        return WeekdayChartBaseline(
+            label = label,
+            values = vals,
+            scaleWithSecondary = false,
+            scaleFloor = weekPeak * 1.15,
+        )
     }
 }
 
@@ -208,8 +235,8 @@ class BolognaMapStore(
     val state: StateFlow<BolognaUiState> = _state.asStateFlow()
 
     private var playJob: Job? = null
-    private var loadingZoneProfiles = false
-    private val loadingArcProfileDows = mutableSetOf<Int>()
+    private var attemptedZoneProfiles = false
+    private val attemptedArcProfileDows = mutableSetOf<Int>()
 
     private fun initialState(): BolognaUiState {
         val savedSettings = storage.getString(SETTINGS_KEY)?.let {
@@ -846,30 +873,22 @@ class BolognaMapStore(
     }
 
     private suspend fun ensureWeekdayZoneProfilesLoaded() {
-        if (_state.value.weekdayZoneProfiles != null || loadingZoneProfiles) return
-        loadingZoneProfiles = true
-        try {
-            val payload = api.fetchWeekdayZoneProfiles()
-            if (payload != null) {
-                _state.update { it.copy(weekdayZoneProfiles = payload) }
-            }
-        } finally {
-            loadingZoneProfiles = false
+        if (_state.value.weekdayZoneProfiles != null || attemptedZoneProfiles) return
+        attemptedZoneProfiles = true
+        val payload = api.fetchWeekdayZoneProfiles()
+        if (payload != null) {
+            _state.update { it.copy(weekdayZoneProfiles = payload) }
         }
     }
 
     private suspend fun ensureWeekdayArcProfilesLoaded(dow: Int) {
         val cleanDow = dow.coerceIn(0, 6)
-        if (_state.value.weekdayArcProfilesByDow.containsKey(cleanDow) || !loadingArcProfileDows.add(cleanDow)) return
-        try {
-            val payload = api.fetchWeekdayArcProfiles(cleanDow)
-            if (payload != null) {
-                _state.update {
-                    it.copy(weekdayArcProfilesByDow = it.weekdayArcProfilesByDow + (cleanDow to payload))
-                }
+        if (_state.value.weekdayArcProfilesByDow.containsKey(cleanDow) || !attemptedArcProfileDows.add(cleanDow)) return
+        val payload = api.fetchWeekdayArcProfiles(cleanDow)
+        if (payload != null) {
+            _state.update {
+                it.copy(weekdayArcProfilesByDow = it.weekdayArcProfilesByDow + (cleanDow to payload))
             }
-        } finally {
-            loadingArcProfileDows.remove(cleanDow)
         }
     }
 

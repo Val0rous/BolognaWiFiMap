@@ -542,7 +542,7 @@ struct DetailsSheetView: View {
         let secondary = isYear ? yearSecondary : daySecondary
         let weekdayBaseline = isYear ? nil : state.activeWeekdayBaseline()
         let baselineValues: [Double] = weekdayBaseline?.values.map { $0.doubleValue } ?? []
-        let baselineMax = baselineValues.max() ?? 0
+        let baselineMax = max(baselineValues.max() ?? 0, weekdayBaseline?.scaleFloor ?? 0)
         let dates = state.currentYearlyPayload?.dates ?? []
         let year = Int(state.currentYear)
         let yearStartMs = Double(GeoMath.shared.dateHourToEpochMs(dateStr: "\(year)-01-01", hour: 0, minute: 0))
@@ -909,21 +909,24 @@ struct DetailsSheetView: View {
                     : "\(Int(round(secondary[activeYearIdx])))")
                 : nil
 
-            HStack(spacing: 12) {
+            HStack(spacing: 10) {
                 Spacer()
                 if let weekdayBaseline {
-                    HStack(spacing: 5) {
-                        RoundedRectangle(cornerRadius: 2.5, style: .continuous)
+                    HStack(spacing: 4) {
+                        RoundedRectangle(cornerRadius: 2, style: .continuous)
                             .fill(Color.primary.opacity(0.26))
-                            .frame(width: 8, height: 10)
+                            .frame(width: 7, height: 9)
                         Text(weekdayBaseline.label)
-                            .font(.system(size: 11.5, weight: .semibold))
+                            .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(secondaryText)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
                     }
                 }
                 legendDot(primaryLabel, color: primaryColor, valueText: activePText)
                 legendDot(secondaryLabel, color: secondaryColor, valueText: activeSText)
             }
+            .frame(height: 18)
         }
     }
 
