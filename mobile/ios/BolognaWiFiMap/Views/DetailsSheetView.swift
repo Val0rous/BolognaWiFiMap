@@ -390,7 +390,7 @@ struct DetailsSheetView: View {
             secondaryLabel: isMovMode ? s.outflow : s.attendance,
             primaryColor: isMovMode ? ViewTheme.accent(for: .movements, dark: isDark) : ViewTheme.accent(for: .crowding, dark: isDark),
             secondaryColor: isMovMode ? ViewTheme.accent(for: .medians, dark: isDark) : ViewTheme.accent(for: .attendance, dark: isDark),
-            primaryAsBarsInDay: isMovMode,
+            primaryAsBarsInDay: false,
             independentScales: false,
             dayPrimary: dayPrimary,
             daySecondary: daySecondary,
@@ -511,7 +511,7 @@ struct DetailsSheetView: View {
                 secondaryLabel: s.medianTime,
                 primaryColor: ViewTheme.accent(for: .movements, dark: isDark),
                 secondaryColor: ViewTheme.accent(for: .medians, dark: isDark),
-                primaryAsBarsInDay: true,
+                primaryAsBarsInDay: false,
                 independentScales: true,
                 secondaryFormatAsDuration: true,
                 dayPrimary: passSeries,
@@ -540,6 +540,9 @@ struct DetailsSheetView: View {
         let isYear = state.chartRange == .year
         let primary = isYear ? yearPrimary : dayPrimary
         let secondary = isYear ? yearSecondary : daySecondary
+        let weekdayBaseline = isYear ? nil : state.activeWeekdayBaseline()
+        let baselineValues: [Double] = weekdayBaseline?.values.map { $0.doubleValue } ?? []
+        let baselineMax = baselineValues.max() ?? 0
         let dates = state.currentYearlyPayload?.dates ?? []
         let year = Int(state.currentYear)
         let yearStartMs = Double(GeoMath.shared.dateHourToEpochMs(dateStr: "\(year)-01-01", hour: 0, minute: 0))
@@ -686,9 +689,13 @@ struct DetailsSheetView: View {
                 let padT: CGFloat = 14
                 let padB: CGFloat = 24
                 let plotW = max(1, geo.size.width - padL - padR)
-                let sharedMax = max(primary.max() ?? 0, secondary.max() ?? 0, 1)
-                let maxP = independentScales ? max(primary.max() ?? 0, 1) : sharedMax
-                let maxS = independentScales ? max(secondary.max() ?? 0, 1) : sharedMax
+                let sharedMax = max(primary.max() ?? 0, secondary.max() ?? 0, baselineMax, 1)
+                let maxP = independentScales
+                    ? max(primary.max() ?? 0, (weekdayBaseline != nil && !(weekdayBaseline?.scaleWithSecondary ?? false)) ? baselineMax : 0, 1)
+                    : sharedMax
+                let maxS = independentScales
+                    ? max(secondary.max() ?? 0, (weekdayBaseline?.scaleWithSecondary ?? false) ? baselineMax : 0, 1)
+                    : sharedMax
 
                 Canvas { ctx, size in
                     let pW = max(1, size.width - padL - padR)
@@ -741,6 +748,25 @@ struct DetailsSheetView: View {
 
                     if !isYear {
                         func xForHour(_ h: CGFloat) -> CGFloat { padL + (h / 23.0) * pW }
+
+                        // Typical weekday discrete 24-hour background histogram (Google Maps style)
+                        if baselineValues.count == 24 {
+                            let baseMax = independentScales
+                                ? ((weekdayBaseline?.scaleWithSecondary ?? false) ? maxS : maxP)
+                                : sharedMax
+                            let barW = max(5, pW / 24.0 - 2.6)
+                            for hr in 0..<24 {
+                                let v = baselineValues[hr]
+                                guard v > 0 else { continue }
+                                let barH = max(1.5, CGFloat(v / baseMax) * pH)
+                                let x = xForHour(CGFloat(hr)) - barW / 2
+                                let rect = CGRect(x: x, y: padT + pH - barH, width: barW, height: barH)
+                                ctx.fill(
+                                    Path(roundedRect: rect, cornerRadius: 2.5),
+                                    with: .color(Color.primary.opacity(hr == Int(state.hour) ? 0.28 : 0.14))
+                                )
+                            }
+                        }
 
                         if !primary.isEmpty {
                             if primaryAsBarsInDay {
@@ -883,8 +909,18 @@ struct DetailsSheetView: View {
                     : "\(Int(round(secondary[activeYearIdx])))")
                 : nil
 
-            HStack(spacing: 14) {
+            HStack(spacing: 12) {
                 Spacer()
+                if let weekdayBaseline {
+                    HStack(spacing: 5) {
+                        RoundedRectangle(cornerRadius: 2.5, style: .continuous)
+                            .fill(Color.primary.opacity(0.26))
+                            .frame(width: 8, height: 10)
+                        Text(weekdayBaseline.label)
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(secondaryText)
+                    }
+                }
                 legendDot(primaryLabel, color: primaryColor, valueText: activePText)
                 legendDot(secondaryLabel, color: secondaryColor, valueText: activeSText)
             }

@@ -187,6 +187,7 @@ const en = {
     totalTrips: "Total flow",
     hourlyFlow: "Daily zone flow",
     swapDirection: "Swap direction",
+    typicalWeekday: "Typical {day}",
   },
   snackbar: {
     noData: "No {metric} data for this date",

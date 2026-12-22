@@ -22,6 +22,7 @@ export const CACHE_TTL = {
   HISTORICAL_DAY: 365 * MS_DAY,
   CURRENT_YEAR_STATS: 6 * MS_HOUR,
   HISTORICAL_YEAR_STATS: 365 * MS_DAY,
+  WEEKDAY_PROFILES: 7 * MS_DAY,
 } as const;
 
 function isCacheApiAvailable(): boolean {

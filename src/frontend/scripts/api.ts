@@ -9,6 +9,8 @@ import type {
   MediansByDate,
   MovementsByDate,
   MovementsMedians,
+  WeekdayArcsPayload,
+  WeekdayZonesPayload,
   YearlyStatsCache,
   YearlyStatsPayload,
   YearlyStatsSlot,
@@ -211,6 +213,51 @@ export async function fetchYearlyStats(
     console.error("Failed to fetch yearly stats:", data.message);
   } catch (error) {
     console.error("Failed to fetch yearly stats: an error occurred.", error);
+  }
+  return null;
+}
+
+/**
+ * Fetch precomputed discrete 24-hour weekday averages for all 81 Wi-Fi zones (7-day Cache Storage).
+ */
+export async function fetchWeekdayZoneProfiles(): Promise<WeekdayZonesPayload | null> {
+  const url = "/api/yearly?weekday=zones";
+  const cached = await readCachedJson<WeekdayZonesPayload>(url);
+  if (cached && Object.keys(cached.zones ?? {}).length > 0) return cached;
+
+  try {
+    const response = await fetch(url, { headers: API_HEADERS });
+    if (!response.ok) return null;
+    const data = (await response.json()) as ApiResponse<WeekdayZonesPayload>;
+    if (data.success && data.results && Object.keys(data.results.zones ?? {}).length > 0) {
+      void writeCachedJson(url, data.results, CACHE_TTL.WEEKDAY_PROFILES);
+      return data.results;
+    }
+  } catch (error) {
+    console.error("Failed to fetch weekday zone profiles:", error);
+  }
+  return null;
+}
+
+/**
+ * Fetch precomputed discrete 24-hour weekday averages for directed O-D arcs on a specific weekday (0=Mon..6=Sun).
+ */
+export async function fetchWeekdayArcProfiles(dow: number): Promise<WeekdayArcsPayload | null> {
+  const cleanDow = Math.max(0, Math.min(6, Math.trunc(dow)));
+  const url = `/api/yearly?weekday=arcs&dow=${cleanDow}`;
+  const cached = await readCachedJson<WeekdayArcsPayload>(url);
+  if (cached && cached.dayCount > 0) return cached;
+
+  try {
+    const response = await fetch(url, { headers: API_HEADERS });
+    if (!response.ok) return null;
+    const data = (await response.json()) as ApiResponse<WeekdayArcsPayload>;
+    if (data.success && data.results && data.results.dayCount > 0) {
+      void writeCachedJson(url, data.results, CACHE_TTL.WEEKDAY_PROFILES);
+      return data.results;
+    }
+  } catch (error) {
+    console.error("Failed to fetch weekday arc profiles:", error);
   }
   return null;
 }

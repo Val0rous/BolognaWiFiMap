@@ -9,10 +9,22 @@ export interface ChartSeries {
   type: "line" | "bar";
 }
 
+export interface ChartBaseline {
+  label: string;
+  /** Strictly 24 discrete hourly averages (`00`..`23`) for the active weekday */
+  values: number[];
+  /** Optional accent color hint (defaults to neutral muted surface tint) */
+  color?: string;
+  /** When `independentScales` is true, align baseline Y-scale with this series index (default 0) */
+  scaleWithIndex?: number;
+}
+
 const props = defineProps<{
   series: ChartSeries[];
   selectedHour: number;
   selectedMinute?: number;
+  /** Optional Google Maps-style discrete 24-hour typical weekday background histogram */
+  baseline?: ChartBaseline | null;
   /** When true, each series scales to its own max (great for dual-unit charts like Passengers + Seconds). */
   independentScales?: boolean;
 }>();
@@ -36,6 +48,12 @@ const PLOT_H = VB_H - PAD_T - PAD_B;
 
 const xForHour = (h: number) => PAD_L + (h / 23) * PLOT_W;
 
+const hasBaseline = computed(() =>
+  Boolean(props.baseline && props.baseline.values.length === 24 && props.baseline.values.some((v) => v > 0))
+);
+
+const baselineScaleIndex = computed(() => props.baseline?.scaleWithIndex ?? 0);
+
 const sharedMax = computed(() => {
   let max = 0;
   for (const s of props.series) {
@@ -43,14 +61,24 @@ const sharedMax = computed(() => {
       if (v > max) max = v;
     }
   }
+  if (hasBaseline.value && props.baseline) {
+    for (const v of props.baseline.values) {
+      if (v > max) max = v;
+    }
+  }
   return max || 1;
 });
 
-function seriesMax(values: number[]): number {
+function seriesMax(values: number[], idx: number): number {
   if (!props.independentScales) return sharedMax.value;
   let max = 0;
   for (const v of values) {
     if (v > max) max = v;
+  }
+  if (hasBaseline.value && props.baseline && baselineScaleIndex.value === idx) {
+    for (const v of props.baseline.values) {
+      if (v > max) max = v;
+    }
   }
   return max || 1;
 }
@@ -82,9 +110,29 @@ const fractionalHour = computed(
   () => Math.min(23, props.selectedHour + (props.selectedMinute ?? 0) / 60)
 );
 
+const baselineBars = computed(() => {
+  if (!hasBaseline.value || !props.baseline) return [];
+  const targetIdx = baselineScaleIndex.value;
+  const targetSeries = props.series[targetIdx];
+  const maxVal = props.independentScales
+    ? seriesMax(targetSeries?.values ?? [], targetIdx)
+    : sharedMax.value;
+  const barW = Math.max(5, PLOT_W / 24 - 2.6);
+  return props.baseline.values.map((v, hr) => {
+    const barH = (Math.max(0, v) / maxVal) * PLOT_H;
+    return {
+      x: xForHour(hr) - barW / 2,
+      y: PAD_T + PLOT_H - barH,
+      w: barW,
+      h: Math.max(barH, v > 0 ? 1.5 : 0),
+      hr,
+    };
+  });
+});
+
 const renderedSeries = computed(() =>
   props.series.map((s, idx) => {
-    const maxVal = seriesMax(s.values);
+    const maxVal = seriesMax(s.values, idx);
     const paths = s.type === "line" ? buildSmoothPath(s.values, maxVal) : null;
     const bars =
       s.type === "bar"
@@ -204,6 +252,20 @@ const onPointerUp = (e: PointerEvent) => {
         class="grid-line"
       />
 
+      <!-- Typical weekday discrete 24-hour background histogram (Google Maps style) -->
+      <g v-if="baselineBars.length > 0" class="baseline-bars">
+        <rect
+          v-for="b in baselineBars"
+          :key="`base-${b.hr}`"
+          :x="b.x"
+          :y="b.y"
+          :width="b.w"
+          :height="b.h"
+          rx="2.5"
+          :class="['baseline-bar', { active: b.hr === selectedHour }]"
+        />
+      </g>
+
       <!-- Bars first, then lines/areas -->
       <template v-for="s in renderedSeries" :key="`bars-${s.id}`">
         <g v-if="s.type === 'bar'">
@@ -270,6 +332,10 @@ const onPointerUp = (e: PointerEvent) => {
     </svg>
 
     <div class="chart-legend">
+      <span v-if="hasBaseline && baseline" class="legend-item baseline-legend">
+        <span class="legend-bar-swatch" />
+        {{ baseline.label }}
+      </span>
       <span v-for="s in series" :key="s.label" class="legend-item">
         <span class="legend-swatch" :style="{ backgroundColor: s.color }" />
         {{ s.label }}
@@ -298,6 +364,16 @@ const onPointerUp = (e: PointerEvent) => {
   stroke-dasharray: 2 3;
 }
 
+.baseline-bar {
+  fill: var(--md-on-surface);
+  fill-opacity: 0.14;
+  transition: fill-opacity 120ms ease;
+
+  &.active {
+    fill-opacity: 0.28;
+  }
+}
+
 .cursor-line {
   stroke: var(--md-on-surface);
   stroke-opacity: 0.45;
@@ -318,9 +394,10 @@ const onPointerUp = (e: PointerEvent) => {
 
 .chart-legend {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
-  gap: 14px;
+  gap: 8px 14px;
   margin-top: 4px;
   font-size: 11.5px;
   font-weight: 600;
@@ -337,5 +414,13 @@ const onPointerUp = (e: PointerEvent) => {
   width: 10px;
   height: 10px;
   border-radius: 50%;
+}
+
+.legend-bar-swatch {
+  width: 8px;
+  height: 10px;
+  border-radius: 2.5px;
+  background: var(--md-on-surface);
+  opacity: 0.26;
 }
 </style>

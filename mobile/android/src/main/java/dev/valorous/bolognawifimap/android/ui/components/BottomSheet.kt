@@ -652,7 +652,7 @@ private fun AreaDetailsContent(
         secondaryLabel = if (isMovMode) s.outflow else s.attendance,
         primaryColor = if (isMovMode) BolognaColors.accentFor(ViewType.Movements, isDark) else BolognaColors.accentFor(ViewType.Crowding, isDark),
         secondaryColor = if (isMovMode) BolognaColors.accentFor(ViewType.Medians, isDark) else BolognaColors.accentFor(ViewType.Attendance, isDark),
-        primaryAsBarsInDay = isMovMode,
+        primaryAsBarsInDay = false,
         independentScales = false,
         dayPrimary = primaryDay,
         daySecondary = secondaryDay,
@@ -821,7 +821,7 @@ private fun MovementDetailsContent(
         secondaryLabel = s.medianTime,
         primaryColor = BolognaColors.accentFor(ViewType.Movements, isDark),
         secondaryColor = BolognaColors.accentFor(ViewType.Medians, isDark),
-        primaryAsBarsInDay = true,
+        primaryAsBarsInDay = false,
         independentScales = true,
         secondaryFormatAsDuration = true,
         dayPrimary = passSeries ?: List(24) { 0.0 },
@@ -862,9 +862,11 @@ private fun DualScaleChartSection(
     val secondary = if (isYear) yearSecondary else daySecondary
 
     val gridColor = MaterialTheme.colorScheme.outlineVariant
+    val baselineColor = MaterialTheme.colorScheme.onSurface
     val cursorColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
     val dotStrokeColor = MaterialTheme.colorScheme.surfaceContainerLowest
     val axisLabelColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val weekdayBaseline = if (!isYear) state.activeWeekdayBaseline() else null
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -1114,9 +1116,24 @@ private fun DualScaleChartSection(
                 }
             },
     ) {
-        val sharedMax = maxOf(primary.maxOrNull() ?: 0.0, secondary.maxOrNull() ?: 0.0).coerceAtLeast(1.0)
-        val maxP = if (independentScales) (primary.maxOrNull() ?: 0.0).coerceAtLeast(1.0) else sharedMax
-        val maxS = if (independentScales) (secondary.maxOrNull() ?: 0.0).coerceAtLeast(1.0) else sharedMax
+        val baselineMax = weekdayBaseline?.values?.maxOrNull() ?: 0.0
+        val sharedMax = maxOf(
+            primary.maxOrNull() ?: 0.0,
+            secondary.maxOrNull() ?: 0.0,
+            baselineMax,
+        ).coerceAtLeast(1.0)
+        val maxP = if (independentScales) {
+            maxOf(
+                primary.maxOrNull() ?: 0.0,
+                if (weekdayBaseline != null && !weekdayBaseline.scaleWithSecondary) baselineMax else 0.0,
+            ).coerceAtLeast(1.0)
+        } else sharedMax
+        val maxS = if (independentScales) {
+            maxOf(
+                secondary.maxOrNull() ?: 0.0,
+                if (weekdayBaseline != null && weekdayBaseline.scaleWithSecondary) baselineMax else 0.0,
+            ).coerceAtLeast(1.0)
+        } else sharedMax
 
         Canvas(modifier = Modifier.fillMaxSize()) {
             val padL = 12.dp.toPx()
@@ -1190,7 +1207,27 @@ private fun DualScaleChartSection(
                 // DAY MODE (matching MetricChart.vue)
                 fun xForHour(h: Float): Float = padL + (h / 23f) * plotW
 
-                // Primary: rounded bars (Movements) OR smooth line (Areas)
+                // Typical weekday discrete 24-hour background histogram (Google Maps style)
+                if (weekdayBaseline != null && weekdayBaseline.values.size == 24) {
+                    val baseMax = if (independentScales) {
+                        if (weekdayBaseline.scaleWithSecondary) maxS else maxP
+                    } else sharedMax
+                    val barW = maxOf(5.dp.toPx(), plotW / 24f - 2.6.dp.toPx())
+                    for (hr in 0 until 24) {
+                        val v = weekdayBaseline.values[hr]
+                        if (v <= 0.0) continue
+                        val barH = ((v / baseMax) * plotH).toFloat().coerceAtLeast(1.5f)
+                        val x = xForHour(hr.toFloat()) - barW / 2f
+                        drawRoundRect(
+                            color = baselineColor.copy(alpha = if (hr == state.hour) 0.28f else 0.14f),
+                            topLeft = Offset(x, padT + plotH - barH),
+                            size = Size(barW, barH),
+                            cornerRadius = CornerRadius(2.5.dp.toPx(), 2.5.dp.toPx()),
+                        )
+                    }
+                }
+
+                // Primary: smooth line (or bars if explicitly requested)
                 if (primary.isNotEmpty()) {
                     if (primaryAsBarsInDay) {
                         val barW = maxOf(4.dp.toPx(), plotW / 24f - 3.dp.toPx())
@@ -1309,10 +1346,29 @@ private fun DualScaleChartSection(
         if (secondaryFormatAsDuration) GeoMath.formatDurationSeconds(v) else v.roundToInt().toString()
     } else null
     Row(
-        horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.End),
+        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth(),
     ) {
+        if (weekdayBaseline != null) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(width = 8.dp, height = 10.dp)
+                        .clip(RoundedCornerShape(2.5.dp))
+                        .background(baselineColor.copy(alpha = 0.26f)),
+                )
+                Text(
+                    text = weekdayBaseline.label,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
         LegendDot(primaryLabel, primaryColor, activePrimaryText)
         LegendDot(secondaryLabel, secondaryColor, activeSecondaryText)
     }

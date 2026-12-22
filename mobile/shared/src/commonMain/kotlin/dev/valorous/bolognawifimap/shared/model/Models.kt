@@ -76,6 +76,34 @@ data class YearlyStatsPayload(
 )
 
 @Serializable
+data class WeekdayZoneProfile(
+    val c: List<List<Double>> = emptyList(),
+    val a: List<List<Double>> = emptyList(),
+    val f: List<List<Double>> = emptyList(),
+)
+
+@Serializable
+data class WeekdayZonesPayload(
+    val generatedAt: String = "",
+    val dayCounts: List<Int> = emptyList(),
+    val zones: Map<String, WeekdayZoneProfile> = emptyMap(),
+)
+
+@Serializable
+data class WeekdayArcProfile(
+    val p: List<Double> = emptyList(),
+    val m: List<Double> = emptyList(),
+)
+
+@Serializable
+data class WeekdayArcsPayload(
+    val dow: Int = 0,
+    val generatedAt: String = "",
+    val dayCount: Int = 0,
+    val pairs: Map<String, WeekdayArcProfile> = emptyMap(),
+)
+
+@Serializable
 data class ApiEnvelope<T>(
     val success: Boolean,
     val results: T? = null,

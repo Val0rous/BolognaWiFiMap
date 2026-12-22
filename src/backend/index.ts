@@ -5,6 +5,7 @@ import { crowdingAttendanceRoute } from "@backend/api/crowding_attendance";
 import { movementsRoute } from "@backend/api/movements";
 import { yearlyRoute } from "@backend/api/yearly";
 import { runIncrementalSync } from "@backend/controllers/sync";
+import { putWeekdayArcsToR2, putWeekdayZonesToR2 } from "@backend/models/WeekdayProfiles";
 import { putAllYearlyStatsToR2 } from "@backend/models/YearlyStats";
 import { DatabaseHelper } from "@backend/utils/DatabaseHelper";
 import type { ApiResponse, DateRangeMetadata } from "@shared/types";
@@ -34,6 +35,21 @@ async function refreshCurrentYearStats(db: DatabaseHelper, statsBucket?: R2Bucke
     }
   }
   return yearsToRefresh;
+}
+
+async function refreshWeekdayProfiles(db: DatabaseHelper, statsBucket?: R2Bucket): Promise<boolean> {
+  if (!statsBucket) return false;
+  const zones = await db.getWeekdayZoneProfiles();
+  if (Object.keys(zones.zones).length > 0) {
+    await putWeekdayZonesToR2(statsBucket, zones);
+  }
+  for (let dow = 0; dow < 7; dow++) {
+    const arcs = await db.getWeekdayArcProfiles(dow);
+    if (arcs.dayCount > 0) {
+      await putWeekdayArcsToR2(statsBucket, arcs);
+    }
+  }
+  return true;
 }
 
 const app = new Hono<{ Bindings: WorkerEnv }>();
@@ -99,7 +115,12 @@ app.post("/api/sync", async (c) => {
     const db = DatabaseHelper.fromD1(c.env.DB);
     const summary = await runIncrementalSync(db);
     const refreshedYears = await refreshCurrentYearStats(db, c.env.STATS);
-    return c.json({ success: true, results: { ...summary, refreshedYearlyStats: refreshedYears } });
+    const refreshedWeekdays =
+      c.req.query("weekdays") === "1" ? await refreshWeekdayProfiles(db, c.env.STATS) : false;
+    return c.json({
+      success: true,
+      results: { ...summary, refreshedYearlyStats: refreshedYears, refreshedWeekdays },
+    });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unknown error";
     return c.json({ success: false, message }, 500);
@@ -121,9 +142,15 @@ export default {
     ctx.waitUntil(
       runIncrementalSync(db).then(async (summary) => {
         const refreshedYears = await refreshCurrentYearStats(db, env.STATS);
+        // Refresh multi-year weekday histograms once per week (Sunday 09:30 UTC cron)
+        const now = new Date();
+        const isWeeklyWindow = now.getUTCDay() === 0 && now.getUTCHours() >= 9;
+        const refreshedWeekdays = isWeeklyWindow
+          ? await refreshWeekdayProfiles(db, env.STATS)
+          : false;
         console.log(
           "Daily scheduled sync finished:",
-          JSON.stringify({ ...summary, refreshedYearlyStats: refreshedYears })
+          JSON.stringify({ ...summary, refreshedYearlyStats: refreshedYears, refreshedWeekdays })
         );
       })
     );

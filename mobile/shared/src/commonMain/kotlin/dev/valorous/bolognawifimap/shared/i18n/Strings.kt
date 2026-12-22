@@ -132,6 +132,7 @@ data class AppStrings(
     val pickerAfternoon: String,
     val pickerEvening: String,
     val weekdayShort: List<String>,
+    val weekdayAbbrev: List<String>,
     val monthNames: List<String>,
     val monthShort: List<String>,
     // Details Sheet
@@ -167,6 +168,7 @@ data class AppStrings(
     val totalTrips: String,
     val hourlyFlow: String,
     val swapDirection: String,
+    val typicalWeekdayTemplate: String,
     // Snackbar & Loading
     val noDataTemplate: String,
     val notPublishedTemplate: String,
@@ -356,6 +358,7 @@ object Strings {
         pickerAfternoon = "Afternoon",
         pickerEvening = "Evening",
         weekdayShort = listOf("M", "T", "W", "T", "F", "S", "S"),
+        weekdayAbbrev = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"),
         monthNames = listOf(
             "January", "February", "March", "April", "May", "June",
             "July", "August", "September", "October", "November", "December",
@@ -393,6 +396,7 @@ object Strings {
         totalTrips = "Total flow",
         hourlyFlow = "Daily zone flow",
         swapDirection = "Swap direction",
+        typicalWeekdayTemplate = "Typical {day}",
         noDataTemplate = "No {metric} data for this date",
         notPublishedTemplate = "{metric} data not published yet",
         jumpToLatest = "Jump to latest",
@@ -549,6 +553,7 @@ object Strings {
         pickerAfternoon = "Pomeriggio",
         pickerEvening = "Sera",
         weekdayShort = listOf("L", "M", "M", "G", "V", "S", "D"),
+        weekdayAbbrev = listOf("Lun", "Mar", "Mer", "Gio", "Ven", "Sab", "Dom"),
         monthNames = listOf(
             "Gennaio", "Febbraio", "Marzo", "Aprile", "Maggio", "Giugno",
             "Luglio", "Agosto", "Settembre", "Ottobre", "Novembre", "Dicembre",
@@ -586,6 +591,7 @@ object Strings {
         totalTrips = "Flusso totale",
         hourlyFlow = "Flusso giornaliero",
         swapDirection = "Inverti direzione",
+        typicalWeekdayTemplate = "{day} tipico",
         noDataTemplate = "Nessun dato di {metric} per questa data",
         notPublishedTemplate = "Dati di {metric} non ancora pubblicati",
         jumpToLatest = "Vai agli ultimi",

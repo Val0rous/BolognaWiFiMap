@@ -6,11 +6,13 @@ import type {
   CrowdingByDate,
   MediansByDate,
   MovementsByDate,
+  WeekdayArcsPayload,
+  WeekdayZonesPayload,
   YearlyStatsPayload,
 } from "@shared/types";
 import type { SelectedMovement } from "@/scripts/polygons";
 import IconClose from "@/components/icons/IconClose.vue";
-import MetricChart, { type ChartSeries } from "./MetricChart.vue";
+import MetricChart, { type ChartBaseline, type ChartSeries } from "./MetricChart.vue";
 import YearlyChart, { type YearlySeries } from "./YearlyChart.vue";
 import View, { type ViewType } from "@/utils/views";
 import { isDark } from "@/utils/theme";
@@ -23,7 +25,7 @@ import {
   sampleHourlyValue,
 } from "@/utils/utils";
 import { getMovementDistanceMeters, streetRoutes } from "@/scripts/streetRoutes";
-import { t } from "@/i18n";
+import { intlLocale, t } from "@/i18n";
 
 const props = withDefaults(
   defineProps<{
@@ -41,8 +43,10 @@ const props = withDefaults(
     yearlyStats: YearlyStatsPayload | null;
     yearlySlotMode: "max" | "hour";
     loadingYearly?: boolean;
+    weekdayZoneProfiles?: WeekdayZonesPayload | null;
+    weekdayArcProfiles?: WeekdayArcsPayload | null;
   }>(),
-  { loadingYearly: false }
+  { loadingYearly: false, weekdayZoneProfiles: null, weekdayArcProfiles: null }
 );
 
 const emit = defineEmits<{
@@ -339,12 +343,64 @@ const areaChartSeries = computed<ChartSeries[]>(() => [
   },
 ]);
 
+const activeDateDow = computed<number>(() => {
+  const d = new Date(`${props.date}T12:00:00Z`);
+  return Number.isNaN(d.getTime()) ? 0 : (d.getUTCDay() + 6) % 7;
+});
+
+const typicalWeekdayLabel = computed<string>(() => {
+  const d = new Date(`${props.date}T12:00:00Z`);
+  if (Number.isNaN(d.getTime())) return "";
+  const raw = new Intl.DateTimeFormat(intlLocale.value, {
+    weekday: "short",
+    timeZone: "UTC",
+  })
+    .format(d)
+    .replace(/\.$/, "");
+  const cap = raw.charAt(0).toUpperCase() + raw.slice(1);
+  return t("sheet.typicalWeekday").replace("{day}", cap);
+});
+
+const areaPresenceBaseline = computed<ChartBaseline | null>(() => {
+  if (!props.selectedAreaId || !props.weekdayZoneProfiles) return null;
+  const zp = props.weekdayZoneProfiles.zones[props.selectedAreaId];
+  if (!zp) return null;
+  const dow = activeDateDow.value;
+  const values = props.view === View.Attendance ? zp.a[dow] : zp.c[dow];
+  if (!values || values.length !== 24 || !values.some((v) => v > 0)) return null;
+  return { label: typicalWeekdayLabel.value, values };
+});
+
+const areaFlowBaseline = computed<ChartBaseline | null>(() => {
+  if (!props.selectedAreaId || !props.weekdayZoneProfiles) return null;
+  const zp = props.weekdayZoneProfiles.zones[props.selectedAreaId];
+  if (!zp) return null;
+  const values = zp.f[activeDateDow.value];
+  if (!values || values.length !== 24 || !values.some((v) => v > 0)) return null;
+  return { label: typicalWeekdayLabel.value, values };
+});
+
+const movementBaseline = computed<ChartBaseline | null>(() => {
+  if (!props.selectedMovement || !props.weekdayArcProfiles) return null;
+  const key = `${props.selectedMovement.fromId}|${props.selectedMovement.toId}`;
+  const ap = props.weekdayArcProfiles.pairs[key];
+  if (!ap) return null;
+  const isMedians = props.view === View.Medians;
+  const values = isMedians ? ap.m : ap.p;
+  if (!values || values.length !== 24 || !values.some((v) => v > 0)) return null;
+  return {
+    label: typicalWeekdayLabel.value,
+    values,
+    scaleWithIndex: isMedians ? 1 : 0,
+  };
+});
+
 const areaFlowChartSeries = computed<ChartSeries[]>(() => [
   {
     label: t("sheet.inflow"),
     values: areaHourlyFlow.value.inflow,
     color: isDark.value ? "#B39DDB" : "#673AB7",
-    type: "bar",
+    type: "line",
   },
   {
     label: t("sheet.outflow"),
@@ -562,7 +618,7 @@ const movementChartSeries = computed<ChartSeries[]>(() => [
     label: t("sheet.passengers"),
     values: movementPassengers.value,
     color: isDark.value ? "#B39DDB" : "#673AB7",
-    type: "bar",
+    type: "line",
   },
   {
     label: t("sheet.medianTime"),
@@ -784,6 +840,7 @@ const hourLabel = computed(
               <MetricChart
                 v-else
                 :series="areaChartSeries"
+                :baseline="areaPresenceBaseline"
                 :selected-hour="hour"
                 :selected-minute="minute"
                 @update:time="emit('update:time', $event)"
@@ -982,6 +1039,7 @@ const hourLabel = computed(
               <MetricChart
                 v-else
                 :series="areaFlowChartSeries"
+                :baseline="areaFlowBaseline"
                 :selected-hour="hour"
                 :selected-minute="minute"
                 @update:time="emit('update:time', $event)"
@@ -1230,6 +1288,7 @@ const hourLabel = computed(
             <MetricChart
               v-else
               :series="movementChartSeries"
+              :baseline="movementBaseline"
               :selected-hour="hour"
               :selected-minute="minute"
               :independent-scales="true"

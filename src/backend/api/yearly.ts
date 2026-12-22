@@ -2,11 +2,23 @@ import { Hono } from "hono";
 import type { WorkerEnv } from "@backend/index";
 import { DatabaseHelper } from "@backend/utils/DatabaseHelper";
 import {
+  putWeekdayArcsToR2,
+  putWeekdayZonesToR2,
+  weekdayArcsR2Key,
+  weekdayZonesR2Key,
+} from "@backend/models/WeekdayProfiles";
+import {
   isValidYearlySlot,
   putYearlyStatsToR2,
   yearlyStatsR2Key,
 } from "@backend/models/YearlyStats";
-import type { ApiResponse, YearlyStatsPayload, YearlyStatsSlot } from "@shared/types";
+import type {
+  ApiResponse,
+  WeekdayArcsPayload,
+  WeekdayZonesPayload,
+  YearlyStatsPayload,
+  YearlyStatsSlot,
+} from "@shared/types";
 
 export const yearlyRoute = new Hono<{ Bindings: WorkerEnv }>();
 
@@ -18,6 +30,83 @@ export const yearlyRoute = new Hono<{ Bindings: WorkerEnv }>();
  * Only discrete integer hours ("00".."23") or "max" are accepted (no interpolation).
  */
 yearlyRoute.get("/", async (c) => {
+  // Optional weekday profile queries served via the existing `/api/yearly` WAF-whitelisted route:
+  //   GET /api/yearly?weekday=zones
+  //   GET /api/yearly?weekday=arcs&dow=0..6
+  const weekdayScope = c.req.query("weekday");
+  if (weekdayScope === "zones" || weekdayScope === "arcs") {
+    const profileCacheHeader = "public, max-age=3600, s-maxage=604800";
+    try {
+      if (weekdayScope === "zones") {
+        if (c.env.STATS) {
+          const obj = await c.env.STATS.get(weekdayZonesR2Key());
+          if (obj) {
+            const rawJson = await obj.text();
+            return new Response(`{"success":true,"results":${rawJson}}`, {
+              status: 200,
+              headers: {
+                "Content-Type": "application/json; charset=utf-8",
+                "Cache-Control": profileCacheHeader,
+                "X-Stats-Source": "r2",
+              },
+            });
+          }
+        }
+        const db = DatabaseHelper.fromD1(c.env.DB);
+        const payload = await db.getWeekdayZoneProfiles();
+        if (c.env.STATS && Object.keys(payload.zones).length > 0) {
+          c.executionCtx.waitUntil(
+            putWeekdayZonesToR2(c.env.STATS, payload).catch((err) => {
+              console.warn("Failed to lazy-cache weekday_zones.json in R2:", err);
+            })
+          );
+        }
+        c.header("Cache-Control", profileCacheHeader);
+        c.header("X-Stats-Source", "d1-fallback");
+        return c.json<ApiResponse<WeekdayZonesPayload>>({ success: true, results: payload });
+      }
+
+      const dowParam = c.req.query("dow");
+      const dow = dowParam !== undefined ? Number.parseInt(dowParam, 10) : -1;
+      if (!Number.isInteger(dow) || dow < 0 || dow > 6) {
+        return c.json<ApiResponse<WeekdayArcsPayload>>(
+          { success: false, message: "Invalid dow parameter (expected 0=Mon..6=Sun)" },
+          400
+        );
+      }
+
+      if (c.env.STATS) {
+        const obj = await c.env.STATS.get(weekdayArcsR2Key(dow));
+        if (obj) {
+          const rawJson = await obj.text();
+          return new Response(`{"success":true,"results":${rawJson}}`, {
+            status: 200,
+            headers: {
+              "Content-Type": "application/json; charset=utf-8",
+              "Cache-Control": profileCacheHeader,
+              "X-Stats-Source": "r2",
+            },
+          });
+        }
+      }
+      const db = DatabaseHelper.fromD1(c.env.DB);
+      const payload = await db.getWeekdayArcProfiles(dow);
+      if (c.env.STATS && payload.dayCount > 0) {
+        c.executionCtx.waitUntil(
+          putWeekdayArcsToR2(c.env.STATS, payload).catch((err) => {
+            console.warn(`Failed to lazy-cache weekday_arcs_${dow}.json in R2:`, err);
+          })
+        );
+      }
+      c.header("Cache-Control", profileCacheHeader);
+      c.header("X-Stats-Source", "d1-fallback");
+      return c.json<ApiResponse<WeekdayArcsPayload>>({ success: true, results: payload });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Failed to load weekday profiles";
+      return c.json({ success: false, message }, 500);
+    }
+  }
+
   const yearParam = c.req.query("year");
   const slotParam = c.req.query("slot") ?? "max";
   const currentYear = new Date().getUTCFullYear();

@@ -7,6 +7,8 @@ import dev.valorous.bolognawifimap.shared.model.CrowdingAttendance
 import dev.valorous.bolognawifimap.shared.model.DateRangeMetadata
 import dev.valorous.bolognawifimap.shared.model.MovementsMedians
 import dev.valorous.bolognawifimap.shared.model.StreetRoutesBundle
+import dev.valorous.bolognawifimap.shared.model.WeekdayArcsPayload
+import dev.valorous.bolognawifimap.shared.model.WeekdayZonesPayload
 import dev.valorous.bolognawifimap.shared.model.YearlyStatsPayload
 import dev.valorous.bolognawifimap.shared.platform.DiskCache
 import dev.valorous.bolognawifimap.shared.platform.PlatformContext
@@ -180,6 +182,35 @@ class BolognaApiClient(
         return bundle
     }
 
+    suspend fun fetchWeekdayZoneProfiles(): WeekdayZonesPayload? {
+        val key = "/api/yearly?weekday=zones"
+        readCache(key, WeekdayZonesPayload.serializer())?.takeIf { it.zones.isNotEmpty() }?.let { return it }
+
+        val text = getText(key) ?: return null
+        val env = runCatching {
+            json.decodeFromString(ApiEnvelope.serializer(WeekdayZonesPayload.serializer()), text)
+        }.getOrNull() ?: return null
+
+        val result = env.results?.takeIf { env.success && it.zones.isNotEmpty() } ?: return null
+        writeCache(key, result, WeekdayZonesPayload.serializer(), TTL_WEEKDAY_PROFILES)
+        return result
+    }
+
+    suspend fun fetchWeekdayArcProfiles(dow: Int): WeekdayArcsPayload? {
+        val cleanDow = dow.coerceIn(0, 6)
+        val key = "/api/yearly?weekday=arcs&dow=$cleanDow"
+        readCache(key, WeekdayArcsPayload.serializer())?.takeIf { it.dayCount > 0 }?.let { return it }
+
+        val text = getText(key) ?: return null
+        val env = runCatching {
+            json.decodeFromString(ApiEnvelope.serializer(WeekdayArcsPayload.serializer()), text)
+        }.getOrNull() ?: return null
+
+        val result = env.results?.takeIf { env.success && it.dayCount > 0 } ?: return null
+        writeCache(key, result, WeekdayArcsPayload.serializer(), TTL_WEEKDAY_PROFILES)
+        return result
+    }
+
     companion object {
         const val PROD_BASE_URL = "https://bolognawifimap.valorous.dev"
         private const val MAX_CACHE_ENTRIES = 220
@@ -195,5 +226,6 @@ class BolognaApiClient(
         const val TTL_CURRENT_YEAR = 6L * MS_HOUR
         const val TTL_HISTORICAL_YEAR = 365L * MS_DAY
         const val TTL_STREET_ROUTES = 7L * MS_DAY
+        const val TTL_WEEKDAY_PROFILES = 7L * MS_DAY
     }
 }

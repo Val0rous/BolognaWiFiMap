@@ -31,6 +31,8 @@ import dev.valorous.bolognawifimap.shared.model.ThemeMode
 import dev.valorous.bolognawifimap.shared.model.TimeScrubMode
 import dev.valorous.bolognawifimap.shared.model.TopConnectionItem
 import dev.valorous.bolognawifimap.shared.model.ViewType
+import dev.valorous.bolognawifimap.shared.model.WeekdayArcsPayload
+import dev.valorous.bolognawifimap.shared.model.WeekdayZonesPayload
 import dev.valorous.bolognawifimap.shared.model.YearlySlotMode
 import dev.valorous.bolognawifimap.shared.model.YearlyStatsPayload
 import dev.valorous.bolognawifimap.shared.model.ZoneNetFlow
@@ -62,6 +64,13 @@ data class AreaPreviewRecap(
     val detail: String,
 )
 
+/** Discrete 24-hour typical-weekday baseline histogram for Daily detail charts. */
+data class WeekdayChartBaseline(
+    val label: String,
+    val values: List<Double>,
+    val scaleWithSecondary: Boolean = false,
+)
+
 data class BolognaUiState(
     val areas: List<Area> = emptyList(),
     val metadata: DateRangeMetadata? = null,
@@ -87,6 +96,8 @@ data class BolognaUiState(
     val movementsByDate: Map<String, MovementsMap> = emptyMap(),
     val mediansByDate: Map<String, MediansMap> = emptyMap(),
     val yearlyCache: Map<String, YearlyStatsPayload> = emptyMap(),
+    val weekdayZoneProfiles: WeekdayZonesPayload? = null,
+    val weekdayArcProfilesByDow: Map<Int, WeekdayArcsPayload> = emptyMap(),
     val streetRoutes: StreetRoutesBundle? = null,
     val areasGeoJson: String = MapDataBuilder.EMPTY_FEATURE_COLLECTION,
     val movementsGeoJson: String = MapDataBuilder.EMPTY_FEATURE_COLLECTION,
@@ -143,6 +154,41 @@ data class BolognaUiState(
         val revMed = mediansByDate[date]?.get(m.toId)?.get(m.fromId)
         return (revPass?.any { it > 0.0 } == true) || (revMed?.any { it > 0.0 } == true)
     }
+
+    val activeDateDow: Int get() {
+        val p = GeoMath.parseIsoDate(date) ?: return 0
+        return GeoMath.dayOfWeekMonday0(p.first, p.second, p.third)
+    }
+
+    /**
+     * Resolve the 24-element discrete hourly typical-weekday histogram for the currently
+     * selected Area or Movement arc and active metric view (Daily chart only).
+     */
+    fun activeWeekdayBaseline(): WeekdayChartBaseline? {
+        val dow = activeDateDow
+        val dayName = strings.weekdayAbbrev.getOrElse(dow) { "" }
+        val label = strings.typicalWeekdayTemplate.replace("{day}", dayName)
+
+        val mov = selectedMovement
+        if (mov != null) {
+            val arcPayload = weekdayArcProfilesByDow[dow] ?: return null
+            val ap = arcPayload.pairs["${mov.fromId}|${mov.toId}"] ?: return null
+            val isMed = view == ViewType.Medians
+            val vals = if (isMed) ap.m else ap.p
+            if (vals.size != 24 || vals.none { it > 0.0 }) return null
+            return WeekdayChartBaseline(label = label, values = vals, scaleWithSecondary = isMed)
+        }
+
+        val zoneId = selectedAreaId ?: return null
+        val zp = weekdayZoneProfiles?.zones?.get(zoneId) ?: return null
+        val vals = when (view) {
+            ViewType.Attendance -> zp.a.getOrNull(dow)
+            ViewType.Movements, ViewType.Medians -> zp.f.getOrNull(dow)
+            else -> zp.c.getOrNull(dow)
+        } ?: return null
+        if (vals.size != 24 || vals.none { it > 0.0 }) return null
+        return WeekdayChartBaseline(label = label, values = vals, scaleWithSecondary = false)
+    }
 }
 
 /**
@@ -160,6 +206,8 @@ class BolognaMapStore(
     val state: StateFlow<BolognaUiState> = _state.asStateFlow()
 
     private var playJob: Job? = null
+    private var loadingZoneProfiles = false
+    private val loadingArcProfileDows = mutableSetOf<Int>()
 
     private fun initialState(): BolognaUiState {
         val savedSettings = storage.getString(SETTINGS_KEY)?.let {
@@ -317,6 +365,9 @@ class BolognaMapStore(
         ) {
             scope.launch {
                 ensureCurrentDataLoaded()
+                if (_state.value.selectedMovement != null) {
+                    ensureWeekdayArcProfilesLoaded(_state.value.activeDateDow)
+                }
                 if (_state.value.chartRange == ChartRange.Year &&
                     (_state.value.currentYear != prevYear || nextSlot != s.yearlySlot)
                 ) {
@@ -430,8 +481,11 @@ class BolognaMapStore(
             )
         }
         rebuildMapData()
-        if (_state.value.chartRange == ChartRange.Year) {
-            scope.launch { ensureYearlyLoaded() }
+        scope.launch {
+            ensureWeekdayZoneProfilesLoaded()
+            if (_state.value.chartRange == ChartRange.Year) {
+                ensureYearlyLoaded()
+            }
         }
     }
 
@@ -447,6 +501,7 @@ class BolognaMapStore(
         }
         scope.launch {
             ensureCurrentDataLoaded()
+            ensureWeekdayArcProfilesLoaded(_state.value.activeDateDow)
             if (_state.value.chartRange == ChartRange.Year) {
                 ensureYearlyLoaded()
             }
@@ -758,6 +813,34 @@ class BolognaMapStore(
             )
         }
         rebuildCurveAndSnackbar()
+    }
+
+    private suspend fun ensureWeekdayZoneProfilesLoaded() {
+        if (_state.value.weekdayZoneProfiles != null || loadingZoneProfiles) return
+        loadingZoneProfiles = true
+        try {
+            val payload = api.fetchWeekdayZoneProfiles()
+            if (payload != null) {
+                _state.update { it.copy(weekdayZoneProfiles = payload) }
+            }
+        } finally {
+            loadingZoneProfiles = false
+        }
+    }
+
+    private suspend fun ensureWeekdayArcProfilesLoaded(dow: Int) {
+        val cleanDow = dow.coerceIn(0, 6)
+        if (_state.value.weekdayArcProfilesByDow.containsKey(cleanDow) || !loadingArcProfileDows.add(cleanDow)) return
+        try {
+            val payload = api.fetchWeekdayArcProfiles(cleanDow)
+            if (payload != null) {
+                _state.update {
+                    it.copy(weekdayArcProfilesByDow = it.weekdayArcProfilesByDow + (cleanDow to payload))
+                }
+            }
+        } finally {
+            loadingArcProfileDows.remove(cleanDow)
+        }
     }
 
     private fun rebuildMapData() {

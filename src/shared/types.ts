@@ -137,3 +137,40 @@ export interface YearlyStatsPayload {
 
 /** In-memory cache keyed by `${year}:${slot}` (e.g. "2026:max", "2026:17"). */
 export type YearlyStatsCache = Record<string, YearlyStatsPayload>;
+
+/**
+ * Typical hourly profile per weekday (0 = Monday .. 6 = Sunday) for one Wi-Fi zone.
+ * Each metric holds 7 arrays of 24 discrete hourly averages (`00`..`23`).
+ */
+export interface WeekdayZoneProfile {
+  /** Crowding average by [dow][hour] */
+  c: number[][];
+  /** Attendance average by [dow][hour] */
+  a: number[][];
+  /** Average directional flow `(in + out) / 2` by [dow][hour] */
+  f: number[][];
+}
+
+/** Precomputed zone weekday profiles stored in R2 (`profiles/weekday_zones.json`). */
+export interface WeekdayZonesPayload {
+  generatedAt: string;
+  /** Number of sampled days per weekday (0 = Mon .. 6 = Sun) */
+  dayCounts: number[];
+  zones: Record<string, WeekdayZoneProfile>;
+}
+
+/** Typical hourly profile for one directed O-D pair on a specific weekday (24 discrete hours). */
+export interface WeekdayArcProfile {
+  /** Typical hourly passengers (`00`..`23`) */
+  p: number[];
+  /** Typical hourly median travel time in seconds (`00`..`23`) */
+  m: number[];
+}
+
+/** Precomputed directed-arc weekday profile stored in R2 (`profiles/weekday_arcs_{dow}.json`). */
+export interface WeekdayArcsPayload {
+  dow: number;
+  generatedAt: string;
+  dayCount: number;
+  pairs: Record<string, WeekdayArcProfile>;
+}

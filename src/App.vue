@@ -6,6 +6,8 @@ import type {
   CrowdingByDate,
   MediansByDate,
   MovementsByDate,
+  WeekdayArcsPayload,
+  WeekdayZonesPayload,
   YearlyStatsCache,
   YearlyStatsSlot,
 } from "@shared/types";
@@ -30,6 +32,8 @@ import {
   fetchCrowdingAttendance,
   fetchMetadata,
   fetchMovements,
+  fetchWeekdayArcProfiles,
+  fetchWeekdayZoneProfiles,
   fetchYearlyStats,
 } from "@/scripts/api";
 import type { SelectedMovement } from "@/scripts/polygons";
@@ -337,6 +341,54 @@ const loadYearlySlice = async (yr: number, slot: YearlyStatsSlot) => {
     loadingYearlyKeys.value = doneSet;
   }
 };
+
+// Typical weekday 24-hour baseline histograms (lazily loaded on area/arc inspection & cached 7d)
+const weekdayZoneProfiles = ref<WeekdayZonesPayload | null>(null);
+const weekdayArcProfilesByDow = ref<Record<number, WeekdayArcsPayload>>({});
+let loadingZoneProfiles = false;
+const loadingArcProfileDows = new Set<number>();
+
+const activeDateDow = computed<number>(() => {
+  const d = new Date(`${date.value}T12:00:00Z`);
+  return Number.isNaN(d.getTime()) ? 0 : (d.getUTCDay() + 6) % 7;
+});
+
+const activeWeekdayArcProfiles = computed<WeekdayArcsPayload | null>(
+  () => weekdayArcProfilesByDow.value[activeDateDow.value] ?? null
+);
+
+const ensureWeekdayZoneProfiles = async () => {
+  if (weekdayZoneProfiles.value || loadingZoneProfiles) return;
+  loadingZoneProfiles = true;
+  try {
+    const payload = await fetchWeekdayZoneProfiles();
+    if (payload) weekdayZoneProfiles.value = payload;
+  } finally {
+    loadingZoneProfiles = false;
+  }
+};
+
+const ensureWeekdayArcProfiles = async (dow: number) => {
+  if (weekdayArcProfilesByDow.value[dow] || loadingArcProfileDows.has(dow)) return;
+  loadingArcProfileDows.add(dow);
+  try {
+    const payload = await fetchWeekdayArcProfiles(dow);
+    if (payload) {
+      weekdayArcProfilesByDow.value = { ...weekdayArcProfilesByDow.value, [dow]: payload };
+    }
+  } finally {
+    loadingArcProfileDows.delete(dow);
+  }
+};
+
+watch(
+  [selectedAreaId, selectedMovement, activeDateDow],
+  ([areaId, mov, dow]) => {
+    if (areaId) void ensureWeekdayZoneProfiles();
+    if (mov) void ensureWeekdayArcProfiles(dow);
+  },
+  { immediate: true }
+);
 
 // Detect if the active date failed to load or has no data for the active view (or hasn't been published yet)
 const dockSnackbar = computed<DockSnackbar | null>(() => {
@@ -724,6 +776,8 @@ onBeforeUnmount(() => {
       :yearly-stats="activeYearStats"
       :yearly-slot-mode="yearlySlotMode"
       :loading-yearly="isActiveYearlyLoading"
+      :weekday-zone-profiles="weekdayZoneProfiles"
+      :weekday-arc-profiles="activeWeekdayArcProfiles"
       @close="clearSelection"
       @update:hour="handleHourFromChart"
       @update:time="handleTimeFromChart"

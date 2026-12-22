@@ -193,6 +193,7 @@ const it: MessageSchema = {
     totalTrips: "Flusso totale",
     hourlyFlow: "Flusso giornaliero",
     swapDirection: "Inverti direzione",
+    typicalWeekday: "{day} tipico",
   },
   snackbar: {
     noData: "Nessun dato di {metric} per questa data",

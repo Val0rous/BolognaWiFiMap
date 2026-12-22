@@ -5,6 +5,7 @@ import {
   type CrowdingAttendanceInput,
 } from "@backend/models/CrowdingAttendance";
 import { MovementsModel, type MovementInput } from "@backend/models/Movements";
+import { WeekdayProfilesModel } from "@backend/models/WeekdayProfiles";
 import { YearlyStatsModel } from "@backend/models/YearlyStats";
 import type {
   Area,
@@ -13,6 +14,8 @@ import type {
   HourlyData,
   LatLngTuple,
   MovementsMedians,
+  WeekdayArcsPayload,
+  WeekdayZonesPayload,
   YearlyStatsPayload,
   YearlyStatsSlot,
 } from "@shared/types";
@@ -79,6 +82,7 @@ export class DatabaseHelper {
   private readonly crowdingAttendance: CrowdingAttendanceModel;
   private readonly movements: MovementsModel;
   private readonly yearlyStats: YearlyStatsModel;
+  private readonly weekdayProfiles: WeekdayProfilesModel;
 
   constructor(private readonly adapter: SqlAdapter) {
     this.coordinates = new CoordinatesModel(adapter);
@@ -86,6 +90,7 @@ export class DatabaseHelper {
     this.crowdingAttendance = new CrowdingAttendanceModel(adapter);
     this.movements = new MovementsModel(adapter);
     this.yearlyStats = new YearlyStatsModel(adapter);
+    this.weekdayProfiles = new WeekdayProfilesModel(adapter);
   }
 
   static fromD1(db: D1Database): DatabaseHelper {
@@ -226,5 +231,15 @@ export class DatabaseHelper {
     year: number
   ): Promise<Record<YearlyStatsSlot, YearlyStatsPayload>> {
     return this.yearlyStats.computeAllSlotsForYear(year);
+  }
+
+  // --- Weekday Typical Hourly Profiles ---
+
+  async getWeekdayZoneProfiles(): Promise<WeekdayZonesPayload> {
+    return this.weekdayProfiles.computeZoneProfiles();
+  }
+
+  async getWeekdayArcProfiles(dow: number): Promise<WeekdayArcsPayload> {
+    return this.weekdayProfiles.computeArcProfiles(dow);
   }
 }
