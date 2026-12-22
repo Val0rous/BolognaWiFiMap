@@ -57,6 +57,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -476,6 +477,39 @@ fun TimeMachine(
                                 brush = Brush.horizontalGradient(colorStops = stops.toTypedArray()),
                                 size = size,
                             )
+                        }
+
+                        // 1A-bis. Subtle discrete 24-hour typical-weekday background histogram (excluding Areas)
+                        val baseline = state.timeMachineWeekdayBaseline
+                        if (state.view != ViewType.Areas && baseline.size == 7) {
+                            val barW = maxOf(3.dp.toPx(), (MS_PER_HOUR / mpp).toFloat() * 0.66f)
+                            val halfBarW = barW / 2f
+                            val maxBarR = minOf(6.dp.toPx(), barW * 0.38f)
+                            val barColor = if (isDark) {
+                                Color.White.copy(alpha = 0.14f)
+                            } else {
+                                Color(0xFF121C30).copy(alpha = 0.14f)
+                            }
+                            var barMs = floor(startMs.toDouble() / MS_PER_HOUR).toLong() * MS_PER_HOUR
+                            while (barMs <= endMs + MS_PER_HOUR) {
+                                val days = floor(barMs.toDouble() / MS_PER_DAY).toLong()
+                                val dow = (((days + 3L) % 7L + 7L) % 7L).toInt()
+                                val hr = ((barMs - days * MS_PER_DAY) / MS_PER_HOUR).toInt().coerceIn(0, 23)
+                                val rawVal = baseline[dow].getOrNull(hr) ?: 0.0
+                                if (rawVal > 0.005) {
+                                    val v = rawVal.coerceIn(0.0, 1.0).toFloat()
+                                    val cx = center + ((barMs - currentMs) / mpp).toFloat()
+                                    val barTop = h - 4.dp.toPx() - v * (h - 20.dp.toPx())
+                                    val barR = minOf(maxBarR, maxOf(0f, (h - barTop) * 0.6f))
+                                    drawRoundRect(
+                                        color = barColor,
+                                        topLeft = Offset(cx - halfBarW, barTop),
+                                        size = Size(barW, h - barTop + barR),
+                                        cornerRadius = CornerRadius(barR, barR),
+                                    )
+                                }
+                                barMs += MS_PER_HOUR
+                            }
                         }
 
                         // 1B. Continuous multi-day activity wave strictly from cached days (split cleanly across uncached gaps)

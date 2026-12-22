@@ -42,14 +42,16 @@ yearlyRoute.get("/", async (c) => {
           const obj = await c.env.STATS.get(weekdayZonesR2Key());
           if (obj) {
             const rawJson = await obj.text();
-            return new Response(`{"success":true,"results":${rawJson}}`, {
-              status: 200,
-              headers: {
-                "Content-Type": "application/json; charset=utf-8",
-                "Cache-Control": profileCacheHeader,
-                "X-Stats-Source": "r2",
-              },
-            });
+            if (rawJson.includes('"city":')) {
+              return new Response(`{"success":true,"results":${rawJson}}`, {
+                status: 200,
+                headers: {
+                  "Content-Type": "application/json; charset=utf-8",
+                  "Cache-Control": profileCacheHeader,
+                  "X-Stats-Source": "r2",
+                },
+              });
+            }
           }
         }
         const db = DatabaseHelper.fromD1(c.env.DB);

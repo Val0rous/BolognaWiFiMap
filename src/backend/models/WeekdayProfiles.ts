@@ -34,8 +34,9 @@ export class WeekdayProfilesModel {
     const cCols = HOUR_SLOTS.map((h) => `AVG(avg_crowding_${h}) AS c${h}`).join(", ");
     const aCols = HOUR_SLOTS.map((h) => `AVG(avg_attendance_${h}) AS a${h}`).join(", ");
     const pCols = HOUR_SLOTS.map((h) => `SUM(tot_pass_${h}) AS p${h}`).join(", ");
+    const mCols = HOUR_SLOTS.map((h) => `AVG(NULLIF(percentile_50_${h}, 0)) AS m${h}`).join(", ");
 
-    const [caDayRows, movDayRows, caRows, outRows, inRows] = await Promise.all([
+    const [caDayRows, movDayRows, caRows, outRows, inRows, cityMedRows] = await Promise.all([
       this.db.all<{ dow: number; cnt: number }>(
         `SELECT ${DOW_EXPR} AS dow, COUNT(DISTINCT date) AS cnt
          FROM crowding_attendance
@@ -62,6 +63,12 @@ export class WeekdayProfilesModel {
          FROM movements
          WHERE zone_id_from != zone_id_to
          GROUP BY zone_id_to, dow`
+      ),
+      this.db.all<Record<string, unknown>>(
+        `SELECT ${DOW_EXPR} AS dow, ${mCols}
+         FROM movements
+         WHERE zone_id_from != zone_id_to
+         GROUP BY dow`
       ),
     ]);
 
@@ -138,9 +145,56 @@ export class WeekdayProfilesModel {
       }
     }
 
+    // Build citywide 7x24 averages (crowding, attendance, movements, median travel time)
+    const cityC = emptySevenBy24();
+    const cityA = emptySevenBy24();
+    const cityM = emptySevenBy24();
+    const cityMed = emptySevenBy24();
+
+    for (const z of Object.values(zones)) {
+      for (let dow = 0; dow < 7; dow++) {
+        const zc = z.c[dow]!;
+        const za = z.a[dow]!;
+        const cc = cityC[dow]!;
+        const ca = cityA[dow]!;
+        for (let h = 0; h < 24; h++) {
+          cc[h] = (cc[h] ?? 0) + (zc[h] ?? 0);
+          ca[h] = (ca[h] ?? 0) + (za[h] ?? 0);
+        }
+      }
+    }
+
+    const cityOutSums = emptySevenBy24();
+    for (const r of outRows) {
+      const dow = Number(r.dow);
+      if (dow < 0 || dow > 6) continue;
+      const dst = cityOutSums[dow]!;
+      for (let h = 0; h < 24; h++) {
+        const slot = HOUR_SLOTS[h]!;
+        const v = Number(r[`p${slot}`]);
+        if (Number.isFinite(v) && v > 0) dst[h] = (dst[h] ?? 0) + v;
+      }
+    }
+    for (let dow = 0; dow < 7; dow++) {
+      const days = movDayCounts[dow] ?? 0;
+      if (days <= 0) continue;
+      for (let h = 0; h < 24; h++) {
+        cityM[dow]![h] = roundInt((cityOutSums[dow]![h] ?? 0) / days);
+      }
+    }
+    for (const r of cityMedRows) {
+      const dow = Number(r.dow);
+      if (dow < 0 || dow > 6) continue;
+      for (let h = 0; h < 24; h++) {
+        const slot = HOUR_SLOTS[h]!;
+        cityMed[dow]![h] = roundInt(Number(r[`m${slot}`]));
+      }
+    }
+
     return {
       generatedAt: new Date().toISOString(),
       dayCounts: caDayCounts,
+      city: { c: cityC, a: cityA, m: cityM, med: cityMed },
       zones,
     };
   }

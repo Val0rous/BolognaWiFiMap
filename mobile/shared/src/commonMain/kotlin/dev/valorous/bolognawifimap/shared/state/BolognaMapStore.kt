@@ -108,6 +108,7 @@ data class BolognaUiState(
     val timeMachineCurve: List<Double> = emptyList(),
     val hourlyActivity: List<Double> = emptyList(),
     val hourlyActivityPoints: List<YearlyCurvePoint> = emptyList(),
+    val timeMachineWeekdayBaseline: List<List<Double>> = emptyList(),
     val yearlyActivityPoints: List<YearlyCurvePoint> = emptyList(),
     val isLoadingData: Boolean = false,
     val isLoadingYearly: Boolean = false,
@@ -358,6 +359,9 @@ class BolognaMapStore(
         }
         scope.launch {
             ensureCurrentDataLoaded()
+            if (view != ViewType.Areas) {
+                ensureWeekdayZoneProfilesLoaded()
+            }
             if (_state.value.chartRange == ChartRange.Year) {
                 ensureYearlyLoaded()
             }
@@ -878,6 +882,7 @@ class BolognaMapStore(
         val payload = api.fetchWeekdayZoneProfiles()
         if (payload != null) {
             _state.update { it.copy(weekdayZoneProfiles = payload) }
+            rebuildCurveAndSnackbar()
         }
     }
 
@@ -889,6 +894,7 @@ class BolognaMapStore(
             _state.update {
                 it.copy(weekdayArcProfilesByDow = it.weekdayArcProfilesByDow + (cleanDow to payload))
             }
+            rebuildCurveAndSnackbar()
         }
     }
 
@@ -935,7 +941,7 @@ class BolognaMapStore(
 
     private fun rebuildCurveAndSnackbar() {
         val s = _state.value
-        val hourlyPts = computeHourlyActivityPoints(s)
+        val (hourlyPts, weekdayBaseline) = computeHourlyRibbonData(s)
         val yearlyPts = computeYearlyActivityPoints(s)
         val curve = if (s.chartRange == ChartRange.Year) yearlyPts.map { it.value } else hourlyPts.map { it.value }
         val snack = computeSnackbar(s)
@@ -944,6 +950,7 @@ class BolognaMapStore(
             it.copy(
                 timeMachineCurve = curve,
                 hourlyActivityPoints = hourlyPts,
+                timeMachineWeekdayBaseline = weekdayBaseline,
                 yearlyActivityPoints = yearlyPts,
                 latestDate = latestD,
                 snackbar = snack,
@@ -1014,12 +1021,12 @@ class BolognaMapStore(
     }
 
     /**
-     * Build continuous multi-day hourly activity points strictly from dates ALREADY in memory cache
-     * (zero extra API calls!). Empty/unloaded days are omitted so the Day TimeMachine never draws
-     * flat zero lines or placeholder motifs.
+     * Build continuous multi-day hourly activity points AND the 7x24 typical-weekday background
+     * histogram normalized against the exact same shared peak (zero extra API calls!).
+     * Empty/unloaded days are omitted from points while weekday bars still show context across gaps.
      */
-    private fun computeHourlyActivityPoints(s: BolognaUiState): List<YearlyCurvePoint> {
-        if (s.view == ViewType.Areas) return emptyList()
+    private fun computeHourlyRibbonData(s: BolognaUiState): Pair<List<YearlyCurvePoint>, List<List<Double>>> {
+        if (s.view == ViewType.Areas) return emptyList<YearlyCurvePoint>() to emptyList()
 
         val cachedDates = when (s.view) {
             ViewType.Crowding -> s.crowdingByDate.keys
@@ -1028,7 +1035,6 @@ class BolognaMapStore(
             ViewType.Medians -> s.mediansByDate.keys
             ViewType.Areas -> emptySet()
         }.sorted()
-        if (cachedDates.isEmpty()) return emptyList()
 
         val rawPoints = ArrayList<YearlyCurvePoint>(cachedDates.size * 24)
         var peak = 0.0
@@ -1083,12 +1089,27 @@ class BolognaMapStore(
                         ViewType.Attendance -> s.attendanceByDate[d]?.values?.forEach { arr ->
                             for (h in 0 until minOf(24, arr.size)) raw[h] += maxOf(0.0, arr[h])
                         }
-                        ViewType.Movements, ViewType.Medians -> {
-                            val map = if (s.view == ViewType.Medians) s.mediansByDate[d] else s.movementsByDate[d]
-                            map?.values?.forEach { dests ->
+                        ViewType.Movements -> {
+                            s.movementsByDate[d]?.values?.forEach { dests ->
                                 dests.values.forEach { arr ->
                                     for (h in 0 until minOf(24, arr.size)) raw[h] += maxOf(0.0, arr[h])
                                 }
+                            }
+                        }
+                        ViewType.Medians -> {
+                            val counts = IntArray(24)
+                            s.mediansByDate[d]?.values?.forEach { dests ->
+                                dests.values.forEach { arr ->
+                                    for (h in 0 until minOf(24, arr.size)) {
+                                        if (arr[h] > 0.0) {
+                                            raw[h] += arr[h]
+                                            counts[h] += 1
+                                        }
+                                    }
+                                }
+                            }
+                            for (h in 0 until 24) {
+                                raw[h] = if (counts[h] > 0) raw[h] / counts[h] else 0.0
                             }
                         }
                         ViewType.Areas -> {}
@@ -1111,8 +1132,104 @@ class BolognaMapStore(
             }
         }
 
-        if (peak <= 0.0 || rawPoints.isEmpty()) return emptyList()
-        return rawPoints.map { YearlyCurvePoint(it.epochMs, (it.value / peak).coerceIn(0.0, 1.0)) }
+        // Resolve 7x24 raw weekday baseline matching the exact same scope & unit as rawPoints
+        val rawBaseline = arrayOfNulls<DoubleArray>(7)
+        var hasBaseline = false
+        val isMov = s.view == ViewType.Movements || s.view == ViewType.Medians
+
+        when {
+            s.selectedMovement != null -> {
+                val pairKey = "${s.selectedMovement.fromId}|${s.selectedMovement.toId}"
+                for (dow in 0 until 7) {
+                    val pair = s.weekdayArcProfilesByDow[dow]?.pairs?.get(pairKey) ?: continue
+                    val arr = if (s.view == ViewType.Medians) pair.m else pair.p
+                    if (arr.size == 24) {
+                        val row = DoubleArray(24) { h -> maxOf(0.0, arr[h]) }
+                        rawBaseline[dow] = row
+                        for (v in row) {
+                            if (v > 0.0) hasBaseline = true
+                            if (v > peak) peak = v
+                        }
+                    }
+                }
+            }
+            s.selectedAreaId != null -> {
+                val zp = s.weekdayZoneProfiles?.zones?.get(s.selectedAreaId)
+                if (zp != null) {
+                    val mat = when (s.view) {
+                        ViewType.Attendance -> zp.a
+                        ViewType.Movements, ViewType.Medians -> zp.f
+                        else -> zp.c
+                    }
+                    val scale = if (isMov) 2.0 else 1.0 // zp.f stores (in + out) / 2 while rawPoints sums in + out
+                    for (dow in 0 until 7) {
+                        val src = mat.getOrNull(dow) ?: continue
+                        if (src.size != 24) continue
+                        val row = DoubleArray(24) { h -> maxOf(0.0, src[h] * scale) }
+                        rawBaseline[dow] = row
+                        for (v in row) {
+                            if (v > 0.0) hasBaseline = true
+                            if (v > peak) peak = v
+                        }
+                    }
+                }
+            }
+            s.weekdayZoneProfiles != null -> {
+                val city = s.weekdayZoneProfiles.city
+                if (city != null) {
+                    val mat = when (s.view) {
+                        ViewType.Attendance -> city.a
+                        ViewType.Movements -> city.m
+                        ViewType.Medians -> city.med
+                        else -> city.c
+                    }
+                    for (dow in 0 until 7) {
+                        val src = mat.getOrNull(dow) ?: continue
+                        if (src.size != 24) continue
+                        val row = DoubleArray(24) { h -> maxOf(0.0, src[h]) }
+                        rawBaseline[dow] = row
+                        for (v in row) {
+                            if (v > 0.0) hasBaseline = true
+                            if (v > peak) peak = v
+                        }
+                    }
+                } else if (s.view != ViewType.Medians) {
+                    // Fallback for older cached weekday_zones.json before `city` was added
+                    val zones = s.weekdayZoneProfiles.zones.values
+                    for (dow in 0 until 7) {
+                        val row = DoubleArray(24)
+                        for (zp in zones) {
+                            val src = when (s.view) {
+                                ViewType.Attendance -> zp.a.getOrNull(dow)
+                                ViewType.Movements -> zp.f.getOrNull(dow)
+                                else -> zp.c.getOrNull(dow)
+                            } ?: continue
+                            for (h in 0 until minOf(24, src.size)) {
+                                row[h] += maxOf(0.0, src[h])
+                            }
+                        }
+                        rawBaseline[dow] = row
+                        for (v in row) {
+                            if (v > 0.0) hasBaseline = true
+                            if (v > peak) peak = v
+                        }
+                    }
+                }
+            }
+        }
+
+        if (peak <= 0.0) return emptyList<YearlyCurvePoint>() to emptyList()
+
+        val normPoints = rawPoints.map { YearlyCurvePoint(it.epochMs, (it.value / peak).coerceIn(0.0, 1.0)) }
+        val normBaseline = if (hasBaseline) {
+            List(7) { dow ->
+                val row = rawBaseline[dow]
+                if (row == null) emptyList() else List(24) { h -> (row[h] / peak).coerceIn(0.0, 1.0) }
+            }
+        } else {
+            emptyList()
+        }
+        return normPoints to normBaseline
     }
 
     private fun computeSnackbar(s: BolognaUiState): DockSnackbar? {

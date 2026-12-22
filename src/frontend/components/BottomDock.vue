@@ -28,6 +28,7 @@ const props = defineProps<{
   latestMinute: number;
   view: ViewType;
   hourlyActivity: { epochMs: number; value: number }[];
+  weekdayBaseline?: (number[] | null)[];
   yearlyActivity: { epochMs: number; value: number }[];
   snackbar: DockSnackbar | null;
 }>();
@@ -169,6 +170,7 @@ const snackbarIconComponent = computed(() => {
           :latest-minute="latestMinute"
           :view="view"
           :hourly-activity="hourlyActivity"
+          :weekday-baseline="weekdayBaseline"
           :yearly-activity="yearlyActivity"
           @update:date="emit('update:date', $event)"
           @update:hour="emit('update:hour', $event)"

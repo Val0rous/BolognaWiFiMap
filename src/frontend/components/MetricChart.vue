@@ -29,6 +29,8 @@ const props = defineProps<{
   baseline?: ChartBaseline | null;
   /** When true, each series scales to its own max (great for dual-unit charts like Passengers + Seconds). */
   independentScales?: boolean;
+  /** When true (and independentScales is true), format the right Y-axis ticks as compact durations. */
+  secondaryFormatAsDuration?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -41,14 +43,29 @@ let isScrubbing = false;
 
 const VB_W = 340;
 const VB_H = 128;
-const PAD_L = 10;
-const PAD_R = 10;
+const PAD_L = 30;
+const padR = computed(() => (props.independentScales && props.series.length > 1 ? 30 : 10));
 const PAD_T = 12;
 const PAD_B = 22;
-const PLOT_W = VB_W - PAD_L - PAD_R;
+const plotW = computed(() => VB_W - PAD_L - padR.value);
 const PLOT_H = VB_H - PAD_T - PAD_B;
 
-const xForHour = (h: number) => PAD_L + (h / 23) * PLOT_W;
+const xForHour = (h: number) => PAD_L + (h / 23) * plotW.value;
+
+function formatYAxisTick(val: number, isDuration: boolean): string {
+  if (!Number.isFinite(val) || val <= 0) return "";
+  if (isDuration) {
+    if (val < 60) return `${Math.round(val)}s`;
+    const mins = Math.round(val / 60);
+    if (mins < 60) return `${mins}m`;
+    const hrs = Math.floor(mins / 60);
+    const rem = mins % 60;
+    return rem > 0 ? `${hrs}h${rem}m` : `${hrs}h`;
+  }
+  if (val < 1000) return `${Math.round(val)}`;
+  const k = Math.round((val / 1000) * 10) / 10;
+  return Number.isInteger(k) ? `${k}k` : `${k.toFixed(1)}k`;
+}
 
 const hasBaseline = computed(() =>
   Boolean(props.baseline && props.baseline.values.length === 24 && props.baseline.values.some((v) => v > 0))
@@ -118,6 +135,34 @@ const fractionalHour = computed(
   () => Math.min(23, props.selectedHour + (props.selectedMinute ?? 0) / 60)
 );
 
+const leftYTicks = computed(() => {
+  const top = props.independentScales ? seriesMax(props.series[0]?.values ?? [], 0) : sharedMax.value;
+  if (top <= 1 && !props.series.some((s) => s.values.some((v) => v > 0)) && !hasBaseline.value) {
+    return [];
+  }
+  const mid = top / 2;
+  const topLbl = formatYAxisTick(top, false);
+  const midLbl = formatYAxisTick(mid, false);
+  const ticks = [{ y: PAD_T, label: topLbl }];
+  if (midLbl && midLbl !== topLbl) ticks.push({ y: PAD_T + PLOT_H * 0.5, label: midLbl });
+  return ticks;
+});
+
+const rightYTicks = computed(() => {
+  if (!props.independentScales || props.series.length < 2) return [];
+  const sec = props.series[1]!;
+  const hasSec = sec.values.some((v) => v > 0) || (hasBaseline.value && baselineScaleIndex.value === 1);
+  if (!hasSec) return [];
+  const top = seriesMax(sec.values, 1);
+  const mid = top / 2;
+  const isDur = Boolean(props.secondaryFormatAsDuration);
+  const topLbl = formatYAxisTick(top, isDur);
+  const midLbl = formatYAxisTick(mid, isDur);
+  const ticks = [{ y: PAD_T, label: topLbl }];
+  if (midLbl && midLbl !== topLbl) ticks.push({ y: PAD_T + PLOT_H * 0.5, label: midLbl });
+  return ticks;
+});
+
 const baselineBars = computed(() => {
   if (!hasBaseline.value || !props.baseline) return [];
   const targetIdx = baselineScaleIndex.value;
@@ -125,7 +170,7 @@ const baselineBars = computed(() => {
   const maxVal = props.independentScales
     ? seriesMax(targetSeries?.values ?? [], targetIdx)
     : sharedMax.value;
-  const barW = Math.max(5, PLOT_W / 24 - 2.6);
+  const barW = Math.max(4.5, plotW.value / 24 - 2.4);
   return props.baseline.values.map((v, hr) => {
     const barH = (Math.max(0, v) / maxVal) * PLOT_H;
     return {
@@ -146,7 +191,7 @@ const renderedSeries = computed(() =>
       s.type === "bar"
         ? s.values.map((v, hr) => {
             const barH = (Math.max(0, v) / maxVal) * PLOT_H;
-            const barW = Math.max(4, PLOT_W / 24 - 3);
+            const barW = Math.max(4, plotW.value / 24 - 3);
             return {
               x: xForHour(hr) - barW / 2,
               y: PAD_T + PLOT_H - barH,
@@ -180,7 +225,7 @@ function timeFromPointer(e: PointerEvent): { hour: number; minute: number } {
   if (!svg) return { hour: props.selectedHour, minute: props.selectedMinute ?? 0 };
   const rect = svg.getBoundingClientRect();
   const relX = ((e.clientX - rect.left) / Math.max(rect.width, 1)) * VB_W;
-  const frac = Math.max(0, Math.min(1, (relX - PAD_L) / PLOT_W));
+  const frac = Math.max(0, Math.min(1, (relX - PAD_L) / plotW.value));
 
   if (isContinuousTime.value) {
     // Allow scrubbing every minute from 00:00 to 23:59 (e.g. 17:50)
@@ -254,11 +299,35 @@ const onPointerUp = (e: PointerEvent) => {
         v-for="frac in [0, 0.5, 1]"
         :key="frac"
         :x1="PAD_L"
-        :x2="VB_W - PAD_R"
+        :x2="VB_W - padR"
         :y1="PAD_T + PLOT_H * frac"
         :y2="PAD_T + PLOT_H * frac"
         class="grid-line"
       />
+
+      <!-- Vertical Y-axis ticks (top + mid only, omitting 0) -->
+      <text
+        v-for="(tick, idx) in leftYTicks"
+        :key="`ly-${idx}`"
+        :x="PAD_L - 5"
+        :y="tick.y"
+        text-anchor="end"
+        dominant-baseline="central"
+        class="y-axis-label"
+      >
+        {{ tick.label }}
+      </text>
+      <text
+        v-for="(tick, idx) in rightYTicks"
+        :key="`ry-${idx}`"
+        :x="VB_W - padR + 5"
+        :y="tick.y"
+        text-anchor="start"
+        dominant-baseline="central"
+        class="y-axis-label"
+      >
+        {{ tick.label }}
+      </text>
 
       <!-- Typical weekday discrete 24-hour background histogram (Google Maps style) -->
       <g v-if="baselineBars.length > 0" class="baseline-bars">
@@ -396,6 +465,14 @@ const onPointerUp = (e: PointerEvent) => {
 .axis-label {
   fill: var(--md-on-surface-variant);
   font-size: 9.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.y-axis-label {
+  fill: var(--md-on-surface-variant);
+  fill-opacity: 0.78;
+  font-size: 8.5px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }

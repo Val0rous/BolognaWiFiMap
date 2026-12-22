@@ -684,8 +684,8 @@ struct DetailsSheetView: View {
             }
 
             GeometryReader { geo in
-                let padL: CGFloat = 12
-                let padR: CGFloat = 12
+                let padL: CGFloat = 32
+                let padR: CGFloat = independentScales ? 32 : 12
                 let padT: CGFloat = 14
                 let padB: CGFloat = 24
                 let plotW = max(1, geo.size.width - padL - padR)
@@ -708,6 +708,45 @@ struct DetailsSheetView: View {
                         g.move(to: CGPoint(x: padL, y: y))
                         g.addLine(to: CGPoint(x: padL + pW, y: y))
                         ctx.stroke(g, with: .color(Color.primary.opacity(0.14)), style: StrokeStyle(lineWidth: 0.8, dash: [2, 3]))
+                    }
+
+                    // 1b. Compact vertical Y-axis ticks (top + mid only, omitting 0)
+                    let hasPrimary = primary.contains(where: { $0 > 0 }) || secondary.contains(where: { $0 > 0 }) || baselineMax > 0
+                    if hasPrimary {
+                        let topLbl = GeoMath.shared.formatChartAxisValue(value: maxP, isDuration: false)
+                        let midLbl = GeoMath.shared.formatChartAxisValue(value: maxP / 2.0, isDuration: false)
+                        if !topLbl.isEmpty {
+                            ctx.draw(
+                                Text(topLbl).font(.system(size: 8.5, weight: .semibold)).foregroundStyle(secondaryText.opacity(0.8)),
+                                at: CGPoint(x: padL - 5, y: padT),
+                                anchor: .trailing
+                            )
+                        }
+                        if !midLbl.isEmpty && midLbl != topLbl {
+                            ctx.draw(
+                                Text(midLbl).font(.system(size: 8.5, weight: .semibold)).foregroundStyle(secondaryText.opacity(0.8)),
+                                at: CGPoint(x: padL - 5, y: padT + pH * 0.5),
+                                anchor: .trailing
+                            )
+                        }
+                    }
+                    if independentScales && (secondary.contains(where: { $0 > 0 }) || ((weekdayBaseline?.scaleWithSecondary ?? false) && baselineMax > 0)) {
+                        let topLbl = GeoMath.shared.formatChartAxisValue(value: maxS, isDuration: secondaryFormatAsDuration)
+                        let midLbl = GeoMath.shared.formatChartAxisValue(value: maxS / 2.0, isDuration: secondaryFormatAsDuration)
+                        if !topLbl.isEmpty {
+                            ctx.draw(
+                                Text(topLbl).font(.system(size: 8.5, weight: .semibold)).foregroundStyle(secondaryText.opacity(0.8)),
+                                at: CGPoint(x: padL + pW + 5, y: padT),
+                                anchor: .leading
+                            )
+                        }
+                        if !midLbl.isEmpty && midLbl != topLbl {
+                            ctx.draw(
+                                Text(midLbl).font(.system(size: 8.5, weight: .semibold)).foregroundStyle(secondaryText.opacity(0.8)),
+                                at: CGPoint(x: padL + pW + 5, y: padT + pH * 0.5),
+                                anchor: .leading
+                            )
+                        }
                     }
 
                     func yFor(_ val: Double, maxVal: Double) -> CGFloat {

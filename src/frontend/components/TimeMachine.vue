@@ -21,6 +21,8 @@ const props = defineProps<{
   view: ViewType;
   /** Normalized cached hourly activity points (epochMs, 0..1) for the Day TimeMachine ribbon */
   hourlyActivity: { epochMs: number; value: number }[];
+  /** Normalized 7x24 typical-weekday background histogram (Mon=0..Sun=6) for the Day TimeMachine ribbon */
+  weekdayBaseline?: (number[] | null)[];
   /** Normalized cached yearly daily-peak activity points (epochMs, 0..1) for the Year TimeMachine ribbon */
   yearlyActivity: { epochMs: number; value: number }[];
 }>();
@@ -240,7 +242,15 @@ watch(isContinuousTime, (continuous) => {
 });
 
 watch(
-  [mode, isDark, intlLocale, () => props.view, () => props.hourlyActivity, () => props.yearlyActivity],
+  [
+    mode,
+    isDark,
+    intlLocale,
+    () => props.view,
+    () => props.hourlyActivity,
+    () => props.weekdayBaseline,
+    () => props.yearlyActivity,
+  ],
   () => {
     drawCanvas();
   }
@@ -552,6 +562,39 @@ function drawCanvas() {
     }
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, w, h);
+
+    // 1A-bis. Subtle discrete 24-hour typical-weekday background histogram (excluding Areas)
+    const baseline = props.weekdayBaseline;
+    if (props.view !== View.Areas && baseline && baseline.length === 7) {
+      const hourMs = 3_600_000;
+      const barW = Math.max(3, (hourMs / mpp) * 0.66);
+      const halfBarW = barW / 2;
+      const maxBarR = Math.min(6, barW * 0.38);
+      ctx.fillStyle = dark ? "rgba(255, 255, 255, 0.14)" : "rgba(18, 28, 48, 0.14)";
+      const firstBarMs = Math.floor(startMs / hourMs) * hourMs;
+      for (let barMs = firstBarMs; barMs <= endMs + hourMs; barMs += hourMs) {
+        const d = new Date(barMs);
+        const dow = (d.getUTCDay() + 6) % 7;
+        const hr = d.getUTCHours();
+        const rawVal = baseline[dow]?.[hr] ?? 0;
+        if (rawVal <= 0.005) continue;
+        const val = Math.max(0, Math.min(1, rawVal));
+        const cx = center + (barMs - currentMs) / mpp;
+        const barTop = h - 4 - val * (h - 20);
+        const barR = Math.min(maxBarR, Math.max(0, (h - barTop) * 0.6));
+        const x0 = cx - halfBarW;
+        const x1 = cx + halfBarW;
+        ctx.beginPath();
+        ctx.moveTo(x0, h);
+        ctx.lineTo(x0, barTop + barR);
+        ctx.quadraticCurveTo(x0, barTop, x0 + barR, barTop);
+        ctx.lineTo(x1 - barR, barTop);
+        ctx.quadraticCurveTo(x1, barTop, x1, barTop + barR);
+        ctx.lineTo(x1, h);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
 
     // 1B. Continuous multi-day activity curve from cached days only (split cleanly across uncached gaps)
     if (props.view !== View.Areas && props.hourlyActivity.length > 1) {

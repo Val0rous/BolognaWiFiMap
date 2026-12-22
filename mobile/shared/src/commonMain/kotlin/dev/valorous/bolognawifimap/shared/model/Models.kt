@@ -83,9 +83,18 @@ data class WeekdayZoneProfile(
 )
 
 @Serializable
+data class WeekdayCityProfile(
+    val c: List<List<Double>> = emptyList(),
+    val a: List<List<Double>> = emptyList(),
+    val m: List<List<Double>> = emptyList(),
+    val med: List<List<Double>> = emptyList(),
+)
+
+@Serializable
 data class WeekdayZonesPayload(
     val generatedAt: String = "",
     val dayCounts: List<Int> = emptyList(),
+    val city: WeekdayCityProfile? = null,
     val zones: Map<String, WeekdayZoneProfile> = emptyMap(),
 )
 

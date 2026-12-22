@@ -1349,6 +1349,7 @@ const hourLabel = computed(
               :selected-hour="hour"
               :selected-minute="minute"
               :independent-scales="true"
+              :secondary-format-as-duration="true"
               @update:time="emit('update:time', $event)"
             />
           </div>
@@ -1385,18 +1386,17 @@ const hourLabel = computed(
     max-height: calc(100dvh - max(14px, env(safe-area-inset-top)));
   }
 
-  // Desktop: sleek floating side panel vertically centered on the left,
-  // mathematically guaranteed never to collide with TopBar/Attribution or BottomDock
+  // Desktop: sleek floating side panel anchored to the top at the same level as the right-side controls
   @media (min-width: 960px) {
     z-index: 25;
     left: 16px;
     right: auto;
-    top: calc(50% - 42px);
+    top: calc(var(--topbar-height) + env(safe-area-inset-top) + 18px);
     bottom: auto;
-    transform: translateY(-50%);
+    transform: none;
     width: 392px;
     height: auto;
-    max-height: min(600px, calc(100dvh - 284px));
+    max-height: calc(100dvh - var(--topbar-height) - env(safe-area-inset-top) - 196px);
     border-radius: var(--md-shape-sheet);
     border: 1px solid var(--md-outline-variant);
     padding-bottom: 0;
@@ -1404,14 +1404,17 @@ const hourLabel = computed(
 
     &.expanded {
       height: auto;
-      max-height: min(600px, calc(100dvh - 284px));
+      max-height: calc(100dvh - var(--topbar-height) - env(safe-area-inset-top) - 196px);
     }
   }
 
   // Wide desktop: left panel (16..408px) is completely clear of the centered 620px BottomDock
   @media (min-width: 1480px) {
-    top: calc(50% + 16px);
-    max-height: min(680px, calc(100dvh - 128px));
+    max-height: calc(100dvh - var(--topbar-height) - env(safe-area-inset-top) - 40px);
+
+    &.expanded {
+      max-height: calc(100dvh - var(--topbar-height) - env(safe-area-inset-top) - 40px);
+    }
   }
 }
 
@@ -2032,7 +2035,7 @@ const hourLabel = computed(
   transform: translateY(100%);
 
   @media (min-width: 960px) {
-    transform: translate(-18px, -50%) scale(0.98);
+    transform: translateX(-18px) scale(0.98);
   }
 }
 </style>

@@ -115,6 +115,24 @@ object GeoMath {
         return "${hrs}h ${remMins}m"
     }
 
+    /** Compact vertical-axis tick label ("140", "1.2k", or "4m" / "45s" for durations). */
+    fun formatChartAxisValue(value: Double, isDuration: Boolean): String {
+        if (!value.isFinite() || value <= 0.0) return ""
+        if (isDuration) {
+            if (value < 60.0) return "${value.roundToInt()}s"
+            val mins = (value / 60.0).roundToInt()
+            if (mins < 60) return "${mins}m"
+            val hrs = mins / 60
+            val rem = mins % 60
+            return if (rem > 0) "${hrs}h${rem}m" else "${hrs}h"
+        }
+        if (value < 1000.0) return "${value.roundToInt()}"
+        val tenths = ((value / 1000.0) * 10.0).roundToInt()
+        val whole = tenths / 10
+        val frac = tenths % 10
+        return if (frac == 0) "${whole}k" else "$whole.${frac}k"
+    }
+
     /** Format meters cleanly ("240 m" or "1.24 km"). */
     fun formatDistanceMeters(meters: Double): String {
         if (!meters.isFinite() || meters <= 0.0) return "0 m"

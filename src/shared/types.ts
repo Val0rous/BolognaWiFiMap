@@ -151,11 +151,18 @@ export interface WeekdayZoneProfile {
   f: number[][];
 }
 
-/** Precomputed zone weekday profiles stored in R2 (`profiles/weekday_zones.json`). */
+/** Precomputed zone + citywide weekday profiles stored in R2 (`profiles/weekday_zones.json`). */
 export interface WeekdayZonesPayload {
   generatedAt: string;
   /** Number of sampled days per weekday (0 = Mon .. 6 = Sun) */
   dayCounts: number[];
+  /** Citywide hourly averages by [dow][hour] for the global TimeMachine ribbon */
+  city?: {
+    c: number[][];
+    a: number[][];
+    m: number[][];
+    med: number[][];
+  };
   zones: Record<string, WeekdayZoneProfile>;
 }
 

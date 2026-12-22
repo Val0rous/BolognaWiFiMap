@@ -1093,6 +1093,9 @@ private fun DualScaleChartSection(
         }
     }
 
+    val padLDp = 32.dp
+    val padRDp = if (independentScales) 32.dp else 12.dp
+
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -1100,18 +1103,20 @@ private fun DualScaleChartSection(
             .clip(RoundedCornerShape(20.dp))
             .background(MaterialTheme.colorScheme.surfaceContainer)
             .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(20.dp))
-            .pointerInput(isYear, dates, state.date, state.isContinuousTime) {
+            .pointerInput(isYear, dates, state.date, state.isContinuousTime, independentScales) {
                 detectTapGestures { offset ->
-                    val padL = 12.dp.toPx()
-                    val plotW = (size.width - padL * 2f).coerceAtLeast(1f)
+                    val padL = padLDp.toPx()
+                    val padR = padRDp.toPx()
+                    val plotW = (size.width - padL - padR).coerceAtLeast(1f)
                     handleChartTouch((offset.x - padL) / plotW)
                 }
             }
-            .pointerInput(isYear, dates, state.date, state.isContinuousTime) {
+            .pointerInput(isYear, dates, state.date, state.isContinuousTime, independentScales) {
                 detectHorizontalDragGestures { change, _ ->
                     change.consume()
-                    val padL = 12.dp.toPx()
-                    val plotW = (size.width - padL * 2f).coerceAtLeast(1f)
+                    val padL = padLDp.toPx()
+                    val padR = padRDp.toPx()
+                    val plotW = (size.width - padL - padR).coerceAtLeast(1f)
                     handleChartTouch((change.position.x - padL) / plotW)
                 }
             },
@@ -1139,8 +1144,8 @@ private fun DualScaleChartSection(
         } else sharedMax
 
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val padL = 12.dp.toPx()
-            val padR = 12.dp.toPx()
+            val padL = padLDp.toPx()
+            val padR = padRDp.toPx()
             val padT = 14.dp.toPx()
             val padB = 24.dp.toPx()
             val plotW = (size.width - padL - padR).coerceAtLeast(1f)
@@ -1157,6 +1162,37 @@ private fun DualScaleChartSection(
                     strokeWidth = 0.8.dp.toPx(),
                     pathEffect = dashEffect,
                 )
+            }
+
+            // 1b. Compact vertical Y-axis ticks (top + mid only, omitting 0)
+            val yLeftPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                textAlign = Paint.Align.RIGHT
+                textSize = 8.5.sp.toPx()
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                color = axisLabelColor.copy(alpha = 0.78f).toArgb()
+            }
+            val yTextOffset = (yLeftPaint.descent() + yLeftPaint.ascent()) / 2f
+            val hasPrimaryData = primary.any { it > 0.0 } || secondary.any { it > 0.0 } || baselineMax > 0.0
+            if (hasPrimaryData) {
+                val topLbl = GeoMath.formatChartAxisValue(maxP, isDuration = false)
+                val midLbl = GeoMath.formatChartAxisValue(maxP / 2.0, isDuration = false)
+                if (topLbl.isNotEmpty()) {
+                    drawContext.canvas.nativeCanvas.drawText(topLbl, padL - 5.dp.toPx(), padT - yTextOffset, yLeftPaint)
+                }
+                if (midLbl.isNotEmpty() && midLbl != topLbl) {
+                    drawContext.canvas.nativeCanvas.drawText(midLbl, padL - 5.dp.toPx(), padT + plotH * 0.5f - yTextOffset, yLeftPaint)
+                }
+            }
+            if (independentScales && (secondary.any { it > 0.0 } || (weekdayBaseline?.scaleWithSecondary == true && baselineMax > 0.0))) {
+                val yRightPaint = Paint(yLeftPaint).apply { textAlign = Paint.Align.LEFT }
+                val topLbl = GeoMath.formatChartAxisValue(maxS, isDuration = secondaryFormatAsDuration)
+                val midLbl = GeoMath.formatChartAxisValue(maxS / 2.0, isDuration = secondaryFormatAsDuration)
+                if (topLbl.isNotEmpty()) {
+                    drawContext.canvas.nativeCanvas.drawText(topLbl, padL + plotW + 5.dp.toPx(), padT - yTextOffset, yRightPaint)
+                }
+                if (midLbl.isNotEmpty() && midLbl != topLbl) {
+                    drawContext.canvas.nativeCanvas.drawText(midLbl, padL + plotW + 5.dp.toPx(), padT + plotH * 0.5f - yTextOffset, yRightPaint)
+                }
             }
 
             fun yFor(value: Double, maxVal: Double): Float =

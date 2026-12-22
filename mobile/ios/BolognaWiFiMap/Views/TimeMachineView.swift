@@ -161,6 +161,36 @@ struct TimeMachineView: View {
                                 )
                             }
 
+                            // 1A-bis. Subtle discrete 24-hour typical-weekday background histogram (excluding Areas)
+                            let baseline = state.timeMachineWeekdayBaseline
+                            if state.view != .areas && baseline.count == 7 {
+                                let barW = max(CGFloat(3), CGFloat(kMsPerHour / mpp) * 0.66)
+                                let halfBarW = barW / 2
+                                let maxBarR = min(CGFloat(6), barW * 0.38)
+                                let barColor = isDark
+                                    ? Color.white.opacity(0.14)
+                                    : Color(red: 18 / 255, green: 28 / 255, blue: 48 / 255).opacity(0.14)
+                                var barMs = floor(startMs / kMsPerHour) * kMsPerHour
+                                while barMs <= endMs + kMsPerHour {
+                                    let days = Int64(floor(barMs / kMsPerDay))
+                                    let dow = Int(((days + 3) % 7 + 7) % 7)
+                                    let hr = max(0, min(23, Int((barMs - Double(days) * kMsPerDay) / kMsPerHour)))
+                                    let row = baseline[dow]
+                                    if hr < row.count {
+                                        let rawVal = row[hr].doubleValue
+                                        if rawVal > 0.005 {
+                                            let v = min(max(rawVal, 0), 1)
+                                            let cx = center + CGFloat((barMs - curMs) / mpp)
+                                            let barTop = ch - 4 - CGFloat(v) * (ch - 20)
+                                            let barR = min(maxBarR, max(CGFloat(0), (ch - barTop) * 0.6))
+                                            let barRect = CGRect(x: cx - halfBarW, y: barTop, width: barW, height: ch - barTop + barR)
+                                            layer.fill(Path(roundedRect: barRect, cornerRadius: barR), with: .color(barColor))
+                                        }
+                                    }
+                                    barMs += kMsPerHour
+                                }
+                            }
+
                             // 1B. Continuous multi-day activity wave strictly from cached days (split cleanly across uncached gaps)
                             let hourlyPts = state.hourlyActivityPoints
                             if hourlyPts.count > 1 && state.view != .areas {

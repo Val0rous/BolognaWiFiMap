@@ -29,11 +29,11 @@ let isScrubbing = false;
 
 const VB_W = 340;
 const VB_H = 128;
-const PAD_L = 8;
-const PAD_R = 8;
+const PAD_L = 30;
+const padR = computed(() => (props.independentScales && props.series.length > 1 ? 30 : 10));
 const PAD_T = 12;
 const PAD_B = 22;
-const PLOT_W = VB_W - PAD_L - PAD_R;
+const plotW = computed(() => VB_W - PAD_L - padR.value);
 const PLOT_H = VB_H - PAD_T - PAD_B;
 
 const yearStartMs = computed(() => Date.UTC(props.year, 0, 1));
@@ -44,7 +44,22 @@ function xForDate(iso: string): number {
   const ms = Date.parse(`${iso}T00:00:00Z`);
   if (Number.isNaN(ms)) return PAD_L;
   const frac = Math.max(0, Math.min(1, (ms - yearStartMs.value) / yearSpanMs.value));
-  return PAD_L + frac * PLOT_W;
+  return PAD_L + frac * plotW.value;
+}
+
+function formatYAxisTick(val: number, isDuration: boolean): string {
+  if (!Number.isFinite(val) || val <= 0) return "";
+  if (isDuration) {
+    if (val < 60) return `${Math.round(val)}s`;
+    const mins = Math.round(val / 60);
+    if (mins < 60) return `${mins}m`;
+    const hrs = Math.floor(mins / 60);
+    const rem = mins % 60;
+    return rem > 0 ? `${hrs}h${rem}m` : `${hrs}h`;
+  }
+  if (val < 1000) return `${Math.round(val)}`;
+  const k = Math.round((val / 1000) * 10) / 10;
+  return Number.isInteger(k) ? `${k}k` : `${k.toFixed(1)}k`;
 }
 
 const sharedMax = computed(() => {
@@ -139,6 +154,39 @@ const renderedSeries = computed(() => {
   });
 });
 
+const leftYTicks = computed(() => {
+  const first = props.series[0];
+  if (!first) return [];
+  let top = sharedMax.value;
+  if (props.independentScales) {
+    let m = 0;
+    for (const v of first.values) if (v > m) m = v;
+    top = m;
+  } else if (!props.series.some((s) => s.values.some((v) => v > 0))) {
+    return [];
+  }
+  if (top <= 0) return [];
+  const topLbl = formatYAxisTick(top, Boolean(first.formatValue));
+  const midLbl = formatYAxisTick(top / 2, Boolean(first.formatValue));
+  const ticks = [{ y: PAD_T, label: topLbl }];
+  if (midLbl && midLbl !== topLbl) ticks.push({ y: PAD_T + PLOT_H * 0.5, label: midLbl });
+  return ticks;
+});
+
+const rightYTicks = computed(() => {
+  if (!props.independentScales || props.series.length < 2) return [];
+  const sec = props.series[1]!;
+  let top = 0;
+  for (const v of sec.values) if (v > top) top = v;
+  if (top <= 0) return [];
+  const isDur = Boolean(sec.formatValue);
+  const topLbl = formatYAxisTick(top, isDur);
+  const midLbl = formatYAxisTick(top / 2, isDur);
+  const ticks = [{ y: PAD_T, label: topLbl }];
+  if (midLbl && midLbl !== topLbl) ticks.push({ y: PAD_T + PLOT_H * 0.5, label: midLbl });
+  return ticks;
+});
+
 const monthTicks = computed(() => {
   const fmt = new Intl.DateTimeFormat(intlLocale.value, { month: "short", timeZone: "UTC" });
   return [0, 2, 4, 6, 8, 10].map((m) => {
@@ -146,7 +194,7 @@ const monthTicks = computed(() => {
     const frac = (ms - yearStartMs.value) / yearSpanMs.value;
     const label = fmt.format(new Date(ms)).replace(/\.$/, "");
     return {
-      x: PAD_L + frac * PLOT_W,
+      x: PAD_L + frac * plotW.value,
       label: label.charAt(0).toUpperCase() + label.slice(1),
     };
   });
@@ -225,11 +273,35 @@ const onPointerUp = (e: PointerEvent) => {
         v-for="frac in [0, 0.5, 1]"
         :key="frac"
         :x1="PAD_L"
-        :x2="VB_W - PAD_R"
+        :x2="VB_W - padR"
         :y1="PAD_T + PLOT_H * frac"
         :y2="PAD_T + PLOT_H * frac"
         class="grid-line"
       />
+
+      <!-- Vertical Y-axis ticks (top + mid only, omitting 0) -->
+      <text
+        v-for="(tick, idx) in leftYTicks"
+        :key="`ly-${idx}`"
+        :x="PAD_L - 5"
+        :y="tick.y"
+        text-anchor="end"
+        dominant-baseline="central"
+        class="y-axis-label"
+      >
+        {{ tick.label }}
+      </text>
+      <text
+        v-for="(tick, idx) in rightYTicks"
+        :key="`ry-${idx}`"
+        :x="VB_W - padR + 5"
+        :y="tick.y"
+        text-anchor="start"
+        dominant-baseline="central"
+        class="y-axis-label"
+      >
+        {{ tick.label }}
+      </text>
 
       <!-- Area fills + crisp polylines -->
       <g v-for="s in renderedSeries" :key="`series-${s.id}`">
@@ -326,6 +398,14 @@ const onPointerUp = (e: PointerEvent) => {
   font-size: 9.5px;
   font-weight: 600;
   font-family: var(--font-sans);
+}
+
+.y-axis-label {
+  fill: var(--md-on-surface-variant);
+  fill-opacity: 0.78;
+  font-size: 8.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 .chart-legend {

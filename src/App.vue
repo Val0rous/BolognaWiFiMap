@@ -377,9 +377,9 @@ const ensureWeekdayArcProfiles = async (dow: number) => {
 };
 
 watch(
-  [selectedAreaId, selectedMovement, activeDateDow],
-  ([areaId, mov, dow]) => {
-    if (areaId) void ensureWeekdayZoneProfiles();
+  [view, selectedAreaId, selectedMovement, activeDateDow],
+  ([activeView, areaId, mov, dow]) => {
+    if (activeView !== View.Areas || areaId) void ensureWeekdayZoneProfiles();
     if (mov) void ensureWeekdayArcProfiles(dow);
   },
   { immediate: true }
@@ -472,14 +472,18 @@ const dockSnackbar = computed<DockSnackbar | null>(() => {
 });
 
 // Compute continuous multi-day normalized hourly activity points (epochMs -> 0..1)
-// strictly from dates ALREADY present in local memory cache (zero extra API requests!).
-// Empty/unloaded days are omitted so the TimeMachine never renders flat zero or placeholder waves.
-const hourlyActivity = computed<{ epochMs: number; value: number }[]>(() => {
-  if (view.value === View.Areas) return [];
+// AND the 7x24 typical-weekday background histogram normalized to the exact same shared peak.
+// Uses strictly cached dates & loaded weekday profiles (zero extra API requests!).
+// Empty/unloaded days are omitted from points while weekday bars still provide context across gaps.
+const hourlyRibbonData = computed<{
+  points: { epochMs: number; value: number }[];
+  weekdayBaseline: (number[] | null)[];
+}>(() => {
+  if (view.value === View.Areas) return { points: [], weekdayBaseline: [] };
   const selZone = selectedAreaId.value;
   const selMov = selectedMovement.value;
-
   const isMov = view.value === View.Movements || view.value === View.Medians;
+
   const sourceCache = isMov
     ? view.value === View.Medians
       ? medians.value
@@ -489,8 +493,6 @@ const hourlyActivity = computed<{ epochMs: number; value: number }[]>(() => {
       : crowding.value;
 
   const cachedDates = Object.keys(sourceCache).sort();
-  if (cachedDates.length === 0) return [];
-
   const rawPoints: { epochMs: number; value: number }[] = [];
   let peak = 0;
 
@@ -555,8 +557,8 @@ const hourlyActivity = computed<{ epochMs: number; value: number }[]>(() => {
           for (let h = 0; h < 24; h++) totals[h] = (totals[h] ?? 0) + (arr[h] ?? 0);
         }
       }
-    } else if (isMov) {
-      const dayMap = view.value === View.Movements ? movements.value[d] : medians.value[d];
+    } else if (view.value === View.Movements) {
+      const dayMap = movements.value[d];
       if (dayMap) {
         for (const fromId of Object.keys(dayMap)) {
           const dests = dayMap[fromId];
@@ -566,6 +568,30 @@ const hourlyActivity = computed<{ epochMs: number; value: number }[]>(() => {
             if (!arr) continue;
             for (let h = 0; h < 24; h++) totals[h] = (totals[h] ?? 0) + (arr[h] ?? 0);
           }
+        }
+      }
+    } else if (view.value === View.Medians) {
+      const dayMap = medians.value[d];
+      if (dayMap) {
+        const counts = new Array<number>(24).fill(0);
+        for (const fromId of Object.keys(dayMap)) {
+          const dests = dayMap[fromId];
+          if (!dests) continue;
+          for (const toId of Object.keys(dests)) {
+            const arr = dests[toId];
+            if (!arr) continue;
+            for (let h = 0; h < 24; h++) {
+              const v = arr[h] ?? 0;
+              if (v > 0) {
+                totals[h] = (totals[h] ?? 0) + v;
+                counts[h] = (counts[h] ?? 0) + 1;
+              }
+            }
+          }
+        }
+        for (let h = 0; h < 24; h++) {
+          const c = counts[h] ?? 0;
+          totals[h] = c > 0 ? (totals[h] ?? 0) / c : 0;
         }
       }
     }
@@ -586,9 +612,104 @@ const hourlyActivity = computed<{ epochMs: number; value: number }[]>(() => {
     }
   }
 
-  if (peak <= 0) return [];
-  return rawPoints.map((p) => ({ epochMs: p.epochMs, value: p.value / peak }));
+  // Resolve 7x24 raw weekday baseline matching the exact same scope & unit as rawPoints
+  const rawBaseline: (number[] | null)[] = Array.from({ length: 7 }, () => null);
+  let hasBaseline = false;
+
+  if (selMov) {
+    const pairKey = `${selMov.fromId}|${selMov.toId}`;
+    for (let dow = 0; dow < 7; dow++) {
+      const pair = weekdayArcProfilesByDow.value[dow]?.pairs[pairKey];
+      if (!pair) continue;
+      const arr = view.value === View.Medians ? pair.m : pair.p;
+      if (arr && arr.length === 24) {
+        rawBaseline[dow] = arr;
+        for (let h = 0; h < 24; h++) {
+          const v = arr[h] ?? 0;
+          if (v > 0) hasBaseline = true;
+          if (v > peak) peak = v;
+        }
+      }
+    }
+  } else if (selZone) {
+    const zp = weekdayZoneProfiles.value?.zones[selZone];
+    if (zp) {
+      const mat =
+        view.value === View.Attendance
+          ? zp.a
+          : isMov
+            ? zp.f
+            : zp.c;
+      const scale = isMov ? 2 : 1; // zp.f stores (in + out) / 2 while rawPoints sums in + out
+      for (let dow = 0; dow < 7; dow++) {
+        const row = mat[dow];
+        if (!row || row.length !== 24) continue;
+        const scaled = scale === 1 ? row : row.map((v) => v * scale);
+        rawBaseline[dow] = scaled;
+        for (let h = 0; h < 24; h++) {
+          const v = scaled[h] ?? 0;
+          if (v > 0) hasBaseline = true;
+          if (v > peak) peak = v;
+        }
+      }
+    }
+  } else if (weekdayZoneProfiles.value) {
+    const city = weekdayZoneProfiles.value.city;
+    if (city) {
+      const mat =
+        view.value === View.Attendance
+          ? city.a
+          : view.value === View.Movements
+            ? city.m
+            : view.value === View.Medians
+              ? city.med
+              : city.c;
+      for (let dow = 0; dow < 7; dow++) {
+        const row = mat[dow];
+        if (!row || row.length !== 24) continue;
+        rawBaseline[dow] = row;
+        for (let h = 0; h < 24; h++) {
+          const v = row[h] ?? 0;
+          if (v > 0) hasBaseline = true;
+          if (v > peak) peak = v;
+        }
+      }
+    } else if (view.value !== View.Medians) {
+      // Fallback for older cached weekday_zones.json before `city` was added
+      const zones = Object.values(weekdayZoneProfiles.value.zones);
+      for (let dow = 0; dow < 7; dow++) {
+        const sums = new Array<number>(24).fill(0);
+        for (const zp of zones) {
+          const row =
+            view.value === View.Attendance
+              ? zp.a[dow]
+              : view.value === View.Movements
+                ? zp.f[dow]
+                : zp.c[dow];
+          if (!row) continue;
+          for (let h = 0; h < 24; h++) sums[h] = (sums[h] ?? 0) + (row[h] ?? 0);
+        }
+        rawBaseline[dow] = sums;
+        for (let h = 0; h < 24; h++) {
+          const v = sums[h] ?? 0;
+          if (v > 0) hasBaseline = true;
+          if (v > peak) peak = v;
+        }
+      }
+    }
+  }
+
+  if (peak <= 0) return { points: [], weekdayBaseline: [] };
+  return {
+    points: rawPoints.map((p) => ({ epochMs: p.epochMs, value: p.value / peak })),
+    weekdayBaseline: hasBaseline
+      ? rawBaseline.map((row) => (row ? row.map((v) => Math.max(0, Math.min(1, v / peak))) : null))
+      : [],
+  };
 });
+
+const hourlyActivity = computed(() => hourlyRibbonData.value.points);
+const hourlyWeekdayBaseline = computed(() => hourlyRibbonData.value.weekdayBaseline);
 
 const handleResetToLatest = () => {
   const nowTime = getCurrentTime(isContinuousTime.value);
@@ -795,6 +916,7 @@ onBeforeUnmount(() => {
       :latest-minute="latestMinute"
       :view="view"
       :hourly-activity="hourlyActivity"
+      :weekday-baseline="hourlyWeekdayBaseline"
       :yearly-activity="yearlyActivity"
       :snackbar="dockSnackbar"
       @update:date="date = $event"
