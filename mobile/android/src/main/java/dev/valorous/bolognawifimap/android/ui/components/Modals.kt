@@ -87,6 +87,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material3.SwitchDefaults
 import dev.valorous.bolognawifimap.shared.model.PickerTab
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
