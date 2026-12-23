@@ -3,6 +3,7 @@ import maxValues from "@/utils/maxValues.json";
 import Colors, { type ColorKey } from "@/utils/colors";
 
 type MetricView = Exclude<ViewType, typeof View.Areas>;
+type Rgb = readonly [number, number, number];
 
 export interface MapStyleOptions {
   color: string;
@@ -14,13 +15,6 @@ export interface MapStyleOptions {
 const shades = ["50", "100", "200", "300", "400", "500", "600", "700", "800", "900"] as const;
 const lineShades = ["A100", "A200", "A400", "A700"] as const;
 
-const colorMapping: Record<MetricView, "Orange" | "Red" | "DeepPurple" | "Purple"> = {
-  [View.Crowding]: "Orange",
-  [View.Attendance]: "Red",
-  [View.Movements]: "DeepPurple",
-  [View.Medians]: "Purple",
-};
-
 const maxValuesByView: Record<MetricView, number> = {
   [View.Attendance]: maxValues.Attendance,
   [View.Crowding]: maxValues.Crowding,
@@ -28,34 +22,50 @@ const maxValuesByView: Record<MetricView, number> = {
   [View.Medians]: maxValues.Medians,
 };
 
-const colorFactory = (view: MetricView) => colorMapping[view];
+function parseHexRgb(hex: string): Rgb {
+  const clean = hex.startsWith("#") ? hex.slice(1) : hex;
+  const num = Number.parseInt(clean, 16);
+  return [(num >> 16) & 0xff, (num >> 8) & 0xff, num & 0xff];
+}
 
-const shadeFactory = (view: ViewType, value: number, isPolyline = false): ColorKey => {
-  if (view === View.Areas) {
-    return "Blue600";
+function toHexByte(v: number): string {
+  return Math.max(0, Math.min(255, Math.round(v)))
+    .toString(16)
+    .padStart(2, "0")
+    .toUpperCase();
+}
+
+function interpolateRamp(stops: readonly Rgb[], t: number): string {
+  if (stops.length === 0) return Colors.Gray500;
+  if (stops.length === 1) {
+    const [r, g, b] = stops[0]!;
+    return `#${toHexByte(r)}${toHexByte(g)}${toHexByte(b)}`;
   }
+  const clamped = Math.max(0, Math.min(1, t));
+  const scaled = clamped * (stops.length - 1);
+  const i0 = Math.floor(scaled);
+  const i1 = Math.min(stops.length - 1, i0 + 1);
+  const frac = scaled - i0;
+  const c0 = stops[i0]!;
+  const c1 = stops[i1]!;
+  const r = c0[0] + (c1[0] - c0[0]) * frac;
+  const g = c0[1] + (c1[1] - c0[1]) * frac;
+  const b = c0[2] + (c1[2] - c0[2]) * frac;
+  return `#${toHexByte(r)}${toHexByte(g)}${toHexByte(b)}`;
+}
 
-  const maxValue = maxValuesByView[view];
-  if (Number.isNaN(value) || value <= 0) {
-    return "Gray500";
-  }
-  if (value >= maxValue) {
-    return `${colorFactory(view)}900` as ColorKey;
-  }
+const areaRamps: Record<MetricView, readonly Rgb[]> = {
+  [View.Crowding]: shades.map((s) => parseHexRgb(Colors[`Orange${s}` as ColorKey])),
+  [View.Attendance]: shades.map((s) => parseHexRgb(Colors[`Red${s}` as ColorKey])),
+  [View.Movements]: shades.map((s) => parseHexRgb(Colors[`DeepPurple${s}` as ColorKey])),
+  [View.Medians]: shades.map((s) => parseHexRgb(Colors[`Purple${s}` as ColorKey])),
+};
 
-  const normalizedValue = value / maxValue; // Scale to [0, 1]
-  const pseudoLogValue = Math.sqrt(normalizedValue); // Adjust for smaller differences at low values
-
-  if (isPolyline) {
-    const index = Math.min(
-      lineShades.length - 1,
-      Math.floor(pseudoLogValue * lineShades.length)
-    );
-    return `${colorFactory(view)}${lineShades[index]!}` as ColorKey;
-  }
-
-  const index = Math.min(shades.length - 1, Math.floor(pseudoLogValue * shades.length));
-  return `${colorFactory(view)}${shades[index]!}` as ColorKey;
+const lineRamps: Record<MetricView, readonly Rgb[]> = {
+  [View.Crowding]: lineShades.map((s) => parseHexRgb(Colors[`Orange${s}` as ColorKey])),
+  [View.Attendance]: lineShades.map((s) => parseHexRgb(Colors[`Red${s}` as ColorKey])),
+  [View.Movements]: lineShades.map((s) => parseHexRgb(Colors[`DeepPurple${s}` as ColorKey])),
+  [View.Medians]: lineShades.map((s) => parseHexRgb(Colors[`Purple${s}` as ColorKey])),
 };
 
 const weightFactory = (view: ViewType, value: number): number => {
@@ -65,21 +75,44 @@ const weightFactory = (view: ViewType, value: number): number => {
   const maxValue = maxValuesByView[view];
   const normalizedValue = Math.min(1, value / maxValue);
   const pseudoLogValue = Math.sqrt(normalizedValue);
-  return (Math.floor(pseudoLogValue * lineShades.length) + 1) * 1.5;
+  return 1.5 + pseudoLogValue * 4.5;
 };
 
 /**
- * Generates map styling options (color, fillColor, fillOpacity, weight) preserving
- * the original thesis BolognaWiFiMap 4-metric color scale.
+ * Generates map styling options (color, fillColor, fillOpacity, weight) with
+ * continuous smooth shading across the Bologna Wi-Fi Map Material palettes.
  */
 const mapOptionsFactory = (
   view: ViewType,
   value: number,
   isPolyline = false
 ): MapStyleOptions => {
-  const shade = Colors[shadeFactory(view, value, isPolyline)];
+  if (view === View.Areas) {
+    const shade = Colors.Blue600;
+    return {
+      color: shade,
+      fillColor: shade,
+      fillOpacity: isPolyline ? 1 : 0.5,
+      weight: 1.5,
+    };
+  }
+
+  if (Number.isNaN(value) || value <= 0) {
+    const shade = Colors.Gray500;
+    return {
+      color: shade,
+      fillColor: shade,
+      fillOpacity: isPolyline ? 1 : 0.5,
+      weight: 1.5,
+    };
+  }
+
+  const maxValue = maxValuesByView[view];
+  const normalizedValue = Math.min(1, value / maxValue);
+  const pseudoLogValue = Math.sqrt(normalizedValue);
 
   if (isPolyline) {
+    const shade = interpolateRamp(lineRamps[view], pseudoLogValue);
     return {
       color: shade,
       fillColor: shade,
@@ -88,9 +121,13 @@ const mapOptionsFactory = (
     };
   }
 
+  const ramp = areaRamps[view];
+  const fillShade = interpolateRamp(ramp, pseudoLogValue);
+  const strokeShade = interpolateRamp(ramp, Math.max(0.25, pseudoLogValue));
+
   return {
-    color: shade,
-    fillColor: shade,
+    color: strokeShade,
+    fillColor: fillShade,
     fillOpacity: 0.5,
     weight: 1.5,
   };
@@ -99,9 +136,9 @@ const mapOptionsFactory = (
 /**
  * Generates polygon styling for Movements & Medians views based on signed net people flow:
  * - No movement activity (`totalFlow <= 0`) -> muted Gray500
- * - Emptying out (`netFlow < 0`, outflow > inflow) -> lighter shades (50..300)
+ * - Emptying out (`netFlow < 0`, outflow > inflow) -> lighter continuous shades (50..300)
  * - Balanced (`netFlow ≈ 0`) -> mid shades (400..500)
- * - Filling up (`netFlow > 0`, inflow > outflow) -> darker shades (600..900)
+ * - Filling up (`netFlow > 0`, inflow > outflow) -> darker continuous shades (600..900)
  */
 export function movementNetFlowOptionsFactory(
   view: typeof View.Movements | typeof View.Medians,
@@ -118,20 +155,15 @@ export function movementNetFlowOptionsFactory(
     };
   }
 
-  const baseColor = colorFactory(view);
+  const ramp = areaRamps[view];
   const scale = Math.max(maxAbsNetFlow, 20);
   // Signed pseudo-log in [-1, +1] so moderate imbalances are still clearly legible
   const signedScore = Math.sign(netFlow) * Math.sqrt(Math.min(1, Math.abs(netFlow) / scale));
-  // Map [-1, +1] -> [0, shades.length - 1] (50 = emptying fast, 400/500 = balanced, 900 = filling fast)
+  // Continuous mapping [-1, +1] -> [0, 1] (50 = emptying fast, 450 = balanced, 900 = filling fast)
   const normalized = (signedScore + 1) / 2;
-  const index = Math.max(
-    0,
-    Math.min(shades.length - 1, Math.round(normalized * (shades.length - 1)))
-  );
-  const fillShade = Colors[`${baseColor}${shades[index]!}` as ColorKey];
-  // Slightly stronger stroke on very light emptying polygons so their outlines stay crisp
-  const strokeIndex = Math.max(3, index);
-  const strokeShade = Colors[`${baseColor}${shades[strokeIndex]!}` as ColorKey];
+  const fillShade = interpolateRamp(ramp, normalized);
+  // Keep outlines crisp even on very pale emptying polygons
+  const strokeShade = interpolateRamp(ramp, Math.max(3 / 9, normalized));
 
   return {
     color: strokeShade,

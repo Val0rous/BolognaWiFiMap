@@ -244,17 +244,17 @@ fun LayerControlsRail(
                 }
             }
 
-            // 3D Living Skyline toggle
+            // 2D / 3D Living Skyline toggle (blends seamlessly with adjacent rail FABs)
             RailFab(
-                active = state.settings.is3d,
+                active = false,
                 accent = accent,
                 onClick = onToggle3d,
             ) {
-                Text(
-                    text = "3D",
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = if (state.settings.is3d) Color.White else MaterialTheme.colorScheme.onSurface,
+                Icon(
+                    painter = painterResource(id = if (state.settings.is3d) R.drawable.ic_3d_2 else R.drawable.ic_2d_2),
+                    contentDescription = state.strings.skyline3dLabel,
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(24.dp),
                 )
             }
 

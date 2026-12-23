@@ -74,6 +74,7 @@ const emit = defineEmits<{
   "select-movement": [movement: SelectedMovement];
   "select-area": [zoneId: string];
   "open-weather": [];
+  "open-hour-picker": [];
   share: [];
 }>();
 
@@ -94,7 +95,6 @@ const yearlyDailyPrecip = computed<number[]>(() =>
   props.yearlyStats ? computeDailyPrecipTotals(props.yearlyWeather, props.yearlyStats.dates) : []
 );
 const discreteHourLabel = computed(() => formatHourClock(props.hour, settings.use24HourTime));
-const HOURS = Array.from({ length: 24 }, (_, i) => i);
 
 const isOpen = computed(() => props.selectedAreaId !== null || props.selectedMovement !== null);
 
@@ -258,17 +258,11 @@ const sheetTouchListeners = {
   touchcancel: onSheetTouchEnd,
 };
 
-function stepYearlyHour(delta: number) {
-  const next = (props.hour + delta + 24) % 24;
-  emit("update:hour", next);
-}
-
-function handleYearlyHourSelect(e: Event) {
-  const target = e.target as HTMLSelectElement | null;
-  if (!target) return;
-  const parsed = Number.parseInt(target.value, 10);
-  if (Number.isFinite(parsed) && parsed >= 0 && parsed <= 23) {
-    emit("update:hour", parsed);
+function handleYearlyHourClick() {
+  if (props.yearlySlotMode === "hour") {
+    emit("open-hour-picker");
+  } else {
+    emit("update:yearly-slot-mode", "hour");
   }
 }
 const isMovementView = computed(
@@ -877,49 +871,13 @@ const hourLabel = computed(() =>
                   >
                     {{ t("sheet.yearlyMax") }}
                   </button>
-                  <div
-                    v-if="yearlySlotMode === 'hour'"
-                    class="slot-hour-control active"
-                    role="radio"
-                    aria-checked="true"
-                  >
-                    <button
-                      type="button"
-                      class="slot-hour-step mobile-only-hour"
-                      aria-label="-1h"
-                      @click.stop="stepYearlyHour(-1)"
-                    >
-                      ‹
-                    </button>
-                    <span class="slot-hour-select-wrap">
-                      <span class="slot-hour-label">{{ discreteHourLabel }}</span>
-                      <span class="slot-hour-caret mobile-only-hour" aria-hidden="true">▾</span>
-                      <select
-                        class="slot-hour-select mobile-only-hour"
-                        :value="hour"
-                        :aria-label="t('picker.timeTab')"
-                        @change="handleYearlyHourSelect"
-                      >
-                        <option v-for="h in HOURS" :key="h" :value="h">
-                          {{ formatHourClock(h, settings.use24HourTime) }}
-                        </option>
-                      </select>
-                    </span>
-                    <button
-                      type="button"
-                      class="slot-hour-step mobile-only-hour"
-                      aria-label="+1h"
-                      @click.stop="stepYearlyHour(1)"
-                    >
-                      ›
-                    </button>
-                  </div>
                   <button
-                    v-else
                     role="radio"
-                    aria-checked="false"
+                    :aria-checked="yearlySlotMode === 'hour'"
                     class="slot-btn"
-                    @click="emit('update:yearly-slot-mode', 'hour')"
+                    :class="{ active: yearlySlotMode === 'hour' }"
+                    :title="yearlySlotMode === 'hour' ? t('timeMachine.selectHour') : undefined"
+                    @click="handleYearlyHourClick"
                   >
                     {{ discreteHourLabel }}
                   </button>
@@ -1077,49 +1035,13 @@ const hourLabel = computed(() =>
                   >
                     {{ t("sheet.yearlyMax") }}
                   </button>
-                  <div
-                    v-if="yearlySlotMode === 'hour'"
-                    class="slot-hour-control active"
-                    role="radio"
-                    aria-checked="true"
-                  >
-                    <button
-                      type="button"
-                      class="slot-hour-step mobile-only-hour"
-                      aria-label="-1h"
-                      @click.stop="stepYearlyHour(-1)"
-                    >
-                      ‹
-                    </button>
-                    <span class="slot-hour-select-wrap">
-                      <span class="slot-hour-label">{{ discreteHourLabel }}</span>
-                      <span class="slot-hour-caret mobile-only-hour" aria-hidden="true">▾</span>
-                      <select
-                        class="slot-hour-select mobile-only-hour"
-                        :value="hour"
-                        :aria-label="t('picker.timeTab')"
-                        @change="handleYearlyHourSelect"
-                      >
-                        <option v-for="h in HOURS" :key="h" :value="h">
-                          {{ formatHourClock(h, settings.use24HourTime) }}
-                        </option>
-                      </select>
-                    </span>
-                    <button
-                      type="button"
-                      class="slot-hour-step mobile-only-hour"
-                      aria-label="+1h"
-                      @click.stop="stepYearlyHour(1)"
-                    >
-                      ›
-                    </button>
-                  </div>
                   <button
-                    v-else
                     role="radio"
-                    aria-checked="false"
+                    :aria-checked="yearlySlotMode === 'hour'"
                     class="slot-btn"
-                    @click="emit('update:yearly-slot-mode', 'hour')"
+                    :class="{ active: yearlySlotMode === 'hour' }"
+                    :title="yearlySlotMode === 'hour' ? t('timeMachine.selectHour') : undefined"
+                    @click="handleYearlyHourClick"
                   >
                     {{ discreteHourLabel }}
                   </button>
@@ -1349,49 +1271,13 @@ const hourLabel = computed(() =>
                 >
                   {{ t("sheet.yearlyMax") }}
                 </button>
-                <div
-                  v-if="yearlySlotMode === 'hour'"
-                  class="slot-hour-control active"
-                  role="radio"
-                  aria-checked="true"
-                >
-                  <button
-                    type="button"
-                    class="slot-hour-step mobile-only-hour"
-                    aria-label="-1h"
-                    @click.stop="stepYearlyHour(-1)"
-                  >
-                    ‹
-                  </button>
-                  <span class="slot-hour-select-wrap">
-                    <span class="slot-hour-label">{{ discreteHourLabel }}</span>
-                    <span class="slot-hour-caret mobile-only-hour" aria-hidden="true">▾</span>
-                    <select
-                      class="slot-hour-select mobile-only-hour"
-                      :value="hour"
-                      :aria-label="t('picker.timeTab')"
-                      @change="handleYearlyHourSelect"
-                    >
-                      <option v-for="h in HOURS" :key="h" :value="h">
-                        {{ String(h).padStart(2, "0") }}:00
-                      </option>
-                    </select>
-                  </span>
-                  <button
-                    type="button"
-                    class="slot-hour-step mobile-only-hour"
-                    aria-label="+1h"
-                    @click.stop="stepYearlyHour(1)"
-                  >
-                    ›
-                  </button>
-                </div>
                 <button
-                  v-else
                   role="radio"
-                  aria-checked="false"
+                  :aria-checked="yearlySlotMode === 'hour'"
                   class="slot-btn"
-                  @click="emit('update:yearly-slot-mode', 'hour')"
+                  :class="{ active: yearlySlotMode === 'hour' }"
+                  :title="yearlySlotMode === 'hour' ? t('timeMachine.selectHour') : undefined"
+                  @click="handleYearlyHourClick"
                 >
                   {{ discreteHourLabel }}
                 </button>
@@ -1929,79 +1815,6 @@ const hourLabel = computed(() =>
     &.active {
       background: var(--md-secondary-container);
       color: var(--md-on-secondary-container);
-    }
-  }
-
-  .slot-hour-control {
-    display: inline-flex;
-    align-items: center;
-    height: 22px;
-    border-radius: var(--md-shape-pill);
-    background: var(--md-secondary-container);
-    color: var(--md-on-secondary-container);
-    font-size: 10.5px;
-    font-weight: 700;
-    font-variant-numeric: tabular-nums;
-    padding: 0 2px;
-
-    @media (min-width: 960px) {
-      padding: 0 9px;
-    }
-  }
-
-  .slot-hour-step {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 20px;
-    height: 20px;
-    padding: 0;
-    border: none;
-    border-radius: 50%;
-    background: transparent;
-    color: inherit;
-    font-size: 13px;
-    font-weight: 700;
-    line-height: 1;
-    cursor: pointer;
-
-    &:active {
-      background: color-mix(in srgb, currentColor 14%, transparent);
-    }
-  }
-
-  .slot-hour-select-wrap {
-    position: relative;
-    display: inline-flex;
-    align-items: center;
-    gap: 2px;
-    padding: 0 3px;
-    height: 100%;
-
-    @media (min-width: 960px) {
-      padding: 0;
-    }
-  }
-
-  .slot-hour-caret {
-    font-size: 9px;
-    opacity: 0.78;
-    line-height: 1;
-  }
-
-  .slot-hour-select {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    opacity: 0;
-    cursor: pointer;
-    font-size: 16px; // Prevents iOS Safari auto-zoom on focus
-  }
-
-  .mobile-only-hour {
-    @media (min-width: 960px) {
-      display: none;
     }
   }
 }

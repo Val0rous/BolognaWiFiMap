@@ -19,6 +19,7 @@ export interface AppSettings {
   timeScrubMode: TimeScrubMode;
   movementPathMode: MovementPathMode;
   fullStreetWidth: boolean;
+  showPlaceLabels: boolean;
   skyline3d: boolean;
   ambientAnimations: boolean;
   timelapseSpeed: TimelapseSpeed;
@@ -89,6 +90,7 @@ function loadSettings(): AppSettings {
     timeScrubMode: "continuous",
     movementPathMode: "arteries",
     fullStreetWidth: true,
+    showPlaceLabels: true,
     skyline3d: false,
     ambientAnimations: true,
     timelapseSpeed: 1,
@@ -111,6 +113,7 @@ function loadSettings(): AppSettings {
           ? parsed.movementPathMode
           : "arteries",
       fullStreetWidth: parsed.fullStreetWidth !== false,
+      showPlaceLabels: parsed.showPlaceLabels !== false,
       skyline3d: Boolean(parsed.skyline3d),
       ambientAnimations: parsed.ambientAnimations !== false,
       timelapseSpeed:

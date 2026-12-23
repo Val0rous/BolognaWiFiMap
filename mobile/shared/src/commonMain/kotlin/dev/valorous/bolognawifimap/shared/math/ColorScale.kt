@@ -17,67 +17,77 @@ data class MapStyleOptions(
 
 /**
  * Exact port of `mapOptionsFactory.ts` & `colors.ts` preserving Bologna Wi-Fi Map's
- * signature 5-view Material color scale (Blue, Orange, Red, DeepPurple, Purple).
+ * signature 5-view Material color scale with continuous smooth shading across every stop.
  */
 object ColorScale {
     const val BLUE_600 = "#1E88E5"
     const val GRAY_500 = "#9E9E9E"
 
-    private val orangeShades = listOf(
-        "#FFF3E0", "#FFE0B2", "#FFCC80", "#FFB74D", "#FFA726",
-        "#FF9800", "#FB8C00", "#F57C00", "#EF6C00", "#E65100",
+    private val orangeShades = intArrayOf(
+        0xFFF3E0, 0xFFE0B2, 0xFFCC80, 0xFFB74D, 0xFFA726,
+        0xFF9800, 0xFB8C00, 0xF57C00, 0xEF6C00, 0xE65100,
     )
-    private val redShades = listOf(
-        "#FFEBEE", "#FFCDD2", "#EF9A9A", "#E57373", "#EF5350",
-        "#F44336", "#E53935", "#D32F2F", "#C62828", "#B71C1C",
+    private val redShades = intArrayOf(
+        0xFFEBEE, 0xFFCDD2, 0xEF9A9A, 0xE57373, 0xEF5350,
+        0xF44336, 0xE53935, 0xD32F2F, 0xC62828, 0xB71C1C,
     )
-    private val deepPurpleShades = listOf(
-        "#EDE7F6", "#D1C4E9", "#B39DDB", "#9575CD", "#7E57C2",
-        "#673AB7", "#5E35B1", "#512DA8", "#4527A0", "#311B92",
+    private val deepPurpleShades = intArrayOf(
+        0xEDE7F6, 0xD1C4E9, 0xB39DDB, 0x9575CD, 0x7E57C2,
+        0x673AB7, 0x5E35B1, 0x512DA8, 0x4527A0, 0x311B92,
     )
-    private val purpleShades = listOf(
-        "#F3E5F5", "#E1BEE7", "#CE93D8", "#BA68C8", "#AB47BC",
-        "#9C27B0", "#8E24AA", "#7B1FA2", "#6A1B9A", "#4A148C",
+    private val purpleShades = intArrayOf(
+        0xF3E5F5, 0xE1BEE7, 0xCE93D8, 0xBA68C8, 0xAB47BC,
+        0x9C27B0, 0x8E24AA, 0x7B1FA2, 0x6A1B9A, 0x4A148C,
     )
 
-    private val orangeLines = listOf("#FFD180", "#FFAB40", "#FF9100", "#FF6D00")
-    private val redLines = listOf("#FF8A80", "#FF5252", "#FF1744", "#D50000")
-    private val deepPurpleLines = listOf("#B388FF", "#7C4DFF", "#651FFF", "#6200EA")
-    private val purpleLines = listOf("#EA80FC", "#E040FB", "#D500F9", "#AA00FF")
+    private val orangeLines = intArrayOf(0xFFD180, 0xFFAB40, 0xFF9100, 0xFF6D00)
+    private val redLines = intArrayOf(0xFF8A80, 0xFF5252, 0xFF1744, 0xD50000)
+    private val deepPurpleLines = intArrayOf(0xB388FF, 0x7C4DFF, 0x651FFF, 0x6200EA)
+    private val purpleLines = intArrayOf(0xEA80FC, 0xE040FB, 0xD500F9, 0xAA00FF)
+    private val blueSingle = intArrayOf(0x1E88E5)
 
-    private fun shadesFor(view: ViewType): List<String> = when (view) {
+    private fun shadesFor(view: ViewType): IntArray = when (view) {
         ViewType.Crowding -> orangeShades
         ViewType.Attendance -> redShades
         ViewType.Movements -> deepPurpleShades
         ViewType.Medians -> purpleShades
-        ViewType.Areas -> listOf(BLUE_600)
+        ViewType.Areas -> blueSingle
     }
 
-    private fun lineShadesFor(view: ViewType): List<String> = when (view) {
+    private fun lineShadesFor(view: ViewType): IntArray = when (view) {
         ViewType.Crowding -> orangeLines
         ViewType.Attendance -> redLines
         ViewType.Movements -> deepPurpleLines
         ViewType.Medians -> purpleLines
-        ViewType.Areas -> listOf(BLUE_600)
+        ViewType.Areas -> blueSingle
     }
 
-    private fun shadeFor(view: ViewType, value: Double, isPolyline: Boolean): String {
-        if (view == ViewType.Areas) return BLUE_600
-        if (!value.isFinite() || value <= 0.0) return GRAY_500
+    private fun hexByte(v: Double): String =
+        v.roundToInt().coerceIn(0, 255).toString(16).padStart(2, '0').uppercase()
 
-        val maxValue = MaxValues.forView(view)
-        val shades = shadesFor(view)
-        if (value >= maxValue) return shades.last()
-
-        val pseudoLog = sqrt(value / maxValue)
-        return if (isPolyline) {
-            val lines = lineShadesFor(view)
-            val idx = min(lines.lastIndex, floor(pseudoLog * lines.size).toInt())
-            lines[idx]
-        } else {
-            val idx = min(shades.lastIndex, floor(pseudoLog * shades.size).toInt())
-            shades[idx]
+    private fun interpolateRamp(stops: IntArray, t: Double): String {
+        if (stops.isEmpty()) return GRAY_500
+        if (stops.size == 1) {
+            val c = stops[0]
+            return "#${hexByte(((c shr 16) and 0xFF).toDouble())}${hexByte(((c shr 8) and 0xFF).toDouble())}${hexByte((c and 0xFF).toDouble())}"
         }
+        val clamped = t.coerceIn(0.0, 1.0)
+        val scaled = clamped * (stops.size - 1)
+        val i0 = floor(scaled).toInt().coerceIn(0, stops.lastIndex)
+        val i1 = min(stops.lastIndex, i0 + 1)
+        val frac = scaled - i0
+        val c0 = stops[i0]
+        val c1 = stops[i1]
+        val r0 = (c0 shr 16) and 0xFF
+        val g0 = (c0 shr 8) and 0xFF
+        val b0 = c0 and 0xFF
+        val r1 = (c1 shr 16) and 0xFF
+        val g1 = (c1 shr 8) and 0xFF
+        val b1 = c1 and 0xFF
+        val r = r0 + (r1 - r0) * frac
+        val g = g0 + (g1 - g0) * frac
+        val b = b0 + (b1 - b0) * frac
+        return "#${hexByte(r)}${hexByte(g)}${hexByte(b)}"
     }
 
     private fun weightFor(view: ViewType, value: Double): Double {
@@ -85,26 +95,49 @@ object ColorScale {
         val maxValue = MaxValues.forView(view)
         val normalized = min(1.0, value / maxValue)
         val pseudoLog = sqrt(normalized)
-        return (floor(pseudoLog * 4.0) + 1.0) * 1.5
+        return 1.5 + pseudoLog * 4.5
     }
 
     fun optionsFor(view: ViewType, value: Double, isPolyline: Boolean = false): MapStyleOptions {
-        val shade = shadeFor(view, value, isPolyline)
-        return if (isPolyline) {
-            MapStyleOptions(
+        if (view == ViewType.Areas) {
+            return MapStyleOptions(
+                color = BLUE_600,
+                fillColor = BLUE_600,
+                fillOpacity = if (isPolyline) 1.0 else 0.5,
+                weight = 1.5,
+            )
+        }
+        if (!value.isFinite() || value <= 0.0) {
+            return MapStyleOptions(
+                color = GRAY_500,
+                fillColor = GRAY_500,
+                fillOpacity = if (isPolyline) 1.0 else 0.5,
+                weight = 1.5,
+            )
+        }
+
+        val maxValue = MaxValues.forView(view)
+        val pseudoLog = sqrt(min(1.0, value / maxValue))
+
+        if (isPolyline) {
+            val shade = interpolateRamp(lineShadesFor(view), pseudoLog)
+            return MapStyleOptions(
                 color = shade,
                 fillColor = shade,
                 fillOpacity = 1.0,
                 weight = weightFor(view, value),
             )
-        } else {
-            MapStyleOptions(
-                color = shade,
-                fillColor = shade,
-                fillOpacity = 0.5,
-                weight = 1.5,
-            )
         }
+
+        val ramp = shadesFor(view)
+        val fillShade = interpolateRamp(ramp, pseudoLog)
+        val strokeShade = interpolateRamp(ramp, maxOf(0.25, pseudoLog))
+        return MapStyleOptions(
+            color = strokeShade,
+            fillColor = fillShade,
+            fillOpacity = 0.5,
+            weight = 1.5,
+        )
     }
 
     fun movementNetFlowOptions(
@@ -122,16 +155,16 @@ object ColorScale {
             )
         }
 
-        val shades = shadesFor(view)
+        val ramp = shadesFor(view)
         val scale = maxOf(maxAbsNetFlow, 20.0)
         val signedScore = sign(netFlow) * sqrt(min(1.0, abs(netFlow) / scale))
         val normalized = (signedScore + 1.0) / 2.0
-        val index = (normalized * shades.lastIndex).roundToInt().coerceIn(0, shades.lastIndex)
-        val strokeIndex = maxOf(3, index).coerceIn(0, shades.lastIndex)
+        val fillShade = interpolateRamp(ramp, normalized)
+        val strokeShade = interpolateRamp(ramp, maxOf(3.0 / 9.0, normalized))
 
         return MapStyleOptions(
-            color = shades[strokeIndex],
-            fillColor = shades[index],
+            color = strokeShade,
+            fillColor = fillShade,
             fillOpacity = 0.56,
             weight = 1.5,
         )

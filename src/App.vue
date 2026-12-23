@@ -20,6 +20,7 @@ import SettingsModal from "@/components/SettingsModal.vue";
 import OpenDataModal from "@/components/OpenDataModal.vue";
 import WeatherModal from "@/components/WeatherModal.vue";
 import ShareModal from "@/components/ShareModal.vue";
+import DateTimePickerModal from "@/components/DateTimePickerModal.vue";
 import GuideModal from "@/components/GuideModal.vue";
 import InstallBanner from "@/components/InstallBanner.vue";
 import InstallModal from "@/components/InstallModal.vue";
@@ -43,7 +44,7 @@ import {
   renderEnhancedSnapshot,
   type SnapshotMeta,
 } from "@/utils/snapshot";
-import { isBottomSheetSurfaceActive } from "@/utils/theme";
+import { isBottomSheetSurfaceActive, isDark } from "@/utils/theme";
 import { isInstallModalOpen } from "@/utils/pwa";
 import {
   calculateDate,
@@ -128,6 +129,7 @@ const isSettingsOpen = ref(false);
 const isOpenDataOpen = ref(false);
 const isWeatherOpen = ref(false);
 const isShareOpen = ref(false);
+const isYearlyHourPickerOpen = ref(false);
 const isLegalOpen = ref(initialLegalTab !== null);
 const legalTab = ref<LegalTab>(initialLegalTab ?? "privacy");
 const isGuideOpen = ref(initialLegalTab === null && initialDeepLink === null && !hasSeenGuide());
@@ -297,9 +299,25 @@ watchEffect(() => {
     isOpenDataOpen.value ||
     isWeatherOpen.value ||
     isShareOpen.value ||
+    isYearlyHourPickerOpen.value ||
     isGuideOpen.value ||
     isLegalOpen.value ||
     isInstallModalOpen.value;
+});
+
+const activeViewAccentHex = computed(() => {
+  switch (view.value) {
+    case View.Crowding:
+      return isDark.value ? "#FFB74D" : "#FB8C00";
+    case View.Attendance:
+      return isDark.value ? "#EF6C6A" : "#E53935";
+    case View.Movements:
+      return isDark.value ? "#B39DDB" : "#673AB7";
+    case View.Medians:
+      return isDark.value ? "#CE93D8" : "#9C27B0";
+    default:
+      return isDark.value ? "#64B5F6" : "#1E88E5";
+  }
 });
 
 // Merged normalized yearly activity points (epochMs -> 0..1) matching the selected area (or city-wide when none selected).
@@ -632,6 +650,7 @@ const shareModalUrl = ref("");
 const shareModalTitle = ref("");
 const sharePreviewDataUrl = ref<string | null>(null);
 const shareSnapshotBlob = ref<Blob | null>(null);
+const shareShowPlaceLabels = ref<boolean>(settings.showPlaceLabels);
 const isRenderingSnapshot = ref(false);
 let shareRenderSeq = 0;
 
@@ -833,23 +852,19 @@ function buildSnapshotMeta(url: string, shareTitle: string): SnapshotMeta {
   };
 }
 
-async function handleShare() {
-  const url = buildCanonicalShareUrl(getSerializeInput());
-  const title = buildShareTitle();
-  syncUrlNow();
-
-  shareModalUrl.value = url;
-  shareModalTitle.value = title;
-  sharePreviewDataUrl.value = null;
-  shareSnapshotBlob.value = null;
+async function renderSharePreview(clearExisting = false) {
+  if (clearExisting) {
+    sharePreviewDataUrl.value = null;
+    shareSnapshotBlob.value = null;
+  }
   isRenderingSnapshot.value = true;
-  isShareOpen.value = true;
-
   const seq = ++shareRenderSeq;
   try {
-    const rawCanvas = await mapViewRef.value?.captureMapCanvas();
+    const rawCanvas = await mapViewRef.value?.captureMapCanvas({
+      showPlaceLabels: shareShowPlaceLabels.value,
+    });
     if (seq !== shareRenderSeq || !rawCanvas) return;
-    const meta = buildSnapshotMeta(url, title);
+    const meta = buildSnapshotMeta(shareModalUrl.value, shareModalTitle.value);
     const rendered = await renderEnhancedSnapshot(rawCanvas, meta);
     if (seq !== shareRenderSeq) return;
     sharePreviewDataUrl.value = rendered.dataUrl;
@@ -861,6 +876,23 @@ async function handleShare() {
       isRenderingSnapshot.value = false;
     }
   }
+}
+
+async function handleShare() {
+  const url = buildCanonicalShareUrl(getSerializeInput());
+  const title = buildShareTitle();
+  syncUrlNow();
+
+  shareModalUrl.value = url;
+  shareModalTitle.value = title;
+  shareShowPlaceLabels.value = settings.showPlaceLabels;
+  isShareOpen.value = true;
+  await renderSharePreview(true);
+}
+
+function handleToggleSharePlaceLabels(next: boolean) {
+  shareShowPlaceLabels.value = next;
+  void renderSharePreview(false);
 }
 
 async function handleCopyShareLink() {
@@ -1469,7 +1501,7 @@ onBeforeUnmount(() => {
   />
 
   <InstallBanner
-    :suppressed="isGuideOpen || isSettingsOpen || isOpenDataOpen || isWeatherOpen || isShareOpen || isLegalOpen || hasSelection"
+    :suppressed="isGuideOpen || isSettingsOpen || isOpenDataOpen || isWeatherOpen || isShareOpen || isYearlyHourPickerOpen || isLegalOpen || hasSelection"
   />
 
   <main>
@@ -1525,6 +1557,7 @@ onBeforeUnmount(() => {
       @select-movement="handleSelectMovementFromSheet"
       @select-area="handleSelectAreaFromSheet"
       @open-weather="isWeatherOpen = true"
+      @open-hour-picker="isYearlyHourPickerOpen = true"
       @share="handleShare"
     />
 
@@ -1569,12 +1602,29 @@ onBeforeUnmount(() => {
       @close="isWeatherOpen = false"
       @select-hour="handleHourFromChart"
     />
+    <DateTimePickerModal
+      :open="isYearlyHourPickerOpen"
+      initial-tab="time"
+      :hour-only="true"
+      :date="date"
+      :hour="hour"
+      :minute="0"
+      :min-date="minDate"
+      :max-date="maxDate"
+      :latest-date="latestDate"
+      :accent-hex="activeViewAccentHex"
+      :hourly-activity="[]"
+      @close="isYearlyHourPickerOpen = false"
+      @update:hour="handleHourFromChart"
+      @update:minute="() => {}"
+    />
     <ShareModal
       :open="isShareOpen"
       :url="shareModalUrl"
       :title="shareModalTitle"
       :preview-data-url="sharePreviewDataUrl"
       :is-rendering="isRenderingSnapshot"
+      :show-place-labels="shareShowPlaceLabels"
       :can-native-share-image="canNativeShareImage"
       :can-native-share-link="canNativeShareLink"
       :can-copy-image="canCopyImage"
@@ -1584,6 +1634,7 @@ onBeforeUnmount(() => {
       @copy-image="handleCopySnapshotImage"
       @share-link="handleNativeShareLink"
       @copy-link="handleCopyShareLink"
+      @update:show-place-labels="handleToggleSharePlaceLabels"
     />
     <GuideModal
       :open="isGuideOpen"

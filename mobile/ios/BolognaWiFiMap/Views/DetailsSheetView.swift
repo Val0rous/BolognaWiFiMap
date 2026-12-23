@@ -626,7 +626,7 @@ struct DetailsSheetView: View {
 
             if isYear {
                 // Compact Yearly slot switch: `Daily max` | active discrete hour `HH:00`
-                // On mobile (where bottom sheet covers TimeMachine), active hour morphs into an inline `‹ HH:00 ▾ ›` selector!
+                // Tapping the hour pill selects fixed-hour mode first; tapping it again opens the hour-only TimePicker.
                 HStack(spacing: 4) {
                     let isMaxActive = state.yearlySlotMode == .max
                     Button {
@@ -642,70 +642,22 @@ struct DetailsSheetView: View {
                     .buttonStyle(.plain)
 
                     let isHourActive = state.yearlySlotMode == .hour
-                    if isHourActive && !isDesktopPanel {
-                        HStack(spacing: 2) {
-                            Button {
-                                let prev = (Int(state.hour) + 23) % 24
-                                store.setDateTime(date: state.date, hour: Int32(prev), minute: 0)
-                            } label: {
-                                Image(systemName: "chevron.left")
-                                    .font(.system(size: 10, weight: .bold))
-                                    .foregroundStyle(.white)
-                                    .frame(width: 22, height: 22)
-                            }
-                            .buttonStyle(.plain)
-
-                            Menu {
-                                ForEach(0..<24, id: \.self) { hr in
-                                    Button {
-                                        store.setDateTime(date: state.date, hour: Int32(hr), minute: 0)
-                                    } label: {
-                                        if hr == Int(state.hour) {
-                                            Label(GeoMath.shared.formatHourClock(hour: Int32(hr), use24Hour: state.use24HourTime), systemImage: "checkmark")
-                                        } else {
-                                            Text(GeoMath.shared.formatHourClock(hour: Int32(hr), use24Hour: state.use24HourTime))
-                                        }
-                                    }
-                                }
-                            } label: {
-                                HStack(spacing: 2) {
-                                    Text(GeoMath.shared.formatHourClock(hour: state.hour, use24Hour: state.use24HourTime))
-                                        .font(.system(size: 11, weight: .bold, design: .rounded))
-                                        .monospacedDigit()
-                                    Image(systemName: "chevron.down")
-                                        .font(.system(size: 8, weight: .bold))
-                                        .opacity(0.85)
-                                }
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 3)
-                            }
-
-                            Button {
-                                let next = (Int(state.hour) + 1) % 24
-                                store.setDateTime(date: state.date, hour: Int32(next), minute: 0)
-                            } label: {
-                                Image(systemName: "chevron.right")
-                                    .font(.system(size: 10, weight: .bold))
-                                    .foregroundStyle(.white)
-                                    .frame(width: 22, height: 22)
-                            }
-                            .buttonStyle(.plain)
-                        }
-                        .padding(.horizontal, 2)
-                        .background(primaryColor, in: Capsule())
-                    } else {
-                        Button {
+                    Button {
+                        if isHourActive {
+                            store.openHourOnlyPicker()
+                        } else {
                             store.setYearlySlotMode(mode: .hour)
-                        } label: {
-                            Text(GeoMath.shared.formatHourClock(hour: state.hour, use24Hour: state.use24HourTime))
-                                .font(.system(size: 11.5, weight: isHourActive ? .bold : .semibold))
-                                .foregroundStyle(isHourActive ? .white : secondaryText)
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 4)
-                                .background(isHourActive ? primaryColor : .clear, in: Capsule())
                         }
-                        .buttonStyle(.plain)
+                    } label: {
+                        Text(GeoMath.shared.formatHourClock(hour: state.hour, use24Hour: state.use24HourTime))
+                            .font(.system(size: 11.5, weight: isHourActive ? .bold : .semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(isHourActive ? .white : secondaryText)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 4)
+                            .background(isHourActive ? primaryColor : .clear, in: Capsule())
                     }
+                    .buttonStyle(.plain)
                 }
                 .padding(3)
                 .background(cardBg, in: Capsule())

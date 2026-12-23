@@ -115,6 +115,8 @@ data class AppStrings(
     val modeArcs: String,
     val fullStreetWidthLabel: String,
     val fullStreetWidthDesc: String,
+    val placeLabelsLabel: String,
+    val placeLabelsDesc: String,
     val corridorFlow: String,
     val unnamedStreet: String,
     val skyline3dLabel: String,
@@ -252,6 +254,7 @@ data class AppStrings(
     val shareCopyLinkLabel: String,
     val shareImageLabel: String,
     val shareRendering: String,
+    val shareShowPlaceLabels: String,
     val shareCopied: String,
 ) {
     fun viewName(view: ViewType): String = when (view) {
@@ -416,6 +419,8 @@ object Strings {
         modeArcs = "Arcs",
         fullStreetWidthLabel = "Full street width",
         fullStreetWidthDesc = "Scale street paths to match real street widths when legible",
+        placeLabelsLabel = "Place labels",
+        placeLabelsDesc = "Show restaurants, shops, landmarks, and icons on the map",
         corridorFlow = "corridor flow",
         unnamedStreet = "Pedestrian corridor",
         skyline3dLabel = "3D Living Skyline",
@@ -551,6 +556,7 @@ object Strings {
         shareCopyLinkLabel = "Copy link",
         shareImageLabel = "Share snapshot",
         shareRendering = "Preparing snapshot...",
+        shareShowPlaceLabels = "Show place labels",
         shareCopied = "Link copied to clipboard",
     )
 
@@ -650,6 +656,8 @@ object Strings {
         modeArcs = "Archi",
         fullStreetWidthLabel = "Larghezza reale strade",
         fullStreetWidthDesc = "Scala i percorsi alla larghezza reale della strada quando leggibile",
+        placeLabelsLabel = "Etichette luoghi",
+        placeLabelsDesc = "Mostra ristoranti, negozi, luoghi di interesse e icone sulla mappa",
         corridorFlow = "flusso su strada",
         unnamedStreet = "Percorso pedonale",
         skyline3dLabel = "Skyline 3D animato",
@@ -785,6 +793,7 @@ object Strings {
         shareCopyLinkLabel = "Copia link",
         shareImageLabel = "Condividi istantanea",
         shareRendering = "Preparazione istantanea...",
+        shareShowPlaceLabels = "Mostra etichette luoghi",
         shareCopied = "Link copiato negli appunti",
     )
 }

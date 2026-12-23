@@ -10,6 +10,7 @@ const props = defineProps<{
   title: string;
   previewDataUrl: string | null;
   isRendering: boolean;
+  showPlaceLabels: boolean;
   canNativeShareImage: boolean;
   canNativeShareLink: boolean;
   canCopyImage: boolean;
@@ -22,6 +23,7 @@ const emit = defineEmits<{
   "copy-image": [];
   "share-link": [];
   "copy-link": [];
+  "update:showPlaceLabels": [value: boolean];
 }>();
 
 const { swipeStyle, swipeListeners } = useSwipeDismiss(() => emit("close"), ".sm-body", 640);
@@ -68,12 +70,37 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
                 :src="previewDataUrl"
                 :alt="title"
                 class="snapshot-img"
+                :class="{ refreshing: isRendering }"
               />
-              <div v-else class="snapshot-loading">
+              <div v-if="!previewDataUrl" class="snapshot-loading">
                 <span class="spinner" />
                 <span>{{ t("share.rendering") }}</span>
               </div>
+              <div v-else-if="isRendering" class="snapshot-refresh-pill">
+                <span class="spinner small" />
+              </div>
             </div>
+
+            <!-- Temporary place labels toggle for this snapshot -->
+            <button
+              type="button"
+              role="switch"
+              :aria-checked="showPlaceLabels"
+              class="poi-toggle-row"
+              @click="emit('update:showPlaceLabels', !showPlaceLabels)"
+            >
+              <span class="poi-toggle-label">
+                <svg viewBox="0 -960 960 960" width="17" height="17" fill="currentColor" aria-hidden="true">
+                  <path
+                    d="M480-480q33 0 56.5-23.5T560-560q0-33-23.5-56.5T480-640q-33 0-56.5 23.5T400-560q0 33 23.5 56.5T480-480Zm0 294q122-112 181-203.5T720-552q0-109-69.5-178.5T480-800q-101 0-170.5 69.5T240-552q0 71 59 162.5T480-186Zm0 106Q319-217 239.5-334.5T160-552q0-150 96.5-239T480-880q127 0 223.5 89T800-552q0 100-79.5 217.5T480-80Zm0-480Z"
+                  />
+                </svg>
+                <span>{{ t("share.showPlaceLabels") }}</span>
+              </span>
+              <span class="m3e-switch" :class="{ checked: showPlaceLabels }">
+                <span class="m3e-thumb" />
+              </span>
+            </button>
 
             <!-- Action Buttons -->
             <div class="action-stack">
@@ -320,6 +347,25 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
   height: auto;
   max-height: 340px;
   object-fit: contain;
+  transition: opacity 0.18s ease;
+
+  &.refreshing {
+    opacity: 0.65;
+  }
+}
+
+.snapshot-refresh-pill {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: rgba(14, 18, 26, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .snapshot-loading {
@@ -340,6 +386,81 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
   border: 2.5px solid rgba(255, 255, 255, 0.22);
   border-top-color: var(--md-primary);
   animation: sm-spin 0.8s linear infinite;
+
+  &.small {
+    width: 16px;
+    height: 16px;
+    border-width: 2px;
+  }
+}
+
+.poi-toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 9px 14px;
+  border-radius: 16px;
+  border: 1px solid var(--md-outline-variant);
+  background: var(--md-surface-container);
+  color: var(--md-on-surface);
+  font-family: var(--font-sans);
+  cursor: pointer;
+  transition: background-color 0.16s ease;
+
+  &:hover {
+    background: var(--md-surface-container-high);
+  }
+}
+
+.poi-toggle-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--md-on-surface);
+
+  svg {
+    color: var(--md-on-surface-variant);
+    flex-shrink: 0;
+  }
+}
+
+.m3e-switch {
+  position: relative;
+  width: 44px;
+  height: 26px;
+  border-radius: 999px;
+  background: var(--md-surface-container-highest);
+  border: 1.5px solid var(--md-outline);
+  flex-shrink: 0;
+  transition: background-color 0.2s ease, border-color 0.2s ease;
+
+  .m3e-thumb {
+    position: absolute;
+    top: 50%;
+    left: 4px;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: var(--md-outline);
+    transform: translateY(-50%);
+    transition: left 0.2s var(--ease-spring), width 0.2s ease, height 0.2s ease, background-color 0.2s ease;
+  }
+
+  &.checked {
+    background: var(--md-primary);
+    border-color: var(--md-primary);
+
+    .m3e-thumb {
+      left: 20px;
+      width: 19px;
+      height: 19px;
+      background: var(--md-on-primary);
+    }
+  }
 }
 
 @keyframes sm-spin {

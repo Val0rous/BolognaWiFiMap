@@ -62,6 +62,8 @@ import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
+import org.maplibre.android.style.layers.Property
+import org.maplibre.android.style.layers.PropertyFactory
 import org.maplibre.android.style.sources.GeoJsonSource
 import kotlin.math.PI
 import kotlin.math.cos
@@ -87,6 +89,7 @@ fun BolognaMapView(
     zoomInToken: Int,
     zoomOutToken: Int,
     snapshotRequestToken: Int = 0,
+    snapshotShowPlaceLabels: Boolean = state.settings.showPlaceLabels,
     onSnapshotCaptured: (Bitmap) -> Unit = {},
     onBearingChanged: (Double) -> Unit,
     onCameraIdle: (Double, Double, Double, Double, Boolean) -> Unit = { _, _, _, _, _ -> },
@@ -103,6 +106,7 @@ fun BolognaMapView(
     val mapView = remember { MapView(context).apply { onCreate(null) } }
     var mapRef by remember { mutableStateOf<MapLibreMap?>(null) }
     var styleReady by remember { mutableStateOf(false) }
+    var lastAppliedPoiVisible by remember { mutableStateOf(state.settings.showPlaceLabels) }
     var savedCameraBeforeSelection by remember { mutableStateOf<CameraPosition?>(null) }
 
     // Screen positions for FROM / TO polygon-centered pins
@@ -160,6 +164,11 @@ fun BolognaMapView(
         styleReady = false
         map.setStyle(Style.Builder().fromJson(styleJson)) { style ->
             styleReady = true
+            val poisVisible = latestState.settings.showPlaceLabels
+            style.getLayer("pois")?.setProperties(
+                PropertyFactory.visibility(if (poisVisible) Property.VISIBLE else Property.NONE)
+            )
+            lastAppliedPoiVisible = poisVisible
             style.getSourceAs<GeoJsonSource>(MapStyleBuilder.AREAS_SOURCE)
                 ?.setGeoJson(latestState.areasGeoJson)
             style.getSourceAs<GeoJsonSource>(MapStyleBuilder.MOVEMENTS_SOURCE)
@@ -170,6 +179,17 @@ fun BolognaMapView(
         val targetPitch = if (state.settings.is3d) 52.0 else 0.0
         val cam = CameraPosition.Builder(map.cameraPosition).tilt(targetPitch).build()
         map.animateCamera(CameraUpdateFactory.newCameraPosition(cam), 500)
+    }
+
+    // 1-frame GPU toggle for Protomaps POI labels/icons (no style reload)
+    LaunchedEffect(mapRef, styleReady, state.settings.showPlaceLabels) {
+        val map = mapRef ?: return@LaunchedEffect
+        if (!styleReady) return@LaunchedEffect
+        val visible = state.settings.showPlaceLabels
+        map.style?.getLayer("pois")?.setProperties(
+            PropertyFactory.visibility(if (visible) Property.VISIBLE else Property.NONE)
+        )
+        lastAppliedPoiVisible = visible
     }
 
     // Push GeoJSON updates whenever areas/movements change
@@ -210,11 +230,27 @@ fun BolognaMapView(
         mapRef?.animateCamera(CameraUpdateFactory.zoomOut(), 260)
     }
 
-    // On-demand pure-map WebGL/GL snapshot capture (no UI chrome)
+    // On-demand pure-map GL snapshot capture (no UI chrome), supporting temporary POI label override
     LaunchedEffect(snapshotRequestToken) {
         if (snapshotRequestToken == 0) return@LaunchedEffect
         val map = mapRef ?: return@LaunchedEffect
+        val targetVisible = snapshotShowPlaceLabels
+        val style = map.style
+        if (style != null && targetVisible != lastAppliedPoiVisible) {
+            style.getLayer("pois")?.setProperties(
+                PropertyFactory.visibility(if (targetVisible) Property.VISIBLE else Property.NONE)
+            )
+            lastAppliedPoiVisible = targetVisible
+            delay(if (targetVisible) 360L else 60L)
+        }
         map.snapshot { bitmap ->
+            val restoreVisible = latestState.settings.showPlaceLabels
+            if (lastAppliedPoiVisible != restoreVisible) {
+                map.style?.getLayer("pois")?.setProperties(
+                    PropertyFactory.visibility(if (restoreVisible) Property.VISIBLE else Property.NONE)
+                )
+                lastAppliedPoiVisible = restoreVisible
+            }
             onSnapshotCaptured(bitmap)
         }
     }

@@ -10,6 +10,7 @@ export type PickerTab = "date" | "time";
 const props = defineProps<{
   open: boolean;
   initialTab: PickerTab;
+  hourOnly?: boolean;
   date: string;
   hour: number;
   minute: number;
@@ -41,7 +42,8 @@ const isDialDragging = ref(false);
 const hourDraft = ref("");
 const minuteDraft = ref("");
 
-const effectiveMinute = computed(() => (isContinuousTime.value ? props.minute : 0));
+const allowMinutes = computed(() => !props.hourOnly && isContinuousTime.value);
+const effectiveMinute = computed(() => (allowMinutes.value ? props.minute : 0));
 
 function parseIsoParts(iso: string): { year: number; month: number; day: number } {
   const [yStr, mStr, dStr] = iso.split("-");
@@ -73,7 +75,7 @@ watch(
   () => props.open,
   (isOpen) => {
     if (isOpen) {
-      activeTab.value = props.initialTab;
+      activeTab.value = props.hourOnly ? "time" : props.initialTab;
       showYearMonth.value = false;
       dialFocus.value = "hour";
       keyboardMode.value = false;
@@ -82,18 +84,18 @@ watch(
       const { year, month } = parseIsoParts(props.date);
       viewYear.value = year;
       viewMonth.value = month;
-      if (!isContinuousTime.value && props.minute !== 0) {
+      if (!props.hourOnly && !isContinuousTime.value && props.minute !== 0) {
         emit("update:minute", 0);
       }
     }
   }
 );
 
-watch(isContinuousTime, (continuous) => {
-  if (!continuous) {
+watch(allowMinutes, (allowed) => {
+  if (!allowed) {
     dialFocus.value = "hour";
     minuteDraft.value = "00";
-    if (props.minute !== 0) {
+    if (!props.hourOnly && props.minute !== 0) {
       emit("update:minute", 0);
     }
   }
@@ -333,13 +335,13 @@ const handTarget = computed(() => {
 const selectHour = (h: number) => {
   const clean = ((Math.round(h) % 24) + 24) % 24;
   emit("update:hour", clean);
-  if (!isContinuousTime.value) {
+  if (!allowMinutes.value) {
     emit("update:minute", 0);
   }
 };
 
 const selectMinute = (m: number) => {
-  if (!isContinuousTime.value) {
+  if (!allowMinutes.value) {
     emit("update:minute", 0);
     return;
   }
@@ -347,7 +349,7 @@ const selectMinute = (m: number) => {
 };
 
 const focusMinutes = () => {
-  if (!isContinuousTime.value) return;
+  if (!allowMinutes.value) return;
   dialFocus.value = "minute";
 };
 
@@ -377,7 +379,7 @@ function updateFromDialPointer(e: PointerEvent) {
       nextHour = isPm.value ? step + 12 : step;
     }
     if (nextHour !== props.hour) selectHour(nextHour);
-  } else if (isContinuousTime.value) {
+  } else if (allowMinutes.value) {
     const nextMin = Math.round(deg / 6) % 60;
     if (nextMin !== props.minute) selectMinute(nextMin);
   }
@@ -399,7 +401,7 @@ const onDialPointerUp = (e: PointerEvent) => {
   if (!isDialDragging.value) return;
   isDialDragging.value = false;
   (e.currentTarget as Element | null)?.releasePointerCapture?.(e.pointerId);
-  if (dialFocus.value === "hour" && isContinuousTime.value) {
+  if (dialFocus.value === "hour" && allowMinutes.value) {
     dialFocus.value = "minute";
   }
 };
@@ -423,7 +425,7 @@ const onHourBlur = () => {
 };
 
 const onMinuteInput = (e: Event) => {
-  if (!isContinuousTime.value) {
+  if (!allowMinutes.value) {
     minuteDraft.value = "00";
     return;
   }
@@ -444,14 +446,14 @@ const stepHour = (delta: number) => {
 };
 
 const stepMinute = (delta: number) => {
-  if (!isContinuousTime.value) return;
+  if (!allowMinutes.value) return;
   selectMinute(effectiveMinute.value + delta);
 };
 
 const jumpToCurrentHour = () => {
-  const nowTime = getCurrentTime(isContinuousTime.value);
+  const nowTime = getCurrentTime(allowMinutes.value);
   emit("update:hour", nowTime.hour);
-  emit("update:minute", isContinuousTime.value ? nowTime.minute : 0);
+  emit("update:minute", allowMinutes.value ? nowTime.minute : 0);
 };
 
 const onKeydown = (e: KeyboardEvent) => {
@@ -481,9 +483,10 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
             <span class="sheet-handle" />
           </div>
 
-          <!-- Header with M3E Date / Time segmented switcher -->
+          <!-- Header with M3E Date / Time segmented switcher (or focused Hour title when hourOnly) -->
           <div class="dt-header">
-            <div class="tab-switcher" role="tablist">
+            <h3 v-if="hourOnly" class="dt-hour-only-title">{{ t("timeMachine.selectHour") }}</h3>
+            <div v-else class="tab-switcher" role="tablist">
               <button
                 role="tab"
                 :aria-selected="activeTab === 'date'"
@@ -520,7 +523,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
           </div>
 
           <!-- Selected summary strip -->
-          <div class="dt-summary">
+          <div v-if="!hourOnly" class="dt-summary">
             <button
               class="summary-pill"
               :class="{ highlighted: activeTab === 'date' }"
@@ -675,13 +678,13 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
                   <div class="m3-time-field-wrap">
                     <input
                       v-if="keyboardMode"
-                      :value="isContinuousTime ? minuteDraft : '00'"
+                      :value="allowMinutes ? minuteDraft : '00'"
                       type="text"
                       inputmode="numeric"
                       maxlength="2"
-                      :disabled="!isContinuousTime"
+                      :disabled="!allowMinutes"
                       class="m3-time-box m3-time-input"
-                      :class="{ active: dialFocus === 'minute' && isContinuousTime, locked: !isContinuousTime }"
+                      :class="{ active: dialFocus === 'minute' && allowMinutes, locked: !allowMinutes }"
                       :aria-label="t('picker.minutes')"
                       @focus="focusMinutes(); ($event.target as HTMLInputElement).select()"
                       @input="onMinuteInput"
@@ -693,8 +696,8 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
                       v-else
                       type="button"
                       class="m3-time-box"
-                      :class="{ active: dialFocus === 'minute' && isContinuousTime, locked: !isContinuousTime }"
-                      :disabled="!isContinuousTime"
+                      :class="{ active: dialFocus === 'minute' && allowMinutes, locked: !allowMinutes }"
+                      :disabled="!allowMinutes"
                       :aria-label="t('picker.minutes')"
                       @click="focusMinutes"
                     >
@@ -826,7 +829,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
                     <button
                       type="button"
                       class="kb-step-btn"
-                      :disabled="!isContinuousTime"
+                      :disabled="!allowMinutes"
                       aria-label="-5m"
                       @click="stepMinute(-5)"
                     >
@@ -835,7 +838,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
                     <button
                       type="button"
                       class="kb-step-btn"
-                      :disabled="!isContinuousTime"
+                      :disabled="!allowMinutes"
                       aria-label="+5m"
                       @click="stepMinute(5)"
                     >
@@ -844,7 +847,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
                   </div>
                 </div>
 
-                <p v-if="!isContinuousTime" class="m3-locked-hint">
+                <p v-if="!allowMinutes" class="m3-locked-hint">
                   {{ t("picker.minutesLocked") }}
                 </p>
               </div>
@@ -970,6 +973,15 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
 
   @media (min-width: 640px) {
     padding-top: 16px;
+  }
+
+  .dt-hour-only-title {
+    margin: 0;
+    padding-left: 2px;
+    font-family: var(--font-display);
+    font-size: 18px;
+    font-weight: 700;
+    color: var(--md-on-surface);
   }
 
   .close-btn {

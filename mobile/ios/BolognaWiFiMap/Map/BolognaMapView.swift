@@ -16,6 +16,7 @@ struct BolognaMapView: UIViewRepresentable {
     let requestedBearing: Double?
     let requestedBearingToken: Int
     let snapshotRequestToken: Int
+    let snapshotShowPlaceLabels: Bool
     let onSnapshotCaptured: (UIImage) -> Void
     let onBearingChanged: (Double) -> Void
     let onCameraIdle: (Double, Double, Double, Double, Bool) -> Void
@@ -70,6 +71,7 @@ struct BolognaMapView: UIViewRepresentable {
         context.coordinator.parent = self
         context.coordinator.latestState = state
         context.coordinator.applyStyleIfNeeded(state: state, isDark: isDark)
+        context.coordinator.syncPlaceLabelsIfIdle(visible: state.settings.showPlaceLabels)
         context.coordinator.pushGeoJson(state: state)
         context.coordinator.handleSelectionCamera(state: state)
         context.coordinator.handleResetNorth(token: resetNorthToken)
@@ -77,10 +79,11 @@ struct BolognaMapView: UIViewRepresentable {
         context.coordinator.handleRequestedBearing(bearing: requestedBearing, token: requestedBearingToken)
         context.coordinator.handleCameraRestore(token: Int(state.cameraRestoreToken))
         context.coordinator.handleCameraJump(state: state)
-        context.coordinator.handleSnapshotRequest(token: snapshotRequestToken)
+        context.coordinator.handleSnapshotRequest(token: snapshotRequestToken, showPlaceLabels: snapshotShowPlaceLabels)
     }
 
     static func dismantleUIView(_ uiView: MLNMapView, coordinator: Coordinator) {
+        coordinator.cancelPendingSnapshot()
         coordinator.stopDisplayLink()
     }
 
@@ -91,6 +94,8 @@ struct BolognaMapView: UIViewRepresentable {
 
         private var lastStyleKey: String = ""
         private var styleReady: Bool = false
+        private var lastAppliedPoiVisible: Bool = true
+        private var snapshotWorkItem: DispatchWorkItem?
         private var lastResetNorthToken: Int = 0
         private var lastZoomInToken: Int = 0
         private var lastZoomOutToken: Int = 0
@@ -268,7 +273,21 @@ struct BolognaMapView: UIViewRepresentable {
 
         func mapView(_ mapView: MLNMapView, didFinishLoading style: MLNStyle) {
             styleReady = true
+            let poisVisible = latestState.settings.showPlaceLabels
+            style.layer(withIdentifier: "pois")?.isVisible = poisVisible
+            lastAppliedPoiVisible = poisVisible
             pushGeoJson(state: latestState)
+        }
+
+        func syncPlaceLabelsIfIdle(visible: Bool) {
+            guard styleReady, snapshotWorkItem == nil, lastAppliedPoiVisible != visible else { return }
+            mapView?.style?.layer(withIdentifier: "pois")?.isVisible = visible
+            lastAppliedPoiVisible = visible
+        }
+
+        func cancelPendingSnapshot() {
+            snapshotWorkItem?.cancel()
+            snapshotWorkItem = nil
         }
 
         func mapView(_ mapView: MLNMapView, regionWillChangeWith reason: MLNCameraChangeReason, animated: Bool) {
@@ -320,18 +339,44 @@ struct BolognaMapView: UIViewRepresentable {
             mapView.setDirection(0, animated: true)
         }
 
-        func handleSnapshotRequest(token: Int) {
+        func handleSnapshotRequest(token: Int, showPlaceLabels: Bool) {
             guard token != lastSnapshotToken, token > 0 else { return }
             lastSnapshotToken = token
+            snapshotWorkItem?.cancel()
+            snapshotWorkItem = nil
+
             DispatchQueue.main.async { [weak self] in
                 guard let self, let mapView = self.mapView else { return }
-                let bounds = mapView.bounds
-                guard bounds.width > 0, bounds.height > 0 else { return }
-                let renderer = UIGraphicsImageRenderer(bounds: bounds)
-                let img = renderer.image { _ in
-                    mapView.drawHierarchy(in: bounds, afterScreenUpdates: false)
+                let needsChange = self.styleReady && showPlaceLabels != self.lastAppliedPoiVisible
+                if needsChange {
+                    mapView.style?.layer(withIdentifier: "pois")?.isVisible = showPlaceLabels
+                    self.lastAppliedPoiVisible = showPlaceLabels
                 }
-                self.parent.onSnapshotCaptured(img)
+
+                let captureBlock = DispatchWorkItem { [weak self] in
+                    guard let self, let mapView = self.mapView else { return }
+                    self.snapshotWorkItem = nil
+                    let bounds = mapView.bounds
+                    guard bounds.width > 0, bounds.height > 0 else { return }
+                    let renderer = UIGraphicsImageRenderer(bounds: bounds)
+                    let img = renderer.image { _ in
+                        mapView.drawHierarchy(in: bounds, afterScreenUpdates: needsChange)
+                    }
+                    let restoreVisible = self.latestState.settings.showPlaceLabels
+                    if self.styleReady && self.lastAppliedPoiVisible != restoreVisible {
+                        mapView.style?.layer(withIdentifier: "pois")?.isVisible = restoreVisible
+                        self.lastAppliedPoiVisible = restoreVisible
+                    }
+                    self.parent.onSnapshotCaptured(img)
+                }
+                self.snapshotWorkItem = captureBlock
+
+                if needsChange {
+                    let settleDelay = showPlaceLabels ? 0.36 : 0.06
+                    DispatchQueue.main.asyncAfter(deadline: .now() + settleDelay, execute: captureBlock)
+                } else {
+                    captureBlock.perform()
+                }
             }
         }
 

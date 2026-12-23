@@ -34,14 +34,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDownward
-import androidx.compose.material.icons.rounded.ChevronLeft
-import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SwapHoriz
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -968,9 +963,8 @@ private fun DualScaleChartSection(
 
     if (isYear) {
         Spacer(Modifier.height(6.dp))
-        var hourMenuExpanded by remember { mutableStateOf(false) }
         // Compact Yearly slot switch: `Daily max` | active discrete hour `HH:00`
-        // On mobile (where bottom sheet covers TimeMachine), active hour morphs into an inline `‹ HH:00 ▾ ›` selector!
+        // Tapping the hour pill selects fixed-hour mode first; tapping it again opens the hour-only TimePicker.
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -994,106 +988,23 @@ private fun DualScaleChartSection(
             )
 
             val isHourActive = state.yearlySlotMode == YearlySlotMode.Hour
-            if (isHourActive && !isDesktopPanel) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(primaryColor)
-                        .padding(horizontal = 2.dp, vertical = 2.dp),
-                ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(22.dp)
-                            .clip(CircleShape)
-                            .clickable {
-                                store.setDateTime(state.date, (state.hour + 23) % 24, 0)
-                            },
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.ChevronLeft,
-                            contentDescription = "-1h",
-                            tint = Color.White,
-                            modifier = Modifier.size(16.dp),
-                        )
-                    }
-
-                    Box {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(999.dp))
-                                .clickable { hourMenuExpanded = true }
-                                .padding(horizontal = 4.dp, vertical = 2.dp),
-                        ) {
-                            Text(
-                                text = GeoMath.formatHourClock(state.hour, state.use24HourTime),
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White,
-                            )
-                            Icon(
-                                imageVector = Icons.Rounded.KeyboardArrowDown,
-                                contentDescription = s.pickerTimeTab,
-                                tint = Color.White.copy(alpha = 0.85f),
-                                modifier = Modifier.size(14.dp),
-                            )
-                        }
-                        DropdownMenu(
-                            expanded = hourMenuExpanded,
-                            onDismissRequest = { hourMenuExpanded = false },
-                            modifier = Modifier.heightIn(max = 260.dp),
-                        ) {
-                            (0..23).forEach { hr ->
-                                val selected = hr == state.hour
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            text = GeoMath.formatHourClock(hr, state.use24HourTime),
-                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                                            color = if (selected) primaryColor else MaterialTheme.colorScheme.onSurface,
-                                        )
-                                    },
-                                    onClick = {
-                                        hourMenuExpanded = false
-                                        store.setDateTime(state.date, hr, 0)
-                                    },
-                                )
-                            }
+            Text(
+                text = GeoMath.formatHourClock(state.hour, state.use24HourTime),
+                fontSize = 11.sp,
+                fontWeight = if (isHourActive) FontWeight.Bold else FontWeight.Medium,
+                color = if (isHourActive) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(if (isHourActive) primaryColor else Color.Transparent)
+                    .clickable {
+                        if (isHourActive) {
+                            store.openHourOnlyPicker()
+                        } else {
+                            store.setYearlySlotMode(YearlySlotMode.Hour)
                         }
                     }
-
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(22.dp)
-                            .clip(CircleShape)
-                            .clickable {
-                                store.setDateTime(state.date, (state.hour + 1) % 24, 0)
-                            },
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.ChevronRight,
-                            contentDescription = "+1h",
-                            tint = Color.White,
-                            modifier = Modifier.size(16.dp),
-                        )
-                    }
-                }
-            } else {
-                Text(
-                    text = GeoMath.formatHourClock(state.hour, state.use24HourTime),
-                    fontSize = 11.sp,
-                    fontWeight = if (isHourActive) FontWeight.Bold else FontWeight.Medium,
-                    color = if (isHourActive) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(if (isHourActive) primaryColor else Color.Transparent)
-                        .clickable { store.setYearlySlotMode(YearlySlotMode.Hour) }
-                        .padding(horizontal = 12.dp, vertical = 4.dp),
-                )
-            }
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
+            )
         }
     }
 

@@ -59,12 +59,14 @@ fun BolognaWiFiMapApp(
     var zoomInToken by remember { mutableIntStateOf(0) }
     var zoomOutToken by remember { mutableIntStateOf(0) }
     var snapshotRequestToken by remember { mutableIntStateOf(0) }
+    var shareShowPlaceLabels by remember { mutableStateOf(state.settings.showPlaceLabels) }
     var shareSnapshotMeta by remember { mutableStateOf<SnapshotMeta?>(null) }
     var shareSnapshotBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var isRenderingSnapshot by remember { mutableStateOf(false) }
 
     fun shareCurrentState() {
         shareSnapshotMeta = store.buildSnapshotMeta()
+        shareShowPlaceLabels = state.settings.showPlaceLabels
         shareSnapshotBitmap = null
         isRenderingSnapshot = true
         store.openShareModal()
@@ -85,6 +87,7 @@ fun BolognaWiFiMapApp(
             zoomInToken = zoomInToken,
             zoomOutToken = zoomOutToken,
             snapshotRequestToken = snapshotRequestToken,
+            snapshotShowPlaceLabels = shareShowPlaceLabels,
             onSnapshotCaptured = { rawBmp ->
                 val activeMeta = shareSnapshotMeta ?: store.buildSnapshotMeta()
                 val activeView = state.view
@@ -229,6 +232,12 @@ fun BolognaWiFiMapApp(
                 meta = shareSnapshotMeta ?: store.buildSnapshotMeta(),
                 snapshotBitmap = shareSnapshotBitmap,
                 isRendering = isRenderingSnapshot,
+                showPlaceLabels = shareShowPlaceLabels,
+                onTogglePlaceLabels = { next ->
+                    shareShowPlaceLabels = next
+                    isRenderingSnapshot = true
+                    snapshotRequestToken += 1
+                },
                 isDark = isDark,
                 onDismiss = {
                     store.closeShareModal()

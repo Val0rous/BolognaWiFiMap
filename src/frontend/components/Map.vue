@@ -1181,9 +1181,16 @@ function mountDataLayers(m: maplibregl.Map) {
   }
 
   layersReady = true;
+  syncPlaceLabelsVisibility();
   syncSkylineMode();
   syncGeoJsonSources();
   syncEndpointMarkers();
+}
+
+function syncPlaceLabelsVisibility(visible: boolean = settings.showPlaceLabels) {
+  const m = map.value;
+  if (!m || !m.getLayer("pois")) return;
+  m.setLayoutProperty("pois", "visibility", visible ? "visible" : "none");
 }
 
 function getFitPadding(kind: "area" | "movement"): maplibregl.PaddingOptions {
@@ -1266,43 +1273,65 @@ function getCamera(): DeepLinkCamera {
 /**
  * Grab a clean copy of the WebGL MapLibre canvas on demand without enabling
  * `preserveDrawingBuffer: true` permanently (zero FPS penalty during normal browsing).
+ * Supports a temporary `showPlaceLabels` override that immediately restores the live map.
  */
-function captureMapCanvas(): Promise<HTMLCanvasElement | null> {
+function captureMapCanvas(options?: { showPlaceLabels?: boolean }): Promise<HTMLCanvasElement | null> {
   const m = map.value;
   if (!m) return Promise.resolve(null);
+  const targetPois = options?.showPlaceLabels ?? settings.showPlaceLabels;
+  const needsPoiOverride = targetPois !== settings.showPlaceLabels && Boolean(m.getLayer("pois"));
+
   return new Promise((resolve) => {
     let settled = false;
-    const finish = () => {
-      if (settled) return;
-      settled = true;
-      try {
-        const src = m.getCanvas();
-        if (!src || src.width === 0 || src.height === 0) {
-          resolve(null);
-          return;
-        }
-        const copy = document.createElement("canvas");
-        copy.width = src.width;
-        copy.height = src.height;
-        const ctx = copy.getContext("2d");
-        if (!ctx) {
-          resolve(null);
-          return;
-        }
-        ctx.drawImage(src, 0, 0);
-        resolve(copy);
-      } catch {
-        resolve(null);
+    const restore = () => {
+      if (needsPoiOverride) {
+        syncPlaceLabelsVisibility(settings.showPlaceLabels);
       }
     };
-    m.once("render", finish);
-    m.triggerRepaint();
-    window.setTimeout(() => {
-      if (!settled) {
+    const grabFrame = () => {
+      const finish = () => {
+        if (settled) return;
         settled = true;
-        resolve(null);
-      }
-    }, 1200);
+        let copy: HTMLCanvasElement | null = null;
+        try {
+          const src = m.getCanvas();
+          if (src && src.width > 0 && src.height > 0) {
+            const c = document.createElement("canvas");
+            c.width = src.width;
+            c.height = src.height;
+            const ctx = c.getContext("2d");
+            if (ctx) {
+              ctx.drawImage(src, 0, 0);
+              copy = c;
+            }
+          }
+        } catch {
+          copy = null;
+        } finally {
+          restore();
+        }
+        resolve(copy);
+      };
+      m.once("render", finish);
+      m.triggerRepaint();
+      window.setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          restore();
+          resolve(null);
+        }
+      }, 1200);
+    };
+
+    if (needsPoiOverride) {
+      syncPlaceLabelsVisibility(targetPois);
+      m.triggerRepaint();
+      // Hiding POIs settles on the next frame; temporarily revealing them waits past MapLibre's 300ms symbol fade
+      const settleMs = targetPois ? 340 : 40;
+      window.setTimeout(grabFrame, settleMs);
+    } else {
+      grabFrame();
+    }
   });
 }
 
@@ -1790,6 +1819,13 @@ watch(
 );
 
 watch(
+  () => settings.showPlaceLabels,
+  (visible) => {
+    syncPlaceLabelsVisibility(visible);
+  }
+);
+
+watch(
   () => settings.ambientAnimations,
   () => {
     if (shouldRunAmbientLoop()) {
@@ -1876,17 +1912,35 @@ watch(
     <Layers :current-map="maps" @map-change="emit('update:maps', $event)" />
     <div class="skyline-fab">
       <button
-        :class="{ active: settings.skyline3d }"
-        :style="
-          settings.skyline3d
-            ? { backgroundColor: accentColorVar, borderColor: accentColorVar }
-            : undefined
-        "
         :aria-pressed="settings.skyline3d"
+        :aria-label="t('settings.skyline3d')"
         :title="t('settings.skyline3d')"
         @click="settings.skyline3d = !settings.skyline3d"
       >
-        3D
+        <svg
+          v-if="settings.skyline3d"
+          width="24"
+          height="24"
+          viewBox="0 -960 960 960"
+          fill="currentColor"
+          aria-hidden="true"
+        >
+          <path
+            d="M530-279q-17 0-28.5-11.5T490-319v-321q0-17 11.5-28.5T530-680h93q97 0 148.5 51.5T823-480q0 97-52 149t-148 52h-93Zm35-72h55q66 0 97-31.5t31-97.5q0-66-31-97.5T620-609h-55v258Zm-289 81q-45 0-78-17.5T149-340q-7-14-1-29t20-22q14-7 28.5-1.5T219-373q8 16 22.5 24.5T276-340q28 0 45-15.5t17-42.5q0-26-18-43t-51-17h-2q-14 0-23-9t-9-23q0-14 9-23t23-9q30 0 45-14t15-37q0-23-14.5-36.5T274-623q-18 0-31 8t-21 22q-7 14-21 18t-28-3q-14-7-18-21t3-28q6-12 14.5-21.5T192-666q16-11 37-17t46-6q55 0 89.5 27.5T399-581q0 30-13.5 50.5T350-496v4q30 11 46 39t16 61q0 59-37.5 90.5T276-270Z"
+          />
+        </svg>
+        <svg
+          v-else
+          width="24"
+          height="24"
+          viewBox="0 -960 960 960"
+          fill="currentColor"
+          aria-hidden="true"
+        >
+          <path
+            d="M376-279H172q-11 0-18-7t-7-18v-32q0-5 1.5-10.5t6.5-8.5q51-41 84.5-68.5T292-478q16-22 24-41.5t8-46.5q0-23-17-39.5T266-622q-17 0-29.5 9.5T216-589q-7 13-20.5 18t-26.5-1q-14-7-17-22t3-29q14-32 45.5-49.5T266-690q63 0 97.5 32t34.5 90q0 37-14 69t-36 61q-23 31-46.5 50.5T249-346l2 3h125q14 0 23 9t9 23q0 14-9 23t-23 9Zm152-1q-17 0-28.5-11.5T488-320v-321q0-17 11.5-28.5T528-681h94q97 0 148.5 52T822-480q0 97-52 148.5T622-280h-94Zm36-72h54q66 0 97.5-31t31.5-97q0-66-31.5-97.5T618-609h-54v257Z"
+          />
+        </svg>
       </button>
     </div>
     <div class="share-fab">

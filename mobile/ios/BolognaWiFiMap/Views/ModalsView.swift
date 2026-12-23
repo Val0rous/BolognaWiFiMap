@@ -49,18 +49,22 @@ struct DateTimePickerSheet: View {
     var body: some View {
         let s = state.strings
         let accent = ViewTheme.accent(for: state.view, dark: isDark)
+        let hourOnly = state.pickerHourOnly
+        let allowMinutes = !hourOnly && state.isContinuousTime
 
         NavigationStack {
             ScrollView {
                 VStack(spacing: 14) {
-                    Picker("", selection: $activeTab) {
-                        Text(s.pickerDateTab).tag(0)
-                        Text(s.pickerTimeTab).tag(1)
+                    if !hourOnly {
+                        Picker("", selection: $activeTab) {
+                            Text(s.pickerDateTab).tag(0)
+                            Text(s.pickerTimeTab).tag(1)
+                        }
+                        .pickerStyle(.segmented)
+                        .onChange(of: activeTab) { _, _ in showYearMonthGrid = false }
                     }
-                    .pickerStyle(.segmented)
-                    .onChange(of: activeTab) { _, _ in showYearMonthGrid = false }
 
-                    if activeTab == 0 {
+                    if !hourOnly && activeTab == 0 {
                         HStack {
                             Button {
                                 if viewMonth == 1 { viewMonth = 12; viewYear -= 1 } else { viewMonth -= 1 }
@@ -186,7 +190,7 @@ struct DateTimePickerSheet: View {
                             }
                         }
                     } else {
-                        let effectiveMinute: Int32 = state.isContinuousTime ? pickedMinute : 0
+                        let effectiveMinute: Int32 = allowMinutes ? pickedMinute : 0
 
                         VStack(spacing: 14) {
                             // Crisp native iOS digital readout
@@ -197,7 +201,7 @@ struct DateTimePickerSheet: View {
                                     Text(":")
                                         .foregroundStyle(.secondary)
                                     Text(String(format: "%02d", effectiveMinute))
-                                        .foregroundStyle(state.isContinuousTime ? accent : .secondary.opacity(0.5))
+                                        .foregroundStyle(allowMinutes ? accent : .secondary.opacity(0.5))
                                 } else {
                                     let h12 = pickedHour % 12 == 0 ? 12 : Int(pickedHour % 12)
                                     Text("\(h12)")
@@ -205,7 +209,7 @@ struct DateTimePickerSheet: View {
                                     Text(":")
                                         .foregroundStyle(.secondary)
                                     Text(String(format: "%02d", effectiveMinute))
-                                        .foregroundStyle(state.isContinuousTime ? accent : .secondary.opacity(0.5))
+                                        .foregroundStyle(allowMinutes ? accent : .secondary.opacity(0.5))
                                     Text(pickedHour < 12 ? "AM" : "PM")
                                         .font(.system(size: 22, weight: .bold, design: .rounded))
                                         .foregroundStyle(accent)
@@ -216,7 +220,7 @@ struct DateTimePickerSheet: View {
                             .monospacedDigit()
                             .padding(.top, 2)
 
-                            // Native iOS dual scrolling wheels (minute column locked to 00 when interpolation is off)
+                            // Native iOS dual scrolling wheels (minute column locked to 00 when interpolation is off or hourOnly)
                             VStack(spacing: 6) {
                                 HStack(spacing: 0) {
                                     Text(s.pickerHour.uppercased())
@@ -230,7 +234,7 @@ struct DateTimePickerSheet: View {
                                     Text(s.pickerMinutes.uppercased())
                                         .font(.system(size: 10.5, weight: .bold))
                                         .tracking(0.6)
-                                        .foregroundStyle(state.isContinuousTime ? .secondary : .secondary.opacity(0.45))
+                                        .foregroundStyle(allowMinutes ? .secondary : .secondary.opacity(0.45))
                                         .frame(width: 104)
                                 }
 
@@ -241,7 +245,7 @@ struct DateTimePickerSheet: View {
                                             get: { Int(pickedHour) },
                                             set: {
                                                 pickedHour = Int32($0)
-                                                if !state.isContinuousTime { pickedMinute = 0 }
+                                                if !allowMinutes { pickedMinute = 0 }
                                             }
                                         )
                                     ) {
@@ -262,7 +266,7 @@ struct DateTimePickerSheet: View {
                                         .foregroundStyle(.secondary)
                                         .frame(width: 24)
 
-                                    if state.isContinuousTime {
+                                    if allowMinutes {
                                         Picker(
                                             s.pickerMinutes,
                                             selection: Binding(
@@ -305,7 +309,7 @@ struct DateTimePickerSheet: View {
                                     .strokeBorder(Color.primary.opacity(0.10), lineWidth: 1)
                             )
 
-                            if !state.isContinuousTime {
+                            if !allowMinutes {
                                 Text(s.pickerMinutesLocked)
                                     .font(.system(size: 11.5, weight: .medium))
                                     .foregroundStyle(.secondary)
@@ -318,16 +322,18 @@ struct DateTimePickerSheet: View {
                     }
 
                     HStack(spacing: 10) {
-                        Button(activeTab == 0 ? s.pickerLatest : s.pickerNow) {
-                            let latest = store.latestDateForActiveView()
+                        Button((!hourOnly && activeTab == 0) ? s.pickerLatest : s.pickerNow) {
                             let hm = PlatformContext.shared.currentLocalHourMinute()
-                            pickedDate = latest
                             pickedHour = hm.first?.int32Value ?? 12
-                            pickedMinute = state.isContinuousTime ? (hm.second?.int32Value ?? 0) : 0
-                            showYearMonthGrid = false
-                            if let p = GeoMath.shared.parseIsoDate(isoDate: latest) {
-                                viewYear = p.first?.intValue ?? 2026
-                                viewMonth = p.second?.intValue ?? 1
+                            pickedMinute = allowMinutes ? (hm.second?.int32Value ?? 0) : 0
+                            if !hourOnly {
+                                let latest = store.latestDateForActiveView()
+                                pickedDate = latest
+                                showYearMonthGrid = false
+                                if let p = GeoMath.shared.parseIsoDate(isoDate: latest) {
+                                    viewYear = p.first?.intValue ?? 2026
+                                    viewMonth = p.second?.intValue ?? 1
+                                }
                             }
                         }
                         .buttonStyle(.bordered)
@@ -335,9 +341,9 @@ struct DateTimePickerSheet: View {
 
                         Button(s.pickerDone) {
                             store.setDateTime(
-                                date: pickedDate,
+                                date: hourOnly ? state.date : pickedDate,
                                 hour: pickedHour,
-                                minute: state.isContinuousTime ? pickedMinute : 0
+                                minute: allowMinutes ? pickedMinute : 0
                             )
                             store.closeDateTimePicker()
                         }
@@ -348,7 +354,7 @@ struct DateTimePickerSheet: View {
                 }
                 .padding()
             }
-            .navigationTitle("\(s.pickerDateTab) & \(s.pickerTimeTab)")
+            .navigationTitle(hourOnly ? s.pickerTimeTab : "\(s.pickerDateTab) & \(s.pickerTimeTab)")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -357,10 +363,10 @@ struct DateTimePickerSheet: View {
             }
         }
         .onAppear {
-            activeTab = state.pickerInitialTab == .time ? 1 : 0
+            activeTab = (state.pickerHourOnly || state.pickerInitialTab == .time) ? 1 : 0
             pickedDate = state.date
             pickedHour = state.hour
-            pickedMinute = state.isContinuousTime ? state.minute : 0
+            pickedMinute = (!state.pickerHourOnly && state.isContinuousTime) ? state.minute : 0
             if let p = GeoMath.shared.parseIsoDate(isoDate: state.date) {
                 viewYear = p.first?.intValue ?? 2026
                 viewMonth = p.second?.intValue ?? 1
@@ -498,6 +504,17 @@ struct SettingsSheet: View {
                         .disabled(!streetsEnabled)
                     }
                     .opacity(streetsEnabled ? 1.0 : 0.48)
+
+                    // 5c. Place labels (POI names & icons) toggle card
+                    modalCard(heading: nil) {
+                        Toggle(isOn: Binding(get: { cfg.showPlaceLabels }, set: { store.setShowPlaceLabels(enabled: $0) })) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(s.placeLabelsLabel).font(.system(size: 13.5, weight: .bold))
+                                Text(s.placeLabelsDesc).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                        .tint(accent)
+                    }
 
                     // 6. Ambient animations card
                     modalCard(heading: nil) {
@@ -1782,6 +1799,8 @@ struct ShareModalSheet: View {
     let meta: SnapshotMeta
     let snapshotImage: UIImage?
     let isRendering: Bool
+    let showPlaceLabels: Bool
+    let onTogglePlaceLabels: (Bool) -> Void
     let isDark: Bool
     let isDesktopLayout: Bool
     let onDismiss: () -> Void
@@ -1832,6 +1851,7 @@ struct ShareModalSheet: View {
                             .resizable()
                             .scaledToFit()
                             .frame(maxWidth: .infinity, maxHeight: 320)
+                            .opacity(isRendering ? 0.65 : 1.0)
                             .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
                     } else {
                         VStack(spacing: 10) {
@@ -1844,9 +1864,37 @@ struct ShareModalSheet: View {
                         .padding(.vertical, 48)
                     }
                 }
+                .overlay(alignment: .topTrailing) {
+                    if snapshotImage != nil && isRendering {
+                        ProgressView()
+                            .tint(accent)
+                            .scaleEffect(0.75)
+                            .frame(width: 30, height: 30)
+                            .background(Color(hex: 0x0E121A, alpha: 0.78), in: Circle())
+                            .overlay(Circle().strokeBorder(Color.white.opacity(0.22), lineWidth: 1))
+                            .padding(10)
+                    }
+                }
                 .frame(maxWidth: .infinity, minHeight: 190, maxHeight: 320)
                 .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Color.primary.opacity(0.14), lineWidth: 1))
+
+                // Temporary place labels toggle for this snapshot
+                Toggle(isOn: Binding(get: { showPlaceLabels }, set: { onTogglePlaceLabels($0) })) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "mappin.and.ellipse")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(secondaryText)
+                        Text(s.shareShowPlaceLabels)
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(primaryText)
+                    }
+                }
+                .tint(accent)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.primary.opacity(0.1), lineWidth: 1))
 
                 // Primary action: Share enhanced PNG snapshot via native OS share sheet
                 if let img = snapshotImage, !isRendering {

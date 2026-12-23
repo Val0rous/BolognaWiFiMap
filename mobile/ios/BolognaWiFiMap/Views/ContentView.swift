@@ -13,6 +13,7 @@ struct ContentView: View {
     @State private var requestedBearing: Double? = nil
     @State private var requestedBearingToken: Int = 0
     @State private var snapshotRequestToken: Int = 0
+    @State private var shareShowPlaceLabels: Bool = true
     @State private var shareSnapshotMeta: SnapshotMeta? = nil
     @State private var shareSnapshotImage: UIImage? = nil
     @State private var isRenderingSnapshot: Bool = false
@@ -32,6 +33,7 @@ struct ContentView: View {
 
     private func openShareSheet() {
         shareSnapshotMeta = bridge.store.buildSnapshotMeta()
+        shareShowPlaceLabels = bridge.state.settings.showPlaceLabels
         shareSnapshotImage = nil
         isRenderingSnapshot = true
         bridge.store.openShareModal()
@@ -55,6 +57,7 @@ struct ContentView: View {
                 requestedBearing: requestedBearing,
                 requestedBearingToken: requestedBearingToken,
                 snapshotRequestToken: snapshotRequestToken,
+                snapshotShowPlaceLabels: shareShowPlaceLabels,
                 onSnapshotCaptured: { rawImage in
                     let activeMeta = shareSnapshotMeta ?? store.buildSnapshotMeta()
                     let activeView = state.view
@@ -231,6 +234,12 @@ struct ContentView: View {
                 meta: shareSnapshotMeta ?? store.buildSnapshotMeta(),
                 snapshotImage: shareSnapshotImage,
                 isRendering: isRenderingSnapshot,
+                showPlaceLabels: shareShowPlaceLabels,
+                onTogglePlaceLabels: { next in
+                    shareShowPlaceLabels = next
+                    isRenderingSnapshot = true
+                    snapshotRequestToken += 1
+                },
                 isDark: isDark,
                 isDesktopLayout: isDesktopLayout,
                 onDismiss: {

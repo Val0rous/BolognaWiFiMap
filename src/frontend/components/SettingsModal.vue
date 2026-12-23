@@ -260,6 +260,23 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
               </span>
             </button>
 
+            <!-- Place labels (POI names & icons) toggle -->
+            <button
+              type="button"
+              role="switch"
+              :aria-checked="settings.showPlaceLabels"
+              class="setting-row"
+              @click="settings.showPlaceLabels = !settings.showPlaceLabels"
+            >
+              <div class="setting-copy">
+                <span class="setting-title">{{ t("settings.placeLabels") }}</span>
+                <span class="setting-desc">{{ t("settings.placeLabelsDesc") }}</span>
+              </div>
+              <span class="m3e-switch" :class="{ checked: settings.showPlaceLabels }">
+                <span class="m3e-thumb" />
+              </span>
+            </button>
+
             <!-- Ambient Animations toggle -->
             <button
               type="button"

@@ -489,15 +489,18 @@ fun DateTimePickerModal(
     val minParsed = GeoMath.parseIsoDate(state.minDate) ?: Triple(2021, 1, 1)
     val maxParsed = GeoMath.parseIsoDate(state.maxDate) ?: Triple(2026, 12, 31)
 
-    var activeTab by remember(state.pickerInitialTab) {
-        mutableIntStateOf(if (state.pickerInitialTab == PickerTab.Time) 1 else 0)
+    val hourOnly = state.pickerHourOnly
+    val allowMinutes = !hourOnly && state.isContinuousTime
+
+    var activeTab by remember(state.pickerInitialTab, hourOnly) {
+        mutableIntStateOf(if (hourOnly || state.pickerInitialTab == PickerTab.Time) 1 else 0)
     }
     var viewYear by remember { mutableIntStateOf(parsed.first) }
     var viewMonth by remember { mutableIntStateOf(parsed.second) }
     var showYearMonthGrid by remember { mutableStateOf(false) }
     var pickedDate by remember { mutableStateOf(state.date) }
     var pickedHour by remember { mutableIntStateOf(state.hour) }
-    var pickedMinute by remember { mutableIntStateOf(if (state.isContinuousTime) state.minute else 0) }
+    var pickedMinute by remember { mutableIntStateOf(if (allowMinutes) state.minute else 0) }
     var dialFocusMinute by remember { mutableStateOf(false) }
     var keyboardMode by remember { mutableStateOf(false) }
     val use24Hour = state.use24HourTime
@@ -507,11 +510,11 @@ fun DateTimePickerModal(
         (if (h % 12 == 0) 12 else h % 12).toString()
     }
     var hourDraft by remember(pickedHour, use24Hour) { mutableStateOf(formatHourInputDraft(pickedHour)) }
-    var minuteDraft by remember(pickedMinute, state.isContinuousTime) {
-        mutableStateOf(if (state.isContinuousTime) GeoMath.pad2(pickedMinute) else "00")
+    var minuteDraft by remember(pickedMinute, allowMinutes) {
+        mutableStateOf(if (allowMinutes) GeoMath.pad2(pickedMinute) else "00")
     }
-    val effectiveMinute = if (state.isContinuousTime) pickedMinute else 0
-    val focusMinuteActive = dialFocusMinute && state.isContinuousTime
+    val effectiveMinute = if (allowMinutes) pickedMinute else 0
+    val focusMinuteActive = dialFocusMinute && allowMinutes
 
     val canGoPrev = viewYear > minParsed.first || (viewYear == minParsed.first && viewMonth > minParsed.second)
     val canGoNext = viewYear < maxParsed.first || (viewYear == maxParsed.first && viewMonth < maxParsed.second)
@@ -526,20 +529,24 @@ fun DateTimePickerModal(
         onDismiss = { store.closeDateTimePicker() },
         header = {
             Text(
-                text = "${s.pickerDateTab} & ${s.pickerTimeTab}",
+                text = if (hourOnly) s.pickerTimeTab else "${s.pickerDateTab} & ${s.pickerTimeTab}",
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface,
             )
         },
-        subHeader = {
-            Box(modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp)) {
-                SegmentedPillRow(
-                    options = listOf(0 to s.pickerDateTab, 1 to s.pickerTimeTab),
-                    selected = activeTab,
-                    accent = accent,
-                    onSelect = { activeTab = it; showYearMonthGrid = false },
-                )
+        subHeader = if (hourOnly) {
+            null
+        } else {
+            {
+                Box(modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp)) {
+                    SegmentedPillRow(
+                        options = listOf(0 to s.pickerDateTab, 1 to s.pickerTimeTab),
+                        selected = activeTab,
+                        accent = accent,
+                        onSelect = { activeTab = it; showYearMonthGrid = false },
+                    )
+                }
             }
         },
         footer = {
@@ -568,15 +575,17 @@ fun DateTimePickerModal(
                 }
                 OutlinedButton(
                     onClick = {
-                        val latest = store.latestDateForActiveView()
                         val (h, m) = PlatformContext.currentLocalHourMinute()
-                        pickedDate = latest
                         pickedHour = h
-                        pickedMinute = if (state.isContinuousTime) m else 0
-                        showYearMonthGrid = false
-                        GeoMath.parseIsoDate(latest)?.let { (y, mo, _) ->
-                            viewYear = y
-                            viewMonth = mo
+                        pickedMinute = if (allowMinutes) m else 0
+                        if (!hourOnly) {
+                            val latest = store.latestDateForActiveView()
+                            pickedDate = latest
+                            showYearMonthGrid = false
+                            GeoMath.parseIsoDate(latest)?.let { (y, mo, _) ->
+                                viewYear = y
+                                viewMonth = mo
+                            }
                         }
                     },
                     shape = RoundedCornerShape(999.dp),
@@ -586,7 +595,7 @@ fun DateTimePickerModal(
                 }
                 Button(
                     onClick = {
-                        store.setDateTime(pickedDate, pickedHour, effectiveMinute)
+                        store.setDateTime(if (hourOnly) state.date else pickedDate, pickedHour, effectiveMinute)
                         store.closeDateTimePicker()
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = accent),
@@ -908,11 +917,11 @@ fun DateTimePickerModal(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .size(width = 92.dp, height = 74.dp)
-                                .alpha(if (state.isContinuousTime) 1f else 0.42f)
+                                .alpha(if (allowMinutes) 1f else 0.42f)
                                 .clip(boxShape)
                                 .background(
                                     when {
-                                        !state.isContinuousTime -> MaterialTheme.colorScheme.surfaceContainer
+                                        !allowMinutes -> MaterialTheme.colorScheme.surfaceContainer
                                         minSelected -> containerAccent
                                         else -> MaterialTheme.colorScheme.surfaceContainerHigh
                                     }
@@ -922,11 +931,11 @@ fun DateTimePickerModal(
                                     color = if (minSelected) accent else MaterialTheme.colorScheme.outlineVariant,
                                     shape = boxShape,
                                 )
-                                .clickable(enabled = state.isContinuousTime && !keyboardMode) {
+                                .clickable(enabled = allowMinutes && !keyboardMode) {
                                     dialFocusMinute = true
                                 },
                         ) {
-                            if (keyboardMode && state.isContinuousTime) {
+                            if (keyboardMode && allowMinutes) {
                                 BasicTextField(
                                     value = minuteDraft,
                                     onValueChange = { raw ->
@@ -951,7 +960,7 @@ fun DateTimePickerModal(
                                     fontSize = 40.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = when {
-                                        !state.isContinuousTime -> MaterialTheme.colorScheme.onSurfaceVariant
+                                        !allowMinutes -> MaterialTheme.colorScheme.onSurfaceVariant
                                         minSelected -> onContainerAccent
                                         else -> MaterialTheme.colorScheme.onSurface
                                     },
@@ -1023,13 +1032,13 @@ fun DateTimePickerModal(
                         accent = accent,
                         onHourChange = { h ->
                             pickedHour = h
-                            if (!state.isContinuousTime) pickedMinute = 0
+                            if (!allowMinutes) pickedMinute = 0
                         },
                         onMinuteChange = { m ->
-                            if (state.isContinuousTime) pickedMinute = m
+                            if (allowMinutes) pickedMinute = m
                         },
                         onHourCommit = {
-                            if (state.isContinuousTime) dialFocusMinute = true
+                            if (allowMinutes) dialFocusMinute = true
                         },
                     )
                 } else {
@@ -1043,17 +1052,17 @@ fun DateTimePickerModal(
                             StepperPillButton("+", enabled = true) { pickedHour = (pickedHour + 1) % 24 }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            StepperPillButton("−", enabled = state.isContinuousTime) {
+                            StepperPillButton("−", enabled = allowMinutes) {
                                 pickedMinute = (pickedMinute + 55) % 60
                             }
-                            StepperPillButton("+", enabled = state.isContinuousTime) {
+                            StepperPillButton("+", enabled = allowMinutes) {
                                 pickedMinute = (pickedMinute + 5) % 60
                             }
                         }
                     }
                 }
 
-                if (!state.isContinuousTime) {
+                if (!allowMinutes) {
                     Text(
                         text = s.pickerMinutesLocked,
                         fontSize = 11.5.sp,
@@ -1424,6 +1433,21 @@ fun SettingsModal(
                         enabled = streetsEnabled,
                         onCheckedChange = { store.setFullStreetWidth(it) },
                     )
+                }
+            }
+
+            // 5c. Place labels (POI names & icons) toggle card
+            M3eCard {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                        Text(s.placeLabelsLabel, fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                        Text(s.placeLabelsDesc, fontSize = 12.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(checked = cfg.showPlaceLabels, onCheckedChange = { store.setShowPlaceLabels(it) })
                 }
             }
 

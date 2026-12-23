@@ -126,6 +126,7 @@ data class BolognaUiState(
     // Modals
     val showDateTimePicker: Boolean = false,
     val pickerInitialTab: PickerTab = PickerTab.Date,
+    val pickerHourOnly: Boolean = false,
     val showSettings: Boolean = false,
     val showGuide: Boolean = false,
     val guideTab: GuideTab = GuideTab.Guide,
@@ -1002,6 +1003,7 @@ class BolognaMapStore(
     fun setTimeScrubMode(mode: TimeScrubMode) = updateSettings { it.copy(timeScrubMode = mode) }
     fun setMovementPathMode(mode: MovementPathMode) = updateSettings { it.copy(movementPathMode = mode) }
     fun setFullStreetWidth(enabled: Boolean) = updateSettings { it.copy(fullStreetWidth = enabled) }
+    fun setShowPlaceLabels(enabled: Boolean) = updateSettings { it.copy(showPlaceLabels = enabled) }
     fun setAmbientAnimations(enabled: Boolean) = updateSettings { it.copy(ambientAnimations = enabled) }
     fun setTimelapseSpeed(speed: Double) = updateSettings { it.copy(timelapseSpeed = speed) }
 
@@ -1013,11 +1015,23 @@ class BolognaMapStore(
             it.copy(
                 showDateTimePicker = true,
                 pickerInitialTab = initialTab,
+                pickerHourOnly = false,
                 showLayerPicker = false,
             )
         }
     }
-    fun closeDateTimePicker() = _state.update { it.copy(showDateTimePicker = false) }
+    fun openHourOnlyPicker() {
+        stopPlay()
+        _state.update {
+            it.copy(
+                showDateTimePicker = true,
+                pickerInitialTab = PickerTab.Time,
+                pickerHourOnly = true,
+                showLayerPicker = false,
+            )
+        }
+    }
+    fun closeDateTimePicker() = _state.update { it.copy(showDateTimePicker = false, pickerHourOnly = false) }
     fun openSettings() = _state.update { it.copy(showSettings = true, showLayerPicker = false) }
     fun closeSettings() = _state.update { it.copy(showSettings = false) }
     fun openGuide(tab: GuideTab = GuideTab.Guide) = _state.update {
