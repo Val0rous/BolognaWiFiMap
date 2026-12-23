@@ -6,7 +6,11 @@ import type {
   MediansByDate,
   MovementsByDate,
 } from "@shared/types";
-import mapOptionsFactory, { movementNetFlowOptionsFactory } from "@/scripts/mapOptionsFactory";
+import mapOptionsFactory, {
+  AREA_SCALE_REF,
+  computeExtrusionHeight,
+  movementNetFlowOptionsFactory,
+} from "@/scripts/mapOptionsFactory";
 import View, { type ViewType } from "@/utils/views";
 import type { MovementPathMode } from "@/utils/settings";
 import maxValues from "@/utils/maxValues.json";
@@ -196,8 +200,6 @@ export function buildAreasGeoJson(params: {
   // Precompute hourly (or interpolated) inflow & outflow per zone for Movements / Medians
   const zoneInflow = new Map<string, number>();
   const zoneOutflow = new Map<string, number>();
-  let maxAbsNetFlow = 0;
-  let maxTotalFlow = 0;
 
   if (view === View.Movements || view === View.Medians) {
     const dailyPass = movements[date];
@@ -214,13 +216,6 @@ export function buildAreasGeoJson(params: {
           zoneOutflow.set(fromId, (zoneOutflow.get(fromId) ?? 0) + pass);
           zoneInflow.set(toId, (zoneInflow.get(toId) ?? 0) + pass);
         }
-      }
-      for (const area of areas) {
-        const inf = zoneInflow.get(area.zone_id) ?? 0;
-        const outf = zoneOutflow.get(area.zone_id) ?? 0;
-        const net = inf - outf;
-        if (Math.abs(net) > maxAbsNetFlow) maxAbsNetFlow = Math.abs(net);
-        if (inf + outf > maxTotalFlow) maxTotalFlow = inf + outf;
       }
     }
   }
@@ -244,9 +239,9 @@ export function buildAreasGeoJson(params: {
       );
       opts = mapOptionsFactory(view, value, false);
       if (Number.isFinite(value) && value > 0) {
-        intensity = Math.min(1, Math.sqrt(value / maxValues.Crowding));
-        extrusionHeight = 14 + intensity * 380;
-        if (intensity > 0.12) {
+        intensity = Math.min(1, Math.sqrt(value / AREA_SCALE_REF.Crowding));
+        extrusionHeight = computeExtrusionHeight(value, AREA_SCALE_REF.Crowding);
+        if (intensity > 0.2) {
           pulses.push({
             zoneId: area.zone_id,
             coord: [area.longitude, area.latitude],
@@ -268,9 +263,9 @@ export function buildAreasGeoJson(params: {
       );
       opts = mapOptionsFactory(view, value, false);
       if (Number.isFinite(value) && value > 0) {
-        intensity = Math.min(1, Math.sqrt(value / maxValues.Attendance));
-        extrusionHeight = 14 + intensity * 380;
-        if (intensity > 0.12) {
+        intensity = Math.min(1, Math.sqrt(value / AREA_SCALE_REF.Attendance));
+        extrusionHeight = computeExtrusionHeight(value, AREA_SCALE_REF.Attendance);
+        if (intensity > 0.2) {
           pulses.push({
             zoneId: area.zone_id,
             coord: [area.longitude, area.latitude],
@@ -287,10 +282,10 @@ export function buildAreasGeoJson(params: {
       const netFlow = inflow - outflow;
       const totalFlow = inflow + outflow;
       value = totalFlow > 0 ? netFlow : NaN;
-      opts = movementNetFlowOptionsFactory(view, netFlow, totalFlow, maxAbsNetFlow);
+      opts = movementNetFlowOptionsFactory(view, netFlow, totalFlow);
       if (totalFlow > 0) {
-        intensity = Math.min(1, Math.sqrt(totalFlow / Math.max(maxTotalFlow, 100)));
-        extrusionHeight = 14 + intensity * 320;
+        intensity = Math.min(1, Math.sqrt(totalFlow / AREA_SCALE_REF.ZoneTotalFlow));
+        extrusionHeight = computeExtrusionHeight(totalFlow, AREA_SCALE_REF.ZoneTotalFlow);
       } else {
         extrusionHeight = 6;
       }

@@ -3,6 +3,7 @@ package dev.valorous.bolognawifimap.shared.math
 import dev.valorous.bolognawifimap.shared.model.ViewType
 import kotlin.math.abs
 import kotlin.math.floor
+import kotlin.math.ln1p
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sign
@@ -98,6 +99,23 @@ object ColorScale {
         return 1.5 + pseudoLog * 4.5
     }
 
+    /**
+     * Soft-extended 3D skyline height in meters:
+     * - No activity (`<= 0`): 6 m plinth
+     * - Normal range (`0..ref`): 14 m .. 354 m via sqrt curve
+     * - Extreme mega-events (`> ref`): gentle logarithmic extension up to ~429 m
+     */
+    fun computeExtrusionHeight(value: Double, ref: Double): Double {
+        if (!value.isFinite() || value <= 0.0 || !ref.isFinite() || ref <= 0.0) return 6.0
+        val ratio = value / ref
+        val heightT = if (ratio <= 1.0) {
+            sqrt(ratio)
+        } else {
+            1.0 + 0.22 * min(1.0, ln1p(ratio - 1.0))
+        }
+        return 14.0 + heightT * 340.0
+    }
+
     fun optionsFor(view: ViewType, value: Double, isPolyline: Boolean = false): MapStyleOptions {
         if (view == ViewType.Areas) {
             return MapStyleOptions(
@@ -111,15 +129,14 @@ object ColorScale {
             return MapStyleOptions(
                 color = GRAY_500,
                 fillColor = GRAY_500,
-                fillOpacity = if (isPolyline) 1.0 else 0.5,
-                weight = 1.5,
+                fillOpacity = if (isPolyline) 1.0 else 0.3,
+                weight = if (isPolyline) 1.5 else 1.2,
             )
         }
 
-        val maxValue = MaxValues.forView(view)
-        val pseudoLog = sqrt(min(1.0, value / maxValue))
-
         if (isPolyline) {
+            val maxValue = MaxValues.forView(view)
+            val pseudoLog = sqrt(min(1.0, value / maxValue))
             val shade = interpolateRamp(lineShadesFor(view), pseudoLog)
             return MapStyleOptions(
                 color = shade,
@@ -129,24 +146,33 @@ object ColorScale {
             )
         }
 
+        val areaRef = MaxValues.areaRefFor(view)
+        val pseudoLog = sqrt(min(1.0, value / areaRef))
         val ramp = shadesFor(view)
         val fillShade = interpolateRamp(ramp, pseudoLog)
         val strokeShade = interpolateRamp(ramp, maxOf(0.25, pseudoLog))
         return MapStyleOptions(
             color = strokeShade,
             fillColor = fillShade,
-            fillOpacity = 0.5,
+            fillOpacity = 0.36 + 0.28 * pseudoLog,
             weight = 1.5,
         )
     }
 
+    /**
+     * Generates polygon styling for Movements & Medians views based on fixed-ceiling signed net flow:
+     * - No movement activity (`totalFlow <= 0`) -> muted Gray500
+     * - Emptying out (`netFlow < 0`) -> lighter continuous shades (50..300)
+     * - Balanced (`netFlow ≈ 0`) -> mid shades (400..500)
+     * - Filling up (`netFlow > 0`) -> darker continuous shades (600..900)
+     * Opacity scales with total zone flow (`inflow + outflow`) so quiet areas stay subtle while busy hubs stand out.
+     */
     fun movementNetFlowOptions(
         view: ViewType,
         netFlow: Double,
         totalFlow: Double,
-        maxAbsNetFlow: Double,
     ): MapStyleOptions {
-        if (totalFlow <= 0.0) {
+        if (!totalFlow.isFinite() || totalFlow <= 0.0) {
             return MapStyleOptions(
                 color = GRAY_500,
                 fillColor = GRAY_500,
@@ -156,16 +182,16 @@ object ColorScale {
         }
 
         val ramp = shadesFor(view)
-        val scale = maxOf(maxAbsNetFlow, 20.0)
-        val signedScore = sign(netFlow) * sqrt(min(1.0, abs(netFlow) / scale))
+        val signedScore = sign(netFlow) * sqrt(min(1.0, abs(netFlow) / MaxValues.ZONE_ABS_NET_FLOW_REF))
         val normalized = (signedScore + 1.0) / 2.0
         val fillShade = interpolateRamp(ramp, normalized)
         val strokeShade = interpolateRamp(ramp, maxOf(3.0 / 9.0, normalized))
+        val activityIntensity = min(1.0, sqrt(totalFlow / MaxValues.ZONE_TOTAL_FLOW_REF))
 
         return MapStyleOptions(
             color = strokeShade,
             fillColor = fillShade,
-            fillOpacity = 0.56,
+            fillOpacity = 0.36 + 0.28 * activityIntensity,
             weight = 1.5,
         )
     }

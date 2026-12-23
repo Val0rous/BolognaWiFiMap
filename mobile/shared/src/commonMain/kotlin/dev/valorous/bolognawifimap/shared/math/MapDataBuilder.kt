@@ -60,8 +60,6 @@ object MapDataBuilder {
 
         val zoneInflow = HashMap<String, Double>()
         val zoneOutflow = HashMap<String, Double>()
-        var maxAbsNetFlow = 0.0
-        var maxTotalFlow = 0.0
 
         if (view == ViewType.Movements || view == ViewType.Medians) {
             val dailyPass = movementsByDate[date]
@@ -76,13 +74,6 @@ object MapDataBuilder {
                         zoneOutflow[fromId] = (zoneOutflow[fromId] ?: 0.0) + pass
                         zoneInflow[toId] = (zoneInflow[toId] ?: 0.0) + pass
                     }
-                }
-                for (area in areas) {
-                    val inf = zoneInflow[area.zoneId] ?: 0.0
-                    val outf = zoneOutflow[area.zoneId] ?: 0.0
-                    val net = abs(inf - outf)
-                    if (net > maxAbsNetFlow) maxAbsNetFlow = net
-                    if (inf + outf > maxTotalFlow) maxTotalFlow = inf + outf
                 }
             }
         }
@@ -107,9 +98,9 @@ object MapDataBuilder {
                         )
                         opts = ColorScale.optionsFor(view, value, false)
                         if (value.isFinite() && value > 0.0) {
-                            intensity = min(1.0, sqrt(value / MaxValues.CROWDING))
-                            extrusionHeight = 14.0 + intensity * 380.0
-                            if (intensity > 0.12) {
+                            intensity = min(1.0, sqrt(value / MaxValues.CROWDING_AREA_REF))
+                            extrusionHeight = ColorScale.computeExtrusionHeight(value, MaxValues.CROWDING_AREA_REF)
+                            if (intensity > 0.2) {
                                 pulses.add(
                                     ActiveZonePulse(
                                         zoneId = area.zoneId,
@@ -135,9 +126,9 @@ object MapDataBuilder {
                         )
                         opts = ColorScale.optionsFor(view, value, false)
                         if (value.isFinite() && value > 0.0) {
-                            intensity = min(1.0, sqrt(value / MaxValues.ATTENDANCE))
-                            extrusionHeight = 14.0 + intensity * 380.0
-                            if (intensity > 0.12) {
+                            intensity = min(1.0, sqrt(value / MaxValues.ATTENDANCE_AREA_REF))
+                            extrusionHeight = ColorScale.computeExtrusionHeight(value, MaxValues.ATTENDANCE_AREA_REF)
+                            if (intensity > 0.2) {
                                 pulses.add(
                                     ActiveZonePulse(
                                         zoneId = area.zoneId,
@@ -158,10 +149,10 @@ object MapDataBuilder {
                         val netFlow = inf - outf
                         val totalFlow = inf + outf
                         value = if (totalFlow > 0.0) netFlow else Double.NaN
-                        opts = ColorScale.movementNetFlowOptions(view, netFlow, totalFlow, maxAbsNetFlow)
+                        opts = ColorScale.movementNetFlowOptions(view, netFlow, totalFlow)
                         if (totalFlow > 0.0) {
-                            intensity = min(1.0, sqrt(totalFlow / maxOf(maxTotalFlow, 100.0)))
-                            extrusionHeight = 14.0 + intensity * 320.0
+                            intensity = min(1.0, sqrt(totalFlow / MaxValues.ZONE_TOTAL_FLOW_REF))
+                            extrusionHeight = ColorScale.computeExtrusionHeight(totalFlow, MaxValues.ZONE_TOTAL_FLOW_REF)
                         } else {
                             extrusionHeight = 6.0
                         }

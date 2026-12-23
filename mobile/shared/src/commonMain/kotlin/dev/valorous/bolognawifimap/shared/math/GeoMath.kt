@@ -17,11 +17,25 @@ object MaxValues {
     const val MOVEMENTS = 1324.0
     const val MEDIANS = 6870.0
 
+    // p99.5-calibrated historical ceilings (2021–2026 Bologna zone-hours) for area shading,
+    // activity-weighted 2D opacity, and 3D Living Skyline heights
+    const val CROWDING_AREA_REF = 1800.0
+    const val ATTENDANCE_AREA_REF = 1200.0
+    const val ZONE_TOTAL_FLOW_REF = 2200.0
+    const val ZONE_ABS_NET_FLOW_REF = 90.0
+
     fun forView(view: ViewType): Double = when (view) {
         ViewType.Attendance -> ATTENDANCE
         ViewType.Crowding -> CROWDING
         ViewType.Movements -> MOVEMENTS
         ViewType.Medians -> MEDIANS
+        ViewType.Areas -> 1.0
+    }
+
+    fun areaRefFor(view: ViewType): Double = when (view) {
+        ViewType.Attendance -> ATTENDANCE_AREA_REF
+        ViewType.Crowding -> CROWDING_AREA_REF
+        ViewType.Movements, ViewType.Medians -> ZONE_TOTAL_FLOW_REF
         ViewType.Areas -> 1.0
     }
 }
