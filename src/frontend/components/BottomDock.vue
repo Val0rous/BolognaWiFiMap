@@ -97,74 +97,75 @@ const snackbarIconComponent = computed(() => {
 <template>
   <div class="bottom-dock-scrim">
     <div class="bottom-dock-wrap">
-      <Transition name="snackbar-pop">
-        <div
-          v-if="snackbar"
-          class="dock-snackbar"
-          role="status"
-          aria-live="polite"
-        >
-          <span
-            class="snackbar-icon"
-            :class="snackbarViewClass"
-            aria-hidden="true"
-          >
-            <svg
-              v-if="snackbar.isError"
-              viewBox="0 -960 960 960"
-              fill="currentColor"
-            >
-              <path
-                d="M109-120q-11 0-20-5.5T75-140q-5-9-5.5-19.5T75-180l370-640q6-10 15.5-15t19.5-5q10 0 19.5 5t15.5 15l370 640q6 10 5.5 20.5T885-140q-5 9-14 14.5t-20 5.5H109Zm371-120q17 0 28.5-11.5T520-280q0-17-11.5-28.5T480-320q-17 0-28.5 11.5T440-280q0 17 11.5 28.5T480-240Zm0-120q17 0 28.5-11.5T520-400v-120q0-17-11.5-28.5T480-560q-17 0-28.5 11.5T440-520v120q0 17 11.5 28.5T480-360Z"
-              />
-            </svg>
-            <template v-else>
-              <component :is="snackbarIconComponent" />
-              <svg class="snackbar-slash" viewBox="0 0 28 28" fill="none">
-                <line
-                  x1="6"
-                  y1="6"
-                  x2="22"
-                  y2="22"
-                  stroke="var(--slash-knockout)"
-                  stroke-width="3.6"
-                  stroke-linecap="round"
-                />
-                <line
-                  x1="6"
-                  y1="6"
-                  x2="22"
-                  y2="22"
-                  stroke="currentColor"
-                  stroke-width="1.9"
-                  stroke-linecap="round"
-                />
-              </svg>
-            </template>
-          </span>
-          <span class="snackbar-text">{{ snackbar.message }}</span>
-          <button
-            v-if="snackbar.isError"
-            class="snackbar-action"
-            :style="{ color: snackbarAccent }"
-            @click="emit('retry')"
-          >
-            {{ t("snackbar.retry") }}
-          </button>
-          <button
-            v-else-if="snackbar.jumpDate"
-            class="snackbar-action"
-            :style="{ color: snackbarAccent }"
-            @click="emit('jump-date', snackbar.jumpDate)"
-          >
-            {{ t("snackbar.jumpToLatest") }}
-          </button>
-        </div>
-      </Transition>
-
       <div v-if="weather" class="dock-weather-row">
         <WeatherBadge :weather="weather" @open="emit('open-weather')" />
       </div>
+
+      <Transition name="snackbar-slide">
+        <div v-if="snackbar" class="snackbar-slot">
+          <div
+            class="dock-snackbar"
+            role="status"
+            aria-live="polite"
+          >
+            <span
+              class="snackbar-icon"
+              :class="snackbarViewClass"
+              aria-hidden="true"
+            >
+              <svg
+                v-if="snackbar.isError"
+                viewBox="0 -960 960 960"
+                fill="currentColor"
+              >
+                <path
+                  d="M109-120q-11 0-20-5.5T75-140q-5-9-5.5-19.5T75-180l370-640q6-10 15.5-15t19.5-5q10 0 19.5 5t15.5 15l370 640q6 10 5.5 20.5T885-140q-5 9-14 14.5t-20 5.5H109Zm371-120q17 0 28.5-11.5T520-280q0-17-11.5-28.5T480-320q-17 0-28.5 11.5T440-280q0 17 11.5 28.5T480-240Zm0-120q17 0 28.5-11.5T520-400v-120q0-17-11.5-28.5T480-560q-17 0-28.5 11.5T440-520v120q0 17 11.5 28.5T480-360Z"
+                />
+              </svg>
+              <template v-else>
+                <component :is="snackbarIconComponent" />
+                <svg class="snackbar-slash" viewBox="0 0 28 28" fill="none">
+                  <line
+                    x1="6"
+                    y1="6"
+                    x2="22"
+                    y2="22"
+                    stroke="var(--slash-knockout)"
+                    stroke-width="3.6"
+                    stroke-linecap="round"
+                  />
+                  <line
+                    x1="6"
+                    y1="6"
+                    x2="22"
+                    y2="22"
+                    stroke="currentColor"
+                    stroke-width="1.9"
+                    stroke-linecap="round"
+                  />
+                </svg>
+              </template>
+            </span>
+            <span class="snackbar-text">{{ snackbar.message }}</span>
+            <button
+              v-if="snackbar.isError"
+              class="snackbar-action"
+              :style="{ color: snackbarAccent }"
+              @click="emit('retry')"
+            >
+              {{ t("snackbar.retry") }}
+            </button>
+            <button
+              v-else-if="snackbar.jumpDate"
+              class="snackbar-action"
+              :style="{ color: snackbarAccent }"
+              @click="emit('jump-date', snackbar.jumpDate)"
+            >
+              {{ t("snackbar.jumpToLatest") }}
+            </button>
+          </div>
+        </div>
+      </Transition>
 
       <div class="bottom-dock-surface">
         <TimeMachine
@@ -218,7 +219,18 @@ const snackbarIconComponent = computed(() => {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
+  gap: 0;
+  pointer-events: none;
+}
+
+.snackbar-slot {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  display: flex;
+  justify-content: center;
+  max-height: 96px;
+  margin-bottom: 8px;
   pointer-events: none;
 }
 
@@ -327,26 +339,37 @@ const snackbarIconComponent = computed(() => {
   }
 }
 
-.snackbar-pop-enter-active,
-.snackbar-pop-leave-active {
-  transition: opacity 180ms var(--md-emphasized), transform 240ms var(--md-spring);
+.snackbar-slide-enter-active,
+.snackbar-slide-leave-active {
+  transition:
+    max-height 260ms var(--md-spring),
+    margin-bottom 260ms var(--md-spring),
+    opacity 200ms var(--md-emphasized),
+    transform 260ms var(--md-spring);
 }
 
-.snackbar-pop-enter-from,
-.snackbar-pop-leave-to {
+.snackbar-slide-enter-from,
+.snackbar-slide-leave-to {
+  max-height: 0;
+  margin-bottom: 0;
   opacity: 0;
-  transform: translateY(10px) scale(0.96);
+  transform: translateY(16px);
 }
 
 .dock-weather-row {
+  position: relative;
+  z-index: 2;
   width: 100%;
   display: flex;
   justify-content: flex-start;
   padding: 0 4px;
+  margin-bottom: 8px;
   pointer-events: none;
 }
 
 .bottom-dock-surface {
+  position: relative;
+  z-index: 2;
   pointer-events: auto;
   width: 100%;
   border-radius: var(--md-shape-dock);

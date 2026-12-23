@@ -282,14 +282,13 @@ const modeButtons = computed(() => [
 ]);
 
 const handleModeSelect = (targetView: ViewType) => {
-  emit("update:view", targetView);
-  // If inspecting a movement arc and user switches to Crowding/Attendance, jump smoothly to its origin zone
   if (
     props.selectedMovement &&
     (targetView === View.Crowding || targetView === View.Attendance)
   ) {
-    emit("select-area", props.selectedMovement.fromId);
+    return;
   }
+  emit("update:view", targetView);
 };
 
 const areaById = computed(() => new Map(props.areas.map((a) => [a.zone_id, a])));
@@ -1225,6 +1224,8 @@ const hourLabel = computed(() =>
             :key="btn.id"
             role="tab"
             :aria-selected="view === btn.id"
+            :disabled="btn.id === View.Crowding || btn.id === View.Attendance"
+            :aria-disabled="btn.id === View.Crowding || btn.id === View.Attendance"
             class="mode-pill"
             :class="[btn.cls, { active: view === btn.id }]"
             @click="handleModeSelect(btn.id)"
@@ -1522,13 +1523,19 @@ const hourLabel = computed(() =>
       color 150ms var(--md-emphasized),
       transform 140ms var(--md-spring);
 
-    &:hover:not(.active) {
+    &:hover:not(.active):not(:disabled) {
       background: var(--md-surface-container-high);
       color: var(--md-on-surface);
     }
 
-    &:active {
+    &:active:not(:disabled) {
       transform: scale(0.95);
+    }
+
+    &:disabled {
+      opacity: 0.36;
+      cursor: not-allowed;
+      pointer-events: none;
     }
 
     &.active {

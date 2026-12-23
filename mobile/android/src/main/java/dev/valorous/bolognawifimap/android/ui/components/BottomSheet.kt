@@ -459,7 +459,8 @@ fun DetailsBottomSheet(
 
                 Spacer(Modifier.height(10.dp))
 
-                // Metric switcher pills
+                // Metric switcher pills (Crowding & Attendance disabled when inspecting a movement arc)
+                val isArc = fromArea != null && toArea != null
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier
@@ -467,22 +468,37 @@ fun DetailsBottomSheet(
                         .horizontalScroll(rememberScrollState()),
                 ) {
                     listOf(ViewType.Crowding, ViewType.Attendance, ViewType.Movements, ViewType.Medians).forEach { v ->
-                        val active = state.view == v || (state.view == ViewType.Areas && v == ViewType.Crowding && fromArea == null)
+                        val disabled = isArc && (v == ViewType.Crowding || v == ViewType.Attendance)
+                        val active = !disabled && (state.view == v || (state.view == ViewType.Areas && v == ViewType.Crowding && fromArea == null))
                         val vAccent = BolognaColors.accentFor(v, isDark)
                         Text(
                             text = s.viewName(v),
                             fontSize = 11.sp,
                             fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                            color = if (active) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = when {
+                                disabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.36f)
+                                active -> Color.White
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                            },
                             modifier = Modifier
                                 .clip(RoundedCornerShape(999.dp))
-                                .background(if (active) vAccent else MaterialTheme.colorScheme.surfaceContainerHigh)
+                                .background(
+                                    when {
+                                        disabled -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.45f)
+                                        active -> vAccent
+                                        else -> MaterialTheme.colorScheme.surfaceContainerHigh
+                                    },
+                                )
                                 .border(
                                     1.dp,
-                                    if (active) vAccent else MaterialTheme.colorScheme.outlineVariant,
+                                    when {
+                                        disabled -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                                        active -> vAccent
+                                        else -> MaterialTheme.colorScheme.outlineVariant
+                                    },
                                     RoundedCornerShape(999.dp),
                                 )
-                                .clickable { store.setView(v) }
+                                .then(if (!disabled) Modifier.clickable { store.setView(v) } else Modifier)
                                 .padding(horizontal = 12.dp, vertical = 6.dp),
                         )
                     }
@@ -1105,10 +1121,10 @@ private fun DualScaleChartSection(
                 }
             }
         } else if (state.isContinuousTime) {
-            val totalMin = (f * 1439f).roundToInt().coerceIn(0, 1439)
+            val totalMin = (f * 1440f).roundToInt().coerceIn(0, 1439)
             store.setDateTime(state.date, totalMin / 60, totalMin % 60)
         } else {
-            val h = (f * 23f).roundToInt().coerceIn(0, 23)
+            val h = (f * 24f).toInt().coerceIn(0, 23)
             store.setDateTime(state.date, h, 0)
         }
     }
@@ -1257,16 +1273,16 @@ private fun DualScaleChartSection(
 
             val axisPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 textAlign = Paint.Align.CENTER
-                textSize = 9.5.sp.toPx()
+                textSize = 9.sp.toPx()
                 typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
                 color = axisLabelColor.toArgb()
             }
 
             if (!isYear) {
-                // DAY MODE (matching MetricChart.vue)
-                fun xForHour(h: Float): Float = padL + (h / 23f) * plotW
+                // DAY MODE (matching MetricChart.vue: 00:00 -> 24:00, hourly buckets centered at hr + 0.5)
+                fun xForHour(h: Float): Float = padL + (h / 24f) * plotW
 
-                // Typical weekday discrete 24-hour background histogram (Google Maps style)
+                // Typical weekday discrete 24-hour background histogram (Google Maps style, centered between hour marks)
                 if (weekdayBaseline != null && weekdayBaseline.values.size == 24) {
                     val baseMax = if (independentScales) {
                         if (weekdayBaseline.scaleWithSecondary) maxS else maxP
@@ -1276,7 +1292,7 @@ private fun DualScaleChartSection(
                         val v = weekdayBaseline.values[hr]
                         if (v <= 0.0) continue
                         val barH = ((v / baseMax) * plotH).toFloat().coerceAtLeast(1.5f)
-                        val x = xForHour(hr.toFloat()) - barW / 2f
+                        val x = xForHour(hr + 0.5f) - barW / 2f
                         drawRoundRect(
                             color = baselineColor.copy(alpha = if (hr == state.hour) 0.28f else 0.14f),
                             topLeft = Offset(x, padT + plotH - barH),
@@ -1292,7 +1308,7 @@ private fun DualScaleChartSection(
                         val barW = maxOf(4.dp.toPx(), plotW / 24f - 3.dp.toPx())
                         for (hr in 0 until minOf(24, primary.size)) {
                             val barH = ((primary[hr].coerceAtLeast(0.0) / maxP) * plotH).toFloat()
-                            val x = xForHour(hr.toFloat()) - barW / 2f
+                            val x = xForHour(hr + 0.5f) - barW / 2f
                             drawRoundRect(
                                 color = primaryColor.copy(alpha = if (hr == state.hour) 0.95f else 0.42f),
                                 topLeft = Offset(x, padT + plotH - barH),
@@ -1301,8 +1317,14 @@ private fun DualScaleChartSection(
                             )
                         }
                     } else {
-                        val pts = (0 until minOf(24, primary.size)).map { hr ->
-                            Offset(xForHour(hr.toFloat()), yFor(primary[hr], maxP))
+                        val count = minOf(24, primary.size)
+                        val pts = buildList {
+                            for (hr in 0 until count) {
+                                add(Offset(xForHour(hr.toFloat()), yFor(primary[hr], maxP)))
+                            }
+                            if (count >= 24) {
+                                add(Offset(xForHour(24f), yFor(primary[23], maxP)))
+                            }
                         }
                         drawSmoothSeries(pts, primaryColor, fillTopAlpha = 0.28f, strokeDp = 2.2f)
                     }
@@ -1310,14 +1332,20 @@ private fun DualScaleChartSection(
 
                 // Secondary smooth line
                 if (secondary.size >= 2) {
-                    val pts = (0 until minOf(24, secondary.size)).map { hr ->
-                        Offset(xForHour(hr.toFloat()), yFor(secondary[hr], maxS))
+                    val count = minOf(24, secondary.size)
+                    val pts = buildList {
+                        for (hr in 0 until count) {
+                            add(Offset(xForHour(hr.toFloat()), yFor(secondary[hr], maxS)))
+                        }
+                        if (count >= 24) {
+                            add(Offset(xForHour(24f), yFor(secondary[23], maxS)))
+                        }
                     }
                     drawSmoothSeries(pts, secondaryColor, fillTopAlpha = 0.28f, strokeDp = 2.2f)
                 }
 
-                // Vertical cursor hairline at exact fractional hour
-                val fracHour = (state.hour + state.minute / 60f).coerceIn(0f, 23f)
+                // Vertical cursor hairline at exact fractional hour (0..24)
+                val fracHour = (state.hour + state.minute / 60f).coerceIn(0f, 24f)
                 val cursorX = xForHour(fracHour)
                 drawLine(
                     color = cursorColor,
@@ -1342,9 +1370,14 @@ private fun DualScaleChartSection(
                     drawLineDot(cursorX, yFor(activeVal, maxS), secondaryColor)
                 }
 
-                // X-axis hour ticks: 00 04 08 12 16 20 23 (or 12A 4A 8A 12P 4P 8P 11P in 12h)
+                // X-axis hour ticks: 00 02 .. 22 (24h) or 12A 3A 6A 9A 12P 3P 6P 9P (12h)
                 val labelY = size.height - 6.dp.toPx()
-                listOf(0, 4, 8, 12, 16, 20, 23).forEach { hr ->
+                val xTicks = if (state.use24HourTime) {
+                    listOf(0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22)
+                } else {
+                    listOf(0, 3, 6, 9, 12, 15, 18, 21)
+                }
+                xTicks.forEach { hr ->
                     drawContext.canvas.nativeCanvas.drawText(
                         GeoMath.formatHourTick(hr, state.use24HourTime),
                         xForHour(hr.toFloat()),

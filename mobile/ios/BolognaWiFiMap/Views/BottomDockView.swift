@@ -23,6 +23,15 @@ struct BottomDockView: View {
         let accent = ViewTheme.accent(for: state.view, dark: isDark)
 
         VStack(spacing: 8) {
+            if let weather = state.activeWeather {
+                HStack {
+                    WeatherBadgeView(weather: weather, isDark: isDark, onTap: onOpenWeather)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 4)
+                .zIndex(2)
+            }
+
             if let snack = state.snackbar {
                 let isError = snack.actionType == .retry
                 let iconBg: Color = isError
@@ -87,14 +96,8 @@ struct BottomDockView: View {
                 }
                 .overlay(Capsule().strokeBorder(.white.opacity(isDark ? 0.16 : 0.48), lineWidth: 1))
                 .shadow(color: .black.opacity(isDark ? 0.38 : 0.14), radius: 10, y: 4)
-            }
-
-            if let weather = state.activeWeather {
-                HStack {
-                    WeatherBadgeView(weather: weather, isDark: isDark, onTap: onOpenWeather)
-                    Spacer(minLength: 0)
-                }
-                .padding(.horizontal, 4)
+                .zIndex(1)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
             }
 
             VStack(spacing: 0) {
@@ -154,25 +157,11 @@ struct BottomDockView: View {
             }
             .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).strokeBorder(.white.opacity(isDark ? 0.16 : 0.48), lineWidth: 1))
             .shadow(color: .black.opacity(isDark ? 0.45 : 0.14), radius: 18, y: 6)
+            .zIndex(2)
         }
+        .animation(.spring(response: 0.32, dampingFraction: 0.86), value: state.snackbar != nil)
         .padding(.horizontal, 12)
         .padding(.bottom, 6)
-    }
-}
-
-func weatherSFSymbol(for category: WeatherCategory) -> String {
-    switch category {
-    case .clearday: return "sun.max.fill"
-    case .clearnight: return "moon.stars.fill"
-    case .partlycloudyday: return "cloud.sun.fill"
-    case .partlycloudynight: return "cloud.moon.fill"
-    case .cloudy: return "cloud.fill"
-    case .fog: return "cloud.fog.fill"
-    case .drizzle: return "cloud.drizzle.fill"
-    case .rain: return "cloud.rain.fill"
-    case .snow: return "cloud.snow.fill"
-    case .storm: return "cloud.bolt.rain.fill"
-    default: return "cloud.fill"
     }
 }
 
@@ -193,6 +182,182 @@ func weatherIconColor(for category: WeatherCategory, isDark: Bool) -> Color {
     }
 }
 
+/// Exact 24x24 vector port of Web `WeatherIcon.vue` (multi-tone sun, crescent, clouds, rain, snow, storm, fog).
+struct WeatherIconView: View {
+    let category: WeatherCategory
+    let isDark: Bool
+    var size: CGFloat = 15
+
+    var body: some View {
+        let tone = weatherIconColor(for: category, isDark: isDark)
+        let amber = Color(hex: 0xF59E0B)
+        let nightMoon = Color(hex: 0x818CF8)
+
+        Canvas { context, sz in
+            var ctx = context
+            ctx.scaleBy(x: sz.width / 24.0, y: sz.height / 24.0)
+
+            func addCircleArc(to p: inout Path, to end: CGPoint, r: CGFloat, largeArc: Bool, sweep: Bool) {
+                let start = p.currentPoint ?? .zero
+                let dx = (end.x - start.x) / 2.0
+                let dy = (end.y - start.y) / 2.0
+                let d = hypot(dx, dy)
+                guard d > 0.0001 else { return }
+                let effR = max(r, d)
+                let h = sqrt(max(0.0, effR * effR - d * d))
+                let mx = (start.x + end.x) / 2.0
+                let my = (start.y + end.y) / 2.0
+                let sign: CGFloat = (largeArc == sweep) ? -1.0 : 1.0
+                let cx = mx + sign * h * (-dy / d)
+                let cy = my + sign * h * (dx / d)
+                let a1 = atan2(start.y - cy, start.x - cx)
+                let a2 = atan2(end.y - cy, end.x - cx)
+                p.addArc(
+                    center: CGPoint(x: cx, y: cy),
+                    radius: effR,
+                    startAngle: .radians(a1),
+                    endAngle: .radians(a2),
+                    clockwise: !sweep
+                )
+            }
+
+            func addRelCircleArc(to p: inout Path, dx: CGFloat, dy: CGFloat, r: CGFloat, largeArc: Bool, sweep: Bool) {
+                let cur = p.currentPoint ?? .zero
+                addCircleArc(to: &p, to: CGPoint(x: cur.x + dx, y: cur.y + dy), r: r, largeArc: largeArc, sweep: sweep)
+            }
+
+            func circlePath(_ cx: CGFloat, _ cy: CGFloat, _ r: CGFloat) -> Path {
+                Path(ellipseIn: CGRect(x: cx - r, y: cy - r, width: r * 2, height: r * 2))
+            }
+
+            func partlyCloudPath() -> Path {
+                var p = Path()
+                p.move(to: CGPoint(x: 8.5, y: 18.5))
+                p.addLine(to: CGPoint(x: 16.7, y: 18.5))
+                addRelCircleArc(to: &p, dx: 0.3, dy: -6.6, r: 3.3, largeArc: false, sweep: false)
+                addRelCircleArc(to: &p, dx: -8.6, dy: -1.0, r: 4.5, largeArc: false, sweep: false)
+                addRelCircleArc(to: &p, dx: 0.1, dy: 7.6, r: 3.4, largeArc: false, sweep: false)
+                p.closeSubpath()
+                return p
+            }
+
+            func precipCloudPath(baseY: CGFloat) -> Path {
+                var p = Path()
+                p.move(to: CGPoint(x: 7.0, y: baseY))
+                p.addLine(to: CGPoint(x: 17.0, y: baseY))
+                addRelCircleArc(to: &p, dx: 0.4, dy: -7.0, r: 3.5, largeArc: false, sweep: false)
+                addRelCircleArc(to: &p, dx: -9.6, dy: -1.2, r: 5.0, largeArc: false, sweep: false)
+                addCircleArc(to: &p, to: CGPoint(x: 7.0, y: baseY), r: 3.6, largeArc: false, sweep: false)
+                p.closeSubpath()
+                return p
+            }
+
+            switch category {
+            case .clearday:
+                ctx.fill(circlePath(12, 12, 4), with: .color(tone))
+                var rays = Path()
+                let segs: [(CGFloat, CGFloat, CGFloat, CGFloat)] = [
+                    (12, 2.5, 12, 4.7), (12, 19.3, 12, 21.5),
+                    (4.7, 4.7, 6.3, 6.3), (17.7, 17.7, 19.3, 19.3),
+                    (2.5, 12, 4.7, 12), (19.3, 12, 21.5, 12),
+                    (4.7, 19.3, 6.3, 17.7), (17.7, 6.3, 19.3, 4.7),
+                ]
+                for (x1, y1, x2, y2) in segs {
+                    rays.move(to: CGPoint(x: x1, y: y1))
+                    rays.addLine(to: CGPoint(x: x2, y: y2))
+                }
+                ctx.stroke(rays, with: .color(tone), style: StrokeStyle(lineWidth: 2, lineCap: .round))
+
+            case .clearnight:
+                var moon = Path()
+                moon.move(to: CGPoint(x: 19.5, y: 14.5))
+                addCircleArc(to: &moon, to: CGPoint(x: 9.5, y: 4.5), r: 7.5, largeArc: false, sweep: true)
+                addRelCircleArc(to: &moon, dx: 10, dy: 10, r: 7.5, largeArc: true, sweep: false)
+                moon.closeSubpath()
+                ctx.fill(moon, with: .color(tone))
+
+            case .partlycloudyday:
+                ctx.fill(circlePath(9.5, 9, 3.2), with: .color(amber))
+                var rays = Path()
+                let segs: [(CGFloat, CGFloat, CGFloat, CGFloat)] = [
+                    (9.5, 3.2, 9.5, 4.6), (5, 5, 6, 6), (4, 9, 5.4, 9), (13.5, 5, 12.5, 6),
+                ]
+                for (x1, y1, x2, y2) in segs {
+                    rays.move(to: CGPoint(x: x1, y: y1))
+                    rays.addLine(to: CGPoint(x: x2, y: y2))
+                }
+                ctx.stroke(rays, with: .color(amber), style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
+                ctx.fill(partlyCloudPath(), with: .color(tone))
+
+            case .partlycloudynight:
+                var moon = Path()
+                moon.move(to: CGPoint(x: 13, y: 5.2))
+                addRelCircleArc(to: &moon, dx: -4.8, dy: 4.8, r: 4.3, largeArc: false, sweep: true)
+                addRelCircleArc(to: &moon, dx: 4.8, dy: -4.8, r: 4.3, largeArc: true, sweep: false)
+                moon.closeSubpath()
+                ctx.fill(moon, with: .color(nightMoon))
+                ctx.fill(partlyCloudPath(), with: .color(tone))
+
+            case .fog:
+                var lines = Path()
+                lines.move(to: CGPoint(x: 4, y: 9)); lines.addLine(to: CGPoint(x: 20, y: 9))
+                lines.move(to: CGPoint(x: 3, y: 13)); lines.addLine(to: CGPoint(x: 17, y: 13))
+                lines.move(to: CGPoint(x: 6, y: 17)); lines.addLine(to: CGPoint(x: 21, y: 17))
+                ctx.stroke(lines, with: .color(tone), style: StrokeStyle(lineWidth: 2, lineCap: .round))
+
+            case .drizzle:
+                ctx.fill(precipCloudPath(baseY: 14.5), with: .color(tone.opacity(0.88)))
+                var drops = Path()
+                for x in [CGFloat(9.0), 12.5, 16.0] {
+                    drops.move(to: CGPoint(x: x, y: 17.5))
+                    drops.addLine(to: CGPoint(x: x - 0.6, y: 19.0))
+                }
+                ctx.stroke(drops, with: .color(tone), style: StrokeStyle(lineWidth: 1.9, lineCap: .round))
+
+            case .rain:
+                ctx.fill(precipCloudPath(baseY: 14.0), with: .color(tone.opacity(0.88)))
+                var streaks = Path()
+                for x in [CGFloat(8.5), 12.3, 16.1] {
+                    streaks.move(to: CGPoint(x: x, y: 16.5))
+                    streaks.addLine(to: CGPoint(x: x - 1.0, y: 19.7))
+                }
+                ctx.stroke(streaks, with: .color(tone), style: StrokeStyle(lineWidth: 2, lineCap: .round))
+
+            case .snow:
+                ctx.fill(precipCloudPath(baseY: 14.0), with: .color(tone.opacity(0.86)))
+                ctx.fill(circlePath(8.8, 17.8, 1.3), with: .color(tone))
+                ctx.fill(circlePath(12.4, 19.2, 1.3), with: .color(tone))
+                ctx.fill(circlePath(15.8, 17.8, 1.3), with: .color(tone))
+
+            case .storm:
+                ctx.fill(precipCloudPath(baseY: 14.0), with: .color(tone.opacity(0.88)))
+                var bolt = Path()
+                bolt.move(to: CGPoint(x: 13.0, y: 14.2))
+                bolt.addLine(to: CGPoint(x: 10.2, y: 18.0))
+                bolt.addLine(to: CGPoint(x: 12.6, y: 18.0))
+                bolt.addLine(to: CGPoint(x: 11.6, y: 21.2))
+                bolt.addLine(to: CGPoint(x: 15.6, y: 16.6))
+                bolt.addLine(to: CGPoint(x: 13.3, y: 16.6))
+                bolt.addLine(to: CGPoint(x: 14.2, y: 14.2))
+                bolt.closeSubpath()
+                ctx.fill(bolt, with: .color(amber))
+
+            default:
+                var cloud = Path()
+                cloud.move(to: CGPoint(x: 6.8, y: 18.0))
+                cloud.addLine(to: CGPoint(x: 17.2, y: 18.0))
+                addRelCircleArc(to: &cloud, dx: 0.5, dy: -7.6, r: 3.8, largeArc: false, sweep: false)
+                addCircleArc(to: &cloud, to: CGPoint(x: 7.2, y: 9.1), r: 5.4, largeArc: false, sweep: false)
+                addCircleArc(to: &cloud, to: CGPoint(x: 6.8, y: 18.0), r: 4.0, largeArc: false, sweep: false)
+                cloud.closeSubpath()
+                ctx.fill(cloud, with: .color(tone))
+            }
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
+    }
+}
+
 struct WeatherBadgeView: View {
     let weather: ActiveWeatherSample
     let isDark: Bool
@@ -204,7 +369,7 @@ struct WeatherBadgeView: View {
         let secondaryText = isDark ? Color(hex: 0xB8C2D6) : Color(hex: 0x475569)
         let hasAqi = weather.aqi >= 0 && weather.aqiColorHex != 0
         let aqiColor = hasAqi ? Color(hex: UInt32(weather.aqiColorHex)) : .clear
-        let leadSize: CGFloat = compact ? 13 : 15
+        let leadSize: CGFloat = compact ? 13 : 14
         let cornerR: CGFloat = (hasAqi && !compact) ? 14 : 999
 
         Button(action: onTap) {
@@ -212,14 +377,12 @@ struct WeatherBadgeView: View {
                 if compact {
                     HStack(spacing: 8) {
                         HStack(spacing: 4) {
-                            Image(systemName: weatherSFSymbol(for: weather.category))
-                                .font(.system(size: 11.5, weight: .semibold))
-                                .foregroundStyle(weatherIconColor(for: weather.category, isDark: isDark))
-                                .frame(width: leadSize, height: leadSize)
+                            WeatherIconView(category: weather.category, isDark: isDark, size: leadSize)
                             Text(weather.tempLabel)
                                 .font(.system(size: 11, weight: .bold))
                                 .monospacedDigit()
                                 .foregroundStyle(primaryText)
+                                .lineLimit(1)
                         }
 
                         if hasAqi {
@@ -227,10 +390,11 @@ struct WeatherBadgeView: View {
                                 Circle()
                                     .fill(aqiColor)
                                     .frame(width: 6, height: 6)
-                                Text("\(weather.aqi)")
+                                Text("AQI \(weather.aqi)")
                                     .font(.system(size: 10.5, weight: .semibold))
                                     .monospacedDigit()
                                     .foregroundStyle(secondaryText)
+                                    .lineLimit(1)
                             }
                         }
                     }
@@ -240,14 +404,12 @@ struct WeatherBadgeView: View {
                 } else {
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 5) {
-                            Image(systemName: weatherSFSymbol(for: weather.category))
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(weatherIconColor(for: weather.category, isDark: isDark))
-                                .frame(width: leadSize, height: leadSize)
+                            WeatherIconView(category: weather.category, isDark: isDark, size: leadSize)
                             Text(weather.tempLabel)
                                 .font(.system(size: 12, weight: .bold))
                                 .monospacedDigit()
                                 .foregroundStyle(primaryText)
+                                .lineLimit(1)
                         }
 
                         if hasAqi {
@@ -255,16 +417,17 @@ struct WeatherBadgeView: View {
                                 Circle()
                                     .fill(aqiColor)
                                     .frame(width: 7, height: 7)
-                                    .frame(width: leadSize, height: leadSize)
-                                Text("\(weather.aqi)")
+                                    .frame(width: leadSize, height: 11)
+                                Text("AQI \(weather.aqi)")
                                     .font(.system(size: 11, weight: .semibold))
                                     .monospacedDigit()
                                     .foregroundStyle(secondaryText)
+                                    .lineLimit(1)
                             }
                         }
                     }
                     .padding(.leading, 8)
-                    .padding(.trailing, 10)
+                    .padding(.trailing, 9)
                     .padding(.vertical, hasAqi ? 5 : 6)
                 }
             }

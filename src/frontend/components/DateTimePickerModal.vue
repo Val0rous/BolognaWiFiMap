@@ -712,7 +712,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
                       :class="{ active: !isPm }"
                       @click="setPeriod(false)"
                     >
-                      A
+                      AM
                     </button>
                     <button
                       type="button"
@@ -722,7 +722,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
                       :class="{ active: isPm }"
                       @click="setPeriod(true)"
                     >
-                      P
+                      PM
                     </button>
                   </div>
                 </div>
@@ -1364,7 +1364,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
   display: flex;
   flex-direction: column;
   height: 74px;
-  width: 44px;
+  width: 52px;
   margin-left: 6px;
   border-radius: 16px;
   border: 1.5px solid var(--md-outline-variant);
@@ -1378,7 +1378,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
   background: transparent;
   color: var(--md-on-surface-variant);
   font-family: var(--font-display);
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 700;
   cursor: pointer;
   transition: background-color 140ms ease, color 140ms ease;

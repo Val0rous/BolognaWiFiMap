@@ -162,14 +162,18 @@ struct DetailsSheetView: View {
                         }
                     }
 
-                    // Mode switcher pills
+                    // Mode switcher pills (Crowding & Attendance disabled when inspecting a movement arc)
+                    let isArc = fromArea != nil && toArea != nil
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 6) {
                             ForEach([ViewType.crowding, .attendance, .movements, .medians], id: \.name) { v in
-                                let active = state.view == v || (state.view == .areas && v == .crowding && fromArea == nil)
+                                let disabled = isArc && (v == .crowding || v == .attendance)
+                                let active = !disabled && (state.view == v || (state.view == .areas && v == .crowding && fromArea == nil))
                                 let vAccent = ViewTheme.accent(for: v, dark: isDark)
                                 Button {
-                                    store.setView(view: v)
+                                    if !disabled {
+                                        store.setView(view: v)
+                                    }
                                 } label: {
                                     Text(s.viewName(view: v))
                                         .font(.system(size: 11.5, weight: active ? .bold : .semibold))
@@ -180,6 +184,8 @@ struct DetailsSheetView: View {
                                         .overlay(Capsule().strokeBorder(active ? vAccent : cardBorder, lineWidth: 1))
                                 }
                                 .buttonStyle(.plain)
+                                .disabled(disabled)
+                                .opacity(disabled ? 0.36 : 1.0)
                             }
                         }
                     }
@@ -801,9 +807,9 @@ struct DetailsSheetView: View {
                     }
 
                     if !isYear {
-                        func xForHour(_ h: CGFloat) -> CGFloat { padL + (h / 23.0) * pW }
+                        func xForHour(_ h: CGFloat) -> CGFloat { padL + (h / 24.0) * pW }
 
-                        // Typical weekday discrete 24-hour background histogram (Google Maps style)
+                        // Typical weekday discrete 24-hour background histogram (centered between hour marks)
                         if baselineValues.count == 24 {
                             let baseMax = independentScales
                                 ? ((weekdayBaseline?.scaleWithSecondary ?? false) ? maxS : maxP)
@@ -813,7 +819,7 @@ struct DetailsSheetView: View {
                                 let v = baselineValues[hr]
                                 guard v > 0 else { continue }
                                 let barH = max(1.5, CGFloat(v / baseMax) * pH)
-                                let x = xForHour(CGFloat(hr)) - barW / 2
+                                let x = xForHour(CGFloat(hr) + 0.5) - barW / 2
                                 let rect = CGRect(x: x, y: padT + pH - barH, width: barW, height: barH)
                                 ctx.fill(
                                     Path(roundedRect: rect, cornerRadius: 2.5),
@@ -827,7 +833,7 @@ struct DetailsSheetView: View {
                                 let barW = max(4, pW / 24.0 - 3)
                                 for hr in 0..<min(24, primary.count) {
                                     let barH = CGFloat(max(0, primary[hr]) / maxP) * pH
-                                    let x = xForHour(CGFloat(hr)) - barW / 2
+                                    let x = xForHour(CGFloat(hr) + 0.5) - barW / 2
                                     let rect = CGRect(x: x, y: padT + pH - barH, width: barW, height: max(1.5, barH))
                                     ctx.fill(
                                         Path(roundedRect: rect, cornerRadius: 3),
@@ -835,18 +841,24 @@ struct DetailsSheetView: View {
                                     )
                                 }
                             } else {
-                                let pts = (0..<min(24, primary.count)).map { CGPoint(x: xForHour(CGFloat($0)), y: yFor(primary[$0], maxVal: maxP)) }
+                                var pts = (0..<min(24, primary.count)).map { CGPoint(x: xForHour(CGFloat($0)), y: yFor(primary[$0], maxVal: maxP)) }
+                                if primary.count >= 24 {
+                                    pts.append(CGPoint(x: xForHour(24), y: yFor(primary[23], maxVal: maxP)))
+                                }
                                 drawSmooth(pts, color: primaryColor, fillTop: 0.28, width: 2.2)
                             }
                         }
 
                         if secondary.count >= 2 {
-                            let pts = (0..<min(24, secondary.count)).map { CGPoint(x: xForHour(CGFloat($0)), y: yFor(secondary[$0], maxVal: maxS)) }
+                            var pts = (0..<min(24, secondary.count)).map { CGPoint(x: xForHour(CGFloat($0)), y: yFor(secondary[$0], maxVal: maxS)) }
+                            if secondary.count >= 24 {
+                                pts.append(CGPoint(x: xForHour(24), y: yFor(secondary[23], maxVal: maxS)))
+                            }
                             drawSmooth(pts, color: secondaryColor, fillTop: 0.28, width: 2.2)
                         }
 
-                        // Vertical cursor hairline
-                        let fracH = min(23.0, CGFloat(state.hour) + CGFloat(state.minute) / 60.0)
+                        // Vertical cursor hairline (0..24)
+                        let fracH = min(24.0, CGFloat(state.hour) + CGFloat(state.minute) / 60.0)
                         let cx = xForHour(fracH)
                         var cur = Path()
                         cur.move(to: CGPoint(x: cx, y: padT - 2))
@@ -867,9 +879,12 @@ struct DetailsSheetView: View {
                             drawDot(x: cx, y: yFor(f > 0 ? v0 + (v1 - v0) * f : v0, maxVal: maxS), color: secondaryColor)
                         }
 
-                        // X-axis labels: 00 04 08 12 16 20 23
-                        for hr in [0, 4, 8, 12, 16, 20, 23] {
-                            let lbl = Text(GeoMath.shared.formatHourTick(hour: Int32(hr), use24Hour: state.use24HourTime)).font(.system(size: 10, weight: .bold)).foregroundStyle(secondaryText)
+                        // X-axis labels: 00 02 .. 22 (24h) or 12A 3A 6A 9A 12P 3P 6P 9P (12h)
+                        let xTicks = state.use24HourTime
+                            ? [0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22]
+                            : [0, 3, 6, 9, 12, 15, 18, 21]
+                        for hr in xTicks {
+                            let lbl = Text(GeoMath.shared.formatHourTick(hour: Int32(hr), use24Hour: state.use24HourTime)).font(.system(size: 9, weight: .bold)).foregroundStyle(secondaryText)
                             ctx.draw(lbl, at: CGPoint(x: xForHour(CGFloat(hr)), y: size.height - 9))
                         }
                     } else {
@@ -963,10 +978,10 @@ struct DetailsSheetView: View {
                                     store.setDateTime(date: nearest, hour: state.hour, minute: state.minute)
                                 }
                             } else if state.isContinuousTime {
-                                let totalMin = min(max(Int(round(f * 1439.0)), 0), 1439)
+                                let totalMin = min(max(Int(round(f * 1440.0)), 0), 1439)
                                 store.setDateTime(date: state.date, hour: Int32(totalMin / 60), minute: Int32(totalMin % 60))
                             } else {
-                                let h = Int32(round(f * 23.0))
+                                let h = Int32(min(max(Int(floor(f * 24.0)), 0), 23))
                                 store.setDateTime(date: state.date, hour: h, minute: 0)
                             }
                         }

@@ -51,7 +51,7 @@ const PAD_B = 22;
 const plotW = computed(() => VB_W - PAD_L - padR.value);
 const PLOT_H = VB_H - PAD_T - PAD_B;
 
-const xForHour = (h: number) => PAD_L + (h / 23) * plotW.value;
+const xForHour = (h: number) => PAD_L + (h / 24) * plotW.value;
 
 function formatYAxisTick(val: number, isDuration: boolean): string {
   if (!Number.isFinite(val) || val <= 0) return "";
@@ -115,6 +115,13 @@ function buildSmoothPath(values: number[], maxVal: number): { line: string; area
     y: PAD_T + PLOT_H - (Math.max(0, v) / maxVal) * PLOT_H,
   }));
   if (pts.length === 0) return { line: "", area: "" };
+  if (values.length >= 24) {
+    const v23 = values[23] ?? 0;
+    pts.push({
+      x: xForHour(24),
+      y: PAD_T + PLOT_H - (Math.max(0, v23) / maxVal) * PLOT_H,
+    });
+  }
 
   let d = `M ${pts[0]!.x.toFixed(1)} ${pts[0]!.y.toFixed(1)}`;
   for (let i = 0; i < pts.length - 1; i++) {
@@ -133,7 +140,7 @@ function buildSmoothPath(values: number[], maxVal: number): { line: string; area
 }
 
 const fractionalHour = computed(
-  () => Math.min(23, props.selectedHour + (props.selectedMinute ?? 0) / 60)
+  () => Math.min(24, props.selectedHour + (props.selectedMinute ?? 0) / 60)
 );
 
 const leftYTicks = computed(() => {
@@ -175,7 +182,7 @@ const baselineBars = computed(() => {
   return props.baseline.values.map((v, hr) => {
     const barH = (Math.max(0, v) / maxVal) * PLOT_H;
     return {
-      x: xForHour(hr) - barW / 2,
+      x: xForHour(hr + 0.5) - barW / 2,
       y: PAD_T + PLOT_H - barH,
       w: barW,
       h: Math.max(barH, v > 0 ? 1.5 : 0),
@@ -194,7 +201,7 @@ const renderedSeries = computed(() =>
             const barH = (Math.max(0, v) / maxVal) * PLOT_H;
             const barW = Math.max(4, plotW.value / 24 - 3);
             return {
-              x: xForHour(hr) - barW / 2,
+              x: xForHour(hr + 0.5) - barW / 2,
               y: PAD_T + PLOT_H - barH,
               w: barW,
               h: barH,
@@ -219,7 +226,9 @@ const renderedSeries = computed(() =>
   })
 );
 
-const xTicks = [0, 4, 8, 12, 16, 20, 23];
+const xTicks = computed(() =>
+  settings.use24HourTime ? [0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22] : [0, 3, 6, 9, 12, 15, 18, 21]
+);
 
 function timeFromPointer(e: PointerEvent): { hour: number; minute: number } {
   const svg = svgRef.value;
@@ -229,8 +238,8 @@ function timeFromPointer(e: PointerEvent): { hour: number; minute: number } {
   const frac = Math.max(0, Math.min(1, (relX - PAD_L) / plotW.value));
 
   if (isContinuousTime.value) {
-    // Allow scrubbing every minute from 00:00 to 23:59 (e.g. 17:50)
-    const totalMinutes = Math.max(0, Math.min(23 * 60 + 59, Math.round(frac * (23 * 60 + 59))));
+    // Allow scrubbing every minute from 00:00 to 23:59 across the full 0..24h day span
+    const totalMinutes = Math.max(0, Math.min(23 * 60 + 59, Math.round(frac * 1440)));
     return {
       hour: Math.floor(totalMinutes / 60),
       minute: totalMinutes % 60,
@@ -238,7 +247,7 @@ function timeFromPointer(e: PointerEvent): { hour: number; minute: number } {
   }
 
   return {
-    hour: Math.max(0, Math.min(23, Math.round(frac * 23))),
+    hour: Math.max(0, Math.min(23, Math.floor(frac * 24))),
     minute: 0,
   };
 }
@@ -465,7 +474,7 @@ const onPointerUp = (e: PointerEvent) => {
 
 .axis-label {
   fill: var(--md-on-surface-variant);
-  font-size: 9.5px;
+  font-size: 9px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }

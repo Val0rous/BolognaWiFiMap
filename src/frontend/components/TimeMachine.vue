@@ -7,7 +7,7 @@ import {
   dateHourToEpochMs,
   epochMsToDateHour,
   formatClockTime,
-  formatHourTick,
+  formatHourAmPm,
 } from "@/utils/utils";
 import { intlLocale, t } from "@/i18n";
 import DateTimePickerModal, { type PickerTab } from "./DateTimePickerModal.vue";
@@ -575,9 +575,9 @@ function drawCanvas() {
       const hourMs = 3_600_000;
       const barW = Math.max(3, (hourMs / mpp) * 0.66);
       const halfBarW = barW / 2;
-      const maxBarR = Math.min(6, barW * 0.38);
+      const maxBarR = Math.min(2.5, barW * 0.45);
       ctx.fillStyle = dark ? "rgba(255, 255, 255, 0.14)" : "rgba(18, 28, 48, 0.14)";
-      const firstBarMs = Math.floor(startMs / hourMs) * hourMs;
+      const firstBarMs = Math.floor(startMs / hourMs) * hourMs - hourMs;
       for (let barMs = firstBarMs; barMs <= endMs + hourMs; barMs += hourMs) {
         const d = new Date(barMs);
         const dow = (d.getUTCDay() + 6) % 7;
@@ -585,7 +585,7 @@ function drawCanvas() {
         const rawVal = baseline[dow]?.[hr] ?? 0;
         if (rawVal <= 0.005) continue;
         const val = Math.max(0, Math.min(1, rawVal));
-        const cx = center + (barMs - currentMs) / mpp;
+        const cx = center + (barMs + hourMs * 0.5 - currentMs) / mpp;
         const barTop = h - 4 - val * (h - 20);
         const barR = Math.min(maxBarR, Math.max(0, (h - barTop) * 0.6));
         const x0 = cx - halfBarW;
@@ -683,7 +683,9 @@ function drawCanvas() {
       ctx.lineTo(x, h - strokePx - (isMidnight ? 4 : majorLen));
       ctx.stroke();
 
-      if (hr % 2 === 0) {
+      const labelStep = settings.use24HourTime ? 2 : 3;
+      const labelSize = settings.use24HourTime ? 11 : 10;
+      if (hr % labelStep === 0) {
         if (isMidnight) {
           const dayLabel = new Intl.DateTimeFormat(intlLocale.value, {
             month: "short",
@@ -692,10 +694,10 @@ function drawCanvas() {
           })
             .format(tickDate)
             .toUpperCase();
-          drawOutlinedLabel(ctx, formatHourTick(0, settings.use24HourTime), x, h / 2, true, dark);
+          drawOutlinedLabel(ctx, formatHourAmPm(0, settings.use24HourTime), x, h / 2, true, dark, labelSize);
           drawOutlinedLabel(ctx, dayLabel, x, h - 13, false, dark, 9);
         } else {
-          drawOutlinedLabel(ctx, formatHourTick(hr, settings.use24HourTime), x, h / 2, false, dark);
+          drawOutlinedLabel(ctx, formatHourAmPm(hr, settings.use24HourTime), x, h / 2, false, dark, labelSize);
         }
       }
 

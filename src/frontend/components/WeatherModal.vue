@@ -4,7 +4,7 @@ import IconClose from "@/components/icons/IconClose.vue";
 import WeatherIcon from "./WeatherIcon.vue";
 import { intlLocale, t } from "@/i18n";
 import { settings } from "@/utils/settings";
-import { formatClockTime, formatHourClock, formatHourTick } from "@/utils/utils";
+import { formatClockTimeAmPm, formatHourAmPm, formatHourClockAmPm } from "@/utils/utils";
 import { useSwipeDismiss } from "@/utils/useSwipeDismiss";
 import type { AqiLevel, DailyWeatherDetail } from "@/utils/weather";
 
@@ -37,7 +37,7 @@ const formattedDate = computed(() => {
 });
 
 const timeLabel = computed(() =>
-  formatClockTime(props.selectedHour, props.selectedMinute, settings.use24HourTime)
+  formatClockTimeAmPm(props.selectedHour, props.selectedMinute, settings.use24HourTime)
 );
 
 function aqiRatingLabel(level: AqiLevel | null): string {
@@ -189,17 +189,12 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
                   :class="{ active: item.hour === selectedHour }"
                   @click="emit('select-hour', item.hour)"
                 >
-                  <span class="ht-time">{{ formatHourClock(item.hour, settings.use24HourTime) }}</span>
+                  <span class="ht-time">{{ formatHourClockAmPm(item.hour, settings.use24HourTime) }}</span>
                   <WeatherIcon :category="item.category" :size="20" />
                   <span class="ht-temp">{{ item.tempLabel }}</span>
                   <span class="ht-rain" :class="{ visible: Boolean(item.precipLabel) }">
                     {{ item.precipLabel ?? "—" }}
                   </span>
-                  <span
-                    v-if="detail.hasAqi"
-                    class="ht-aqi-dot"
-                    :style="{ backgroundColor: item.aqiColorHex ?? 'transparent' }"
-                  />
                 </button>
               </div>
             </div>
@@ -258,7 +253,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
                   type="button"
                   class="aqi-bar-col"
                   :class="{ active: item.hour === selectedHour }"
-                  :title="`${formatHourClock(item.hour, settings.use24HourTime)} · AQI ${item.aqi ?? '—'}`"
+                  :title="`${formatHourClockAmPm(item.hour, settings.use24HourTime)} · AQI ${item.aqi ?? '—'}`"
                   @click="emit('select-hour', item.hour)"
                 >
                   <span
@@ -272,7 +267,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
               </div>
               <div class="aqi-bar-ticks">
                 <span v-for="hr in [0, 6, 12, 18, 23]" :key="hr">
-                  {{ formatHourTick(hr, settings.use24HourTime) }}
+                  {{ formatHourAmPm(hr, settings.use24HourTime) }}
                 </span>
               </div>
             </div>
@@ -317,7 +312,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
 
 .wm-surface {
   width: 100%;
-  max-height: 86dvh;
+  max-height: 92dvh;
   display: flex;
   flex-direction: column;
   border-radius: 28px 28px 0 0;
@@ -531,7 +526,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
   flex-direction: column;
   align-items: center;
   gap: 5px;
-  min-width: 54px;
+  min-width: 56px;
   padding: 8px 6px;
   border-radius: 16px;
   border: 1px solid transparent;
@@ -555,6 +550,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
     font-size: 10.5px;
     font-weight: 700;
     color: var(--md-on-surface-variant);
+    white-space: nowrap;
   }
 
   .ht-temp {
@@ -576,12 +572,6 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
     &.visible {
       opacity: 1;
     }
-  }
-
-  .ht-aqi-dot {
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
   }
 }
 

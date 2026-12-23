@@ -171,7 +171,7 @@ export function sampleHourlyMedian(
 }
 
 /**
- * Format a compact whole-hour tick label (`00`..`23` in 24h, or `12A`, `1A`, ..., `12P`, `4P` in 12h).
+ * Format a compact whole-hour tick label for daily charts (`00`..`23` in 24h, or `12A`, `3A`, `12P`, `3P` in 12h).
  */
 export function formatHourTick(hour: number, use24Hour: boolean): string {
   const h = ((Math.trunc(hour) % 24) + 24) % 24;
@@ -181,17 +181,35 @@ export function formatHourTick(hour: number, use24Hour: boolean): string {
 }
 
 /**
- * Format a discrete whole hour (`14:00` in 24h, or `2P` in 12h).
+ * Format a whole-hour label with full AM/PM (`00`..`23` in 24h, or `12 AM`, `3 PM` in 12h).
+ * Used for TimeMachine ruler ticks and Weather/AQI chart ticks.
+ */
+export function formatHourAmPm(hour: number, use24Hour: boolean): string {
+  const h = ((Math.trunc(hour) % 24) + 24) % 24;
+  if (use24Hour) return String(h).padStart(2, "0");
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  return `${h12} ${h < 12 ? "AM" : "PM"}`;
+}
+
+/**
+ * Format a discrete whole hour (`14:00` in 24h, or `12 AM`, `4 PM` in 12h).
  */
 export function formatHourClock(hour: number, use24Hour: boolean): string {
   const h = ((Math.trunc(hour) % 24) + 24) % 24;
   if (use24Hour) return `${String(h).padStart(2, "0")}:00`;
   const h12 = h % 12 === 0 ? 12 : h % 12;
-  return `${h12}${h < 12 ? "A" : "P"}`;
+  return `${h12} ${h < 12 ? "AM" : "PM"}`;
 }
 
 /**
- * Format an exact hour & minute (`14:05` in 24h, or `2:05P` in 12h).
+ * Format a discrete whole hour with full AM/PM (`14:00` in 24h, or `12 AM`, `1 PM` in 12h).
+ */
+export function formatHourClockAmPm(hour: number, use24Hour: boolean): string {
+  return formatHourClock(hour, use24Hour);
+}
+
+/**
+ * Format an exact hour & minute (`14:05` in 24h, or `2:05 PM` in 12h).
  */
 export function formatClockTime(hour: number, minute: number, use24Hour: boolean): string {
   const h = ((Math.trunc(hour) % 24) + 24) % 24;
@@ -199,7 +217,14 @@ export function formatClockTime(hour: number, minute: number, use24Hour: boolean
   const mm = String(m).padStart(2, "0");
   if (use24Hour) return `${String(h).padStart(2, "0")}:${mm}`;
   const h12 = h % 12 === 0 ? 12 : h % 12;
-  return `${h12}:${mm}${h < 12 ? "A" : "P"}`;
+  return `${h12}:${mm} ${h < 12 ? "AM" : "PM"}`;
+}
+
+/**
+ * Format an exact hour & minute with full AM/PM (`14:05` in 24h, or `2:05 PM` in 12h).
+ */
+export function formatClockTimeAmPm(hour: number, minute: number, use24Hour: boolean): string {
+  return formatClockTime(hour, minute, use24Hour);
 }
 
 /**

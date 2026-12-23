@@ -3,6 +3,7 @@ package dev.valorous.bolognawifimap.android.ui.components
 import android.graphics.Paint
 import android.graphics.Typeface
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -250,9 +251,11 @@ fun TimeMachine(
                 ) {
                     AnimatedContent(
                         targetState = state.isAtLatest,
+                        contentAlignment = Alignment.Center,
                         transitionSpec = {
                             (fadeIn(tween(200)) + scaleIn(initialScale = 0.45f, animationSpec = spring(dampingRatio = 0.72f, stiffness = 460f)))
                                 .togetherWith(fadeOut(tween(150)) + scaleOut(targetScale = 0.45f))
+                                .using(SizeTransform(clip = false))
                         },
                         label = "live_reset_morph",
                     ) { atLatest ->
@@ -484,13 +487,13 @@ fun TimeMachine(
                         if (state.view != ViewType.Areas && baseline.size == 7) {
                             val barW = maxOf(3.dp.toPx(), (MS_PER_HOUR / mpp).toFloat() * 0.66f)
                             val halfBarW = barW / 2f
-                            val maxBarR = minOf(6.dp.toPx(), barW * 0.38f)
+                            val maxBarR = minOf(2.5.dp.toPx(), barW * 0.45f)
                             val barColor = if (isDark) {
                                 Color.White.copy(alpha = 0.14f)
                             } else {
                                 Color(0xFF121C30).copy(alpha = 0.14f)
                             }
-                            var barMs = floor(startMs.toDouble() / MS_PER_HOUR).toLong() * MS_PER_HOUR
+                            var barMs = floor(startMs.toDouble() / MS_PER_HOUR).toLong() * MS_PER_HOUR - MS_PER_HOUR
                             while (barMs <= endMs + MS_PER_HOUR) {
                                 val days = floor(barMs.toDouble() / MS_PER_DAY).toLong()
                                 val dow = (((days + 3L) % 7L + 7L) % 7L).toInt()
@@ -498,7 +501,7 @@ fun TimeMachine(
                                 val rawVal = baseline[dow].getOrNull(hr) ?: 0.0
                                 if (rawVal > 0.005) {
                                     val v = rawVal.coerceIn(0.0, 1.0).toFloat()
-                                    val cx = center + ((barMs - currentMs) / mpp).toFloat()
+                                    val cx = center + ((barMs + MS_PER_HOUR / 2L - currentMs) / mpp).toFloat()
                                     val barTop = h - 4.dp.toPx() - v * (h - 20.dp.toPx())
                                     val barR = minOf(maxBarR, maxOf(0f, (h - barTop) * 0.6f))
                                     drawRoundRect(
@@ -585,15 +588,17 @@ fun TimeMachine(
                             drawLine(tickColor, Offset(x, strokePx), Offset(x, strokePx + majorLen + if (isMidnight) 2.dp.toPx() else 0f), tickW)
                             drawLine(tickColor, Offset(x, h - strokePx), Offset(x, h - strokePx - if (isMidnight) 4.dp.toPx() else majorLen), tickW)
 
-                            if (dhm.hour % 2 == 0) {
+                            val labelStep = if (state.use24HourTime) 2 else 3
+                            val labelSp = if (state.use24HourTime) 11f else 10f
+                            if (dhm.hour % labelStep == 0) {
                                 if (isMidnight) {
                                     val p = GeoMath.parseIsoDate(dhm.date)
                                     val mShort = p?.let { state.strings.monthShort.getOrElse(it.second - 1) { "" }.uppercase() } ?: ""
                                     val dayLabel = if (p != null) "$mShort ${p.third}" else ""
-                                    drawOutlinedLabel(GeoMath.formatHourTick(0, state.use24HourTime), x, h / 2f, bold = true, spSize = 11f)
+                                    drawOutlinedLabel(GeoMath.formatHourAmPm(0, state.use24HourTime), x, h / 2f, bold = true, spSize = labelSp)
                                     drawOutlinedLabel(dayLabel, x, h - 13.dp.toPx(), bold = false, spSize = 8.5f)
                                 } else {
-                                    drawOutlinedLabel(GeoMath.formatHourTick(dhm.hour, state.use24HourTime), x, h / 2f, bold = false, spSize = 11f)
+                                    drawOutlinedLabel(GeoMath.formatHourAmPm(dhm.hour, state.use24HourTime), x, h / 2f, bold = false, spSize = labelSp)
                                 }
                             }
                             tickMs += MS_PER_HOUR

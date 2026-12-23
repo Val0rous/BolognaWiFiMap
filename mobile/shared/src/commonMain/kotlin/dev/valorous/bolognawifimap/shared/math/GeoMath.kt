@@ -157,15 +157,20 @@ object GeoMath {
         }
     }
 
+    /** Exact hour & minute (`14:05` in 24h, or `2:05 PM` in 12h). */
     fun formatTime(hour: Int, minute: Int, use24Hour: Boolean = true): String {
         val h = ((hour % 24) + 24) % 24
         val mm = minute.coerceIn(0, 59).toString().padStart(2, '0')
         if (use24Hour) return "${h.toString().padStart(2, '0')}:$mm"
         val h12 = if (h % 12 == 0) 12 else h % 12
-        return "$h12:$mm${if (h < 12) "A" else "P"}"
+        return "$h12:$mm ${if (h < 12) "AM" else "PM"}"
     }
 
-    /** Compact whole-hour tick (`00`..`23` in 24h, or `12A`, `1A`..`11P` in 12h). */
+    /** Exact hour & minute with full AM/PM (`14:05` in 24h, or `2:05 PM` in 12h). */
+    fun formatTimeAmPm(hour: Int, minute: Int, use24Hour: Boolean): String =
+        formatTime(hour, minute, use24Hour)
+
+    /** Compact whole-hour tick for daily charts (`00`..`23` in 24h, or `12A`, `3A`..`9P` in 12h). */
     fun formatHourTick(hour: Int, use24Hour: Boolean): String {
         val h = ((hour % 24) + 24) % 24
         if (use24Hour) return h.toString().padStart(2, '0')
@@ -173,13 +178,25 @@ object GeoMath {
         return "$h12${if (h < 12) "A" else "P"}"
     }
 
-    /** Whole-hour clock label (`14:00` in 24h, or `2P` in 12h). */
+    /** Whole-hour tick with full AM/PM (`00`..`23` in 24h, or `12 AM`, `3 PM` in 12h). */
+    fun formatHourAmPm(hour: Int, use24Hour: Boolean): String {
+        val h = ((hour % 24) + 24) % 24
+        if (use24Hour) return h.toString().padStart(2, '0')
+        val h12 = if (h % 12 == 0) 12 else h % 12
+        return "$h12 ${if (h < 12) "AM" else "PM"}"
+    }
+
+    /** Whole-hour clock label (`14:00` in 24h, or `2 PM` in 12h). */
     fun formatHourClock(hour: Int, use24Hour: Boolean): String {
         val h = ((hour % 24) + 24) % 24
         if (use24Hour) return "${h.toString().padStart(2, '0')}:00"
         val h12 = if (h % 12 == 0) 12 else h % 12
-        return "$h12${if (h < 12) "A" else "P"}"
+        return "$h12 ${if (h < 12) "AM" else "PM"}"
     }
+
+    /** Whole-hour clock label with full AM/PM (`14:00` in 24h, or `12 AM`, `1 PM` in 12h). */
+    fun formatHourClockAmPm(hour: Int, use24Hour: Boolean): String =
+        formatHourClock(hour, use24Hour)
 
     fun pad2(v: Int): String = v.toString().padStart(2, '0')
 

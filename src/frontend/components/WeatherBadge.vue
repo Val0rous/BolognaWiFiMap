@@ -43,7 +43,7 @@ const ariaText = computed(() => {
       <span class="chip-lead">
         <span class="aqi-dot" :style="{ backgroundColor: weather.aqiColorHex }" />
       </span>
-      <span class="chip-aqi">{{ weather.aqi }}</span>
+      <span class="chip-aqi">{{ t("weather.aqiPrefix") }} {{ weather.aqi }}</span>
     </span>
   </button>
 </template>

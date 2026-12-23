@@ -166,11 +166,11 @@ struct TimeMachineView: View {
                             if state.view != .areas && baseline.count == 7 {
                                 let barW = max(CGFloat(3), CGFloat(kMsPerHour / mpp) * 0.66)
                                 let halfBarW = barW / 2
-                                let maxBarR = min(CGFloat(6), barW * 0.38)
+                                let maxBarR = min(CGFloat(2.5), barW * 0.45)
                                 let barColor = isDark
                                     ? Color.white.opacity(0.14)
                                     : Color(red: 18 / 255, green: 28 / 255, blue: 48 / 255).opacity(0.14)
-                                var barMs = floor(startMs / kMsPerHour) * kMsPerHour
+                                var barMs = floor(startMs / kMsPerHour) * kMsPerHour - kMsPerHour
                                 while barMs <= endMs + kMsPerHour {
                                     let days = Int64(floor(barMs / kMsPerDay))
                                     let dow = Int(((days + 3) % 7 + 7) % 7)
@@ -180,7 +180,7 @@ struct TimeMachineView: View {
                                         let rawVal = row[hr].doubleValue
                                         if rawVal > 0.005 {
                                             let v = min(max(rawVal, 0), 1)
-                                            let cx = center + CGFloat((barMs - curMs) / mpp)
+                                            let cx = center + CGFloat((barMs + kMsPerHour * 0.5 - curMs) / mpp)
                                             let barTop = ch - 4 - CGFloat(v) * (ch - 20)
                                             let barR = min(maxBarR, max(CGFloat(0), (ch - barTop) * 0.6))
                                             let barRect = CGRect(x: cx - halfBarW, y: barTop, width: barW, height: ch - barTop + barR)
@@ -258,9 +258,11 @@ struct TimeMachineView: View {
                                 tp.addLine(to: CGPoint(x: x, y: ch - (isMidnight ? 5 : 9)))
                                 layer.stroke(tp, with: .color(isMidnight ? accent : borderColor), lineWidth: isMidnight ? 1.6 : 1)
 
-                                if dhm.hour % 2 == 0 {
+                                let labelStep: Int32 = state.use24HourTime ? 2 : 3
+                                let labelSize: CGFloat = state.use24HourTime ? 11 : 10
+                                if dhm.hour % labelStep == 0 {
                                     if isMidnight {
-                                        drawBadgeText(in: &layer, text: GeoMath.shared.formatHourTick(hour: 0, use24Hour: state.use24HourTime), x: x, y: ch / 2, bold: true, size: 11)
+                                        drawBadgeText(in: &layer, text: GeoMath.shared.formatHourAmPm(hour: 0, use24Hour: state.use24HourTime), x: x, y: ch / 2, bold: true, size: labelSize)
                                         if let p = GeoMath.shared.parseIsoDate(isoDate: dhm.date) {
                                             let mo = p.second?.intValue ?? 1
                                             let dy = p.third?.intValue ?? 1
@@ -268,7 +270,7 @@ struct TimeMachineView: View {
                                             drawBadgeText(in: &layer, text: "\(mShort) \(dy)", x: x, y: ch - 13, bold: false, size: 8.5)
                                         }
                                     } else {
-                                        drawBadgeText(in: &layer, text: GeoMath.shared.formatHourTick(hour: dhm.hour, use24Hour: state.use24HourTime), x: x, y: ch / 2, bold: false, size: 11)
+                                        drawBadgeText(in: &layer, text: GeoMath.shared.formatHourAmPm(hour: dhm.hour, use24Hour: state.use24HourTime), x: x, y: ch / 2, bold: false, size: labelSize)
                                     }
                                 }
                                 tickMs += kMsPerHour
