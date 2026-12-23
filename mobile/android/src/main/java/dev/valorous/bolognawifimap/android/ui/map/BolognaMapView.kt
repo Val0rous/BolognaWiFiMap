@@ -86,7 +86,8 @@ fun BolognaMapView(
     zoomInToken: Int,
     zoomOutToken: Int,
     onBearingChanged: (Double) -> Unit,
-    onCameraIdle: (Double, Double, Double) -> Unit = { _, _, _ -> },
+    onCameraIdle: (Double, Double, Double, Double, Boolean) -> Unit = { _, _, _, _, _ -> },
+    onUserCameraGesture: () -> Unit = {},
     onSelectArea: (String) -> Unit,
     onSelectMovement: (String, String) -> Unit,
     modifier: Modifier = Modifier,
@@ -271,6 +272,21 @@ fun BolognaMapView(
         map.animateCamera(CameraUpdateFactory.newCameraPosition(prev), 500)
     }
 
+    // Jump camera smoothly when a warm incoming deep link specifies coordinates/bearing
+    LaunchedEffect(state.cameraJumpToken) {
+        if (state.cameraJumpToken == 0) return@LaunchedEffect
+        val map = mapRef ?: return@LaunchedEffect
+        val cam = state.deepLinkCamera ?: return@LaunchedEffect
+        savedCameraBeforeSelection = null
+        val targetPos = CameraPosition.Builder()
+            .target(LatLng(cam.lat, cam.lon))
+            .zoom(cam.zoom)
+            .bearing(state.deepLinkBearing)
+            .tilt(if (state.settings.is3d) 48.0 else 0.0)
+            .build()
+        map.animateCamera(CameraUpdateFactory.newCameraPosition(targetPos), 550)
+    }
+
     // 60fps Choreographer animation loop for Crowding glow, Attendance ripples, and Movement packets
     DisposableEffect(mapRef, styleReady, state.settings.ambientAnimations) {
         val map = mapRef
@@ -331,10 +347,15 @@ fun BolognaMapView(
                     map.cameraPosition = CameraPosition.Builder()
                         .target(LatLng(initCam.lat, initCam.lon))
                         .zoom(initCam.zoom)
+                        .bearing(latestState.deepLinkBearing)
+                        .tilt(if (latestState.settings.is3d) 48.0 else 0.0)
                         .build()
 
-                    map.addOnCameraMoveStartedListener {
+                    map.addOnCameraMoveStartedListener { reason ->
                         longPressPreview = null
+                        if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) {
+                            onUserCameraGesture()
+                        }
                     }
 
                     map.addOnCameraMoveListener {
@@ -345,8 +366,9 @@ fun BolognaMapView(
                     map.addOnCameraIdleListener {
                         val pos = map.cameraPosition
                         val target = pos.target
-                        if (target != null && !latestState.hasSelection && savedCameraBeforeSelection == null) {
-                            onCameraIdle(target.latitude, target.longitude, pos.zoom)
+                        if (target != null) {
+                            val shouldPersist = !latestState.hasSelection && savedCameraBeforeSelection == null
+                            onCameraIdle(target.latitude, target.longitude, pos.zoom, pos.bearing, shouldPersist)
                         }
                     }
 

@@ -30,16 +30,28 @@ const props = defineProps<{
   weekdayBaseline?: (number[] | null)[];
   /** Normalized cached yearly daily-peak activity points (epochMs, 0..1) for the Year TimeMachine ribbon */
   yearlyActivity: { epochMs: number; value: number }[];
+  /** Synced Day/Year ribbon mode */
+  range?: TimeMachineMode;
 }>();
 
 const emit = defineEmits<{
   "update:date": [newDate: string];
   "update:hour": [newHour: number];
   "update:minute": [newMinute: number];
+  "update:range": [newRange: TimeMachineMode];
   reset: [];
 }>();
 
-const mode = ref<TimeMachineMode>("Day");
+const mode = ref<TimeMachineMode>(props.range ?? "Day");
+watch(
+  () => props.range,
+  (next) => {
+    if (next && next !== mode.value) {
+      mode.value = next;
+      drawCanvas();
+    }
+  }
+);
 const isPickerOpen = ref(false);
 const pickerInitialTab = ref<PickerTab>("date");
 const isPlaying = ref(false);
@@ -267,6 +279,7 @@ const toggleMode = () => {
   stopPlayback();
   isPickerOpen.value = false;
   mode.value = mode.value === "Day" ? "Year" : "Day";
+  emit("update:range", mode.value);
   visualEpochMs.value = dateHourToEpochMs(props.date, props.hour, props.minute);
   drawCanvas();
 };

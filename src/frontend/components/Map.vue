@@ -15,6 +15,7 @@ import View, { type ViewType } from "@/utils/views";
 import Maps, { type MapsType } from "@/utils/maps";
 import { isDark } from "@/utils/theme";
 import { loadSavedMapCamera, saveMapCamera, settings } from "@/utils/settings";
+import type { DeepLinkCamera } from "@/utils/deepLink";
 import { canShowInstallButton, triggerInstallAction } from "@/utils/pwa";
 import { getMapStyle } from "@/scripts/mapStyles";
 import {
@@ -52,12 +53,16 @@ const props = defineProps<{
   medians: MediansByDate;
   selectedAreaId: string | null;
   selectedMovement: SelectedMovement | null;
+  initialCamera?: DeepLinkCamera | null;
+  suppressInitialCameraSave?: boolean;
 }>();
 
 const emit = defineEmits<{
   "update:maps": [newMap: MapsType];
   "select-area": [zoneId: string | null];
   "select-movement": [movement: SelectedMovement | null];
+  "camera-change": [camera: DeepLinkCamera];
+  share: [];
 }>();
 
 const accentColorVar = computed(() => {
@@ -1238,7 +1243,27 @@ function restorePreviousCamera() {
   });
 }
 
-defineExpose({ restorePreviousCamera });
+function getCamera(): DeepLinkCamera {
+  const m = map.value;
+  if (!m) {
+    const fallback = props.initialCamera ?? loadSavedMapCamera();
+    return {
+      lat: fallback.lat,
+      lon: fallback.lon,
+      zoom: fallback.zoom,
+      bearing: props.initialCamera?.bearing ?? 0,
+    };
+  }
+  const c = m.getCenter();
+  return {
+    lat: c.lat,
+    lon: c.lng,
+    zoom: m.getZoom(),
+    bearing: m.getBearing(),
+  };
+}
+
+defineExpose({ restorePreviousCamera, getCamera });
 
 function scheduleFitArea(zoneId: string) {
   captureCameraBeforeFocus();
@@ -1308,12 +1333,15 @@ function fitMovementBounds(fromId: string, toId: string) {
 onMounted(() => {
   if (!mapContainer.value) return;
 
-  const initCam = loadSavedMapCamera();
+  const initCam = props.initialCamera ?? loadSavedMapCamera();
+  let allowCameraSave = !props.suppressInitialCameraSave;
+  const initBearing = props.initialCamera?.bearing ?? 0;
   const m = new maplibregl.Map({
     container: mapContainer.value,
     style: getMapStyle(props.maps, isDark.value, settings.skyline3d),
     center: [initCam.lon, initCam.lat],
     zoom: initCam.zoom,
+    bearing: initBearing,
     pitch: settings.skyline3d ? 48 : 0,
     minZoom: 10.5,
     maxZoom: 19,
@@ -1338,13 +1366,23 @@ onMounted(() => {
     mapBearing.value = m.getBearing();
     mapPitch.value = m.getPitch();
   };
+  syncCameraOrientation();
   m.on("rotate", syncCameraOrientation);
   m.on("pitch", syncCameraOrientation);
+  m.on("dragstart", () => {
+    allowCameraSave = true;
+  });
+  m.on("wheel", () => {
+    allowCameraSave = true;
+  });
   m.on("moveend", () => {
     syncCameraOrientation();
-    if (!props.selectedAreaId && !props.selectedMovement && savedCamera === null) {
-      const c = m.getCenter();
-      saveMapCamera(c.lat, c.lng, m.getZoom());
+    const c = m.getCenter();
+    const z = m.getZoom();
+    const b = m.getBearing();
+    emit("camera-change", { lat: c.lat, lon: c.lng, zoom: z, bearing: b });
+    if (allowCameraSave && !props.selectedAreaId && !props.selectedMovement && savedCamera === null) {
+      saveMapCamera(c.lat, c.lng, z);
     }
   });
 
@@ -1806,6 +1844,19 @@ watch(
         @click="settings.skyline3d = !settings.skyline3d"
       >
         3D
+      </button>
+    </div>
+    <div class="share-fab">
+      <button
+        :title="t('share.mapTooltip')"
+        :aria-label="t('share.mapTooltip')"
+        @click="emit('share')"
+      >
+        <svg width="19" height="19" viewBox="0 -960 960 960" fill="currentColor" aria-hidden="true">
+          <path
+            d="M720-80q-50 0-85-35t-35-85q0-7 1-14.5t3-13.5L322-392q-17 15-38 23.5t-44 8.5q-50 0-85-35t-35-85q0-50 35-85t85-35q23 0 44 8.5t38 23.5l282-164q-2-6-3-13.5t-1-14.5q0-50 35-85t85-35q50 0 85 35t35 85q0 50-35 85t-85 35q-23 0-44-8.5T638-672L356-508q2 6 3 13.5t1 14.5q0 7-1 14.5t-3 13.5l282 164q17-15 38-23.5t44-8.5q50 0 85 35t35 85q0 50-35 85t-85 35Zm0-640q17 0 28.5-11.5T760-760q0-17-11.5-28.5T720-800q-17 0-28.5 11.5T680-760q0 17 11.5 28.5T720-720ZM240-440q17 0 28.5-11.5T280-480q0-17-11.5-28.5T240-520q-17 0-28.5 11.5T200-480q0 17 11.5 28.5T240-440Zm480 280q17 0 28.5-11.5T760-200q0-17-11.5-28.5T720-240q-17 0-28.5 11.5T680-200q0 17 11.5 28.5T720-160Z"
+          />
+        </svg>
       </button>
     </div>
     <div v-if="canShowInstallButton" class="install-fab">

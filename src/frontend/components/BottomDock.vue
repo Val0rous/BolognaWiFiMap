@@ -17,6 +17,7 @@ export interface DockSnackbar {
   isPending: boolean;
   jumpDate: string | null;
   isError?: boolean;
+  isSuccess?: boolean;
 }
 
 const props = defineProps<{
@@ -29,6 +30,7 @@ const props = defineProps<{
   latestHour: number;
   latestMinute: number;
   view: ViewType;
+  range?: "Day" | "Year";
   hourlyActivity: { epochMs: number; value: number }[];
   weekdayBaseline?: (number[] | null)[];
   yearlyActivity: { epochMs: number; value: number }[];
@@ -41,6 +43,7 @@ const emit = defineEmits<{
   "update:hour": [newHour: number];
   "update:minute": [newMinute: number];
   "update:view": [newView: ViewType];
+  "update:range": [newRange: "Day" | "Year"];
   reset: [];
   "jump-date": [targetDate: string];
   retry: [];
@@ -64,6 +67,7 @@ const snackbarAccent = computed(() => {
 
 const snackbarViewClass = computed(() => {
   if (props.snackbar?.isError) return "warning";
+  if (props.snackbar?.isSuccess) return "success";
   switch (props.view) {
     case View.Crowding:
       return "crowding";
@@ -122,6 +126,13 @@ const snackbarIconComponent = computed(() => {
                   d="M109-120q-11 0-20-5.5T75-140q-5-9-5.5-19.5T75-180l370-640q6-10 15.5-15t19.5-5q10 0 19.5 5t15.5 15l370 640q6 10 5.5 20.5T885-140q-5 9-14 14.5t-20 5.5H109Zm371-120q17 0 28.5-11.5T520-280q0-17-11.5-28.5T480-320q-17 0-28.5 11.5T440-280q0 17 11.5 28.5T480-240Zm0-120q17 0 28.5-11.5T520-400v-120q0-17-11.5-28.5T480-560q-17 0-28.5 11.5T440-520v120q0 17 11.5 28.5T480-360Z"
                 />
               </svg>
+              <svg
+                v-else-if="snackbar.isSuccess"
+                viewBox="0 -960 960 960"
+                fill="currentColor"
+              >
+                <path d="M382-240 154-468l57-57 171 171 367-367 57 57-424 424Z" />
+              </svg>
               <template v-else>
                 <component :is="snackbarIconComponent" />
                 <svg class="snackbar-slash" viewBox="0 0 28 28" fill="none">
@@ -178,12 +189,14 @@ const snackbarIconComponent = computed(() => {
           :latest-hour="latestHour"
           :latest-minute="latestMinute"
           :view="view"
+          :range="range"
           :hourly-activity="hourlyActivity"
           :weekday-baseline="weekdayBaseline"
           :yearly-activity="yearlyActivity"
           @update:date="emit('update:date', $event)"
           @update:hour="emit('update:hour', $event)"
           @update:minute="emit('update:minute', $event)"
+          @update:range="emit('update:range', $event)"
           @reset="emit('reset')"
         />
         <Navbar
@@ -306,6 +319,15 @@ const snackbarIconComponent = computed(() => {
       :global(html.dark) & {
         background: #5c4100;
         color: #fde68a;
+      }
+    }
+    &.success {
+      background: #dcfce7;
+      color: #15803d;
+
+      :global(html.dark) & {
+        background: #14532d;
+        color: #86efac;
       }
     }
   }

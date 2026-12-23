@@ -255,11 +255,11 @@ const onPointerUp = (e: PointerEvent) => {
   text-shadow: 0 0 3px var(--md-surface-container-low);
 }
 
-// Mobile & Tablet (<960px): aligned on the right rail directly below Install (+267px)
-// or directly below 3D (+215px) when the app is already installed and Install FAB is hidden.
+// Mobile & Tablet (<960px): aligned on the right rail directly below Install (+319px)
+// or directly below Share (+267px) when the app is already installed and Install FAB is hidden.
 .mobile-compass-fab {
   position: fixed;
-  top: calc(var(--topbar-height) + env(safe-area-inset-top) + 215px);
+  top: calc(var(--topbar-height) + env(safe-area-inset-top) + 267px);
   right: 12px;
   z-index: 25;
   width: 42px;
@@ -279,7 +279,7 @@ const onPointerUp = (e: PointerEvent) => {
   transition: transform 160ms var(--md-spring), top 200ms var(--md-emphasized);
 
   &.below-install {
-    top: calc(var(--topbar-height) + env(safe-area-inset-top) + 267px);
+    top: calc(var(--topbar-height) + env(safe-area-inset-top) + 319px);
   }
 
   &:active {

@@ -76,10 +76,48 @@
   }
 }
 
-// Mobile-only Install FAB aligned directly below 3D (top: topbar + 163px + 42px + 10px gap = +215px)
-.install-fab {
+// Mobile-only Share FAB aligned directly below 3D (top: topbar + 163px + 42px + 10px gap = +215px)
+.share-fab {
   position: fixed;
   top: calc(var(--topbar-height) + env(safe-area-inset-top) + 215px);
+  right: 12px;
+  z-index: 25;
+
+  @media (min-width: 960px) {
+    display: none;
+  }
+
+  button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 42px;
+    height: 42px;
+    padding: 0;
+    border-radius: var(--md-shape-pill);
+    background: var(--md-surface-container-low);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border: 1px solid var(--md-outline-variant);
+    color: var(--md-on-surface);
+    box-shadow: var(--md-shadow-fab);
+    cursor: pointer;
+    transition: transform 180ms var(--md-spring), background-color 180ms ease;
+
+    &:hover {
+      background: var(--md-surface-container-high);
+    }
+
+    &:active {
+      transform: scale(0.92);
+    }
+  }
+}
+
+// Mobile-only Install FAB aligned directly below Share (top: topbar + 215px + 42px + 10px gap = +267px)
+.install-fab {
+  position: fixed;
+  top: calc(var(--topbar-height) + env(safe-area-inset-top) + 267px);
   right: 12px;
   z-index: 25;
 

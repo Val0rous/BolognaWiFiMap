@@ -1,5 +1,6 @@
 package dev.valorous.bolognawifimap.android
 
+import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -42,6 +43,7 @@ class MainActivity : ComponentActivity() {
         HttpRequestUtil.setOkHttpClient(tileClient)
 
         store = BolognaMapStore()
+        intent?.dataString?.let { uri -> store.applyDeepLink(uri) }
         store.start()
 
         setContent {
@@ -72,6 +74,12 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        intent.dataString?.let { uri -> store.applyDeepLink(uri) }
     }
 
     override fun onDestroy() {

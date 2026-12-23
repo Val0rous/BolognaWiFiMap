@@ -244,6 +244,10 @@ data class AppStrings(
     val weatherNoRain: String,
     val weatherTapHourHint: String,
     val weatherAttribution: String,
+    val shareButton: String,
+    val shareMapTooltip: String,
+    val shareDetailsTooltip: String,
+    val shareCopied: String,
 ) {
     fun viewName(view: ViewType): String = when (view) {
         ViewType.Areas -> viewAreas
@@ -534,6 +538,10 @@ object Strings {
         weatherNoRain = "Dry",
         weatherTapHourHint = "Tap any hour to inspect",
         weatherAttribution = "Weather & air quality by Open-Meteo.com",
+        shareButton = "Share",
+        shareMapTooltip = "Share current map view",
+        shareDetailsTooltip = "Share link",
+        shareCopied = "Link copied to clipboard",
     )
 
     val IT = AppStrings(
@@ -759,5 +767,9 @@ object Strings {
         weatherNoRain = "Asciutto",
         weatherTapHourHint = "Tocca un'ora per selezionarla",
         weatherAttribution = "Dati meteo e aria da Open-Meteo.com",
+        shareButton = "Condividi",
+        shareMapTooltip = "Condividi vista mappa",
+        shareDetailsTooltip = "Condividi link",
+        shareCopied = "Link copiato negli appunti",
     )
 }

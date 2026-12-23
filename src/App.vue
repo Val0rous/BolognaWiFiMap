@@ -25,10 +25,27 @@ import InstallModal from "@/components/InstallModal.vue";
 import LegalModal, { type LegalTab } from "@/components/LegalModal.vue";
 import View, { type ViewType } from "@/utils/views";
 import Maps, { type MapsType } from "@/utils/maps";
-import { isContinuousTime, settings } from "@/utils/settings";
+import {
+  applyDeepLinkSettingOverride,
+  isContinuousTime,
+  loadSavedMapCamera,
+  settings,
+} from "@/utils/settings";
+import {
+  buildCanonicalShareUrl,
+  buildDeepLinkRelativePath,
+  parseDeepLink,
+  type DeepLinkCamera,
+} from "@/utils/deepLink";
 import { isBottomSheetSurfaceActive } from "@/utils/theme";
 import { isInstallModalOpen } from "@/utils/pwa";
-import { calculateDate, dateHourToEpochMs, getCurrentTime, getLatestExpectedDate } from "@/utils/utils";
+import {
+  calculateDate,
+  dateHourToEpochMs,
+  formatClockTime,
+  getCurrentTime,
+  getLatestExpectedDate,
+} from "@/utils/utils";
 import {
   fetchAreas,
   fetchCrowdingAttendance,
@@ -41,22 +58,7 @@ import {
 } from "@/scripts/api";
 import { buildDailyWeatherDetail, sampleActiveWeather } from "@/utils/weather";
 import type { SelectedMovement } from "@/scripts/polygons";
-import { t } from "@/i18n";
-
-const view = ref<ViewType>(View.Areas);
-
-// Sync active view onto <html data-view="..."> so M3E accents (Install button, Settings, modals) adapt dynamically
-watchEffect(() => {
-  document.documentElement.dataset["view"] = view.value.toLowerCase();
-});
-const GUIDE_SEEN_KEY = "bwfm-guide-seen";
-const hasSeenGuide = (): boolean => {
-  try {
-    return localStorage.getItem(GUIDE_SEEN_KEY) === "1";
-  } catch {
-    return false;
-  }
-};
+import { intlLocale, t } from "@/i18n";
 
 function legalTabFromPath(pathname: string): LegalTab | null {
   const clean = pathname.replace(/\/+$/, "").toLowerCase();
@@ -73,6 +75,41 @@ function pathForLegalTab(tab: LegalTab): string {
 const initialLegalTab =
   typeof window !== "undefined" ? legalTabFromPath(window.location.pathname) : null;
 
+const expectedCrowdingLatest = getLatestExpectedDate("crowding");
+const expectedMovementsLatest = getLatestExpectedDate("movements");
+
+// Parse incoming Google Maps-style deep link (`/@lat,lon,zoomz?view=...&date=...&time=...`) before initializing refs
+const initialDeepLink =
+  typeof window !== "undefined" && initialLegalTab === null
+    ? parseDeepLink(window.location.pathname, window.location.search, expectedCrowdingLatest)
+    : null;
+
+if (initialDeepLink && (initialDeepLink.mapStyle !== undefined || initialDeepLink.skyline3d !== undefined)) {
+  applyDeepLinkSettingOverride({
+    mapStyle: initialDeepLink.mapStyle,
+    skyline3d: initialDeepLink.skyline3d,
+  });
+}
+
+const initialResolvedView: ViewType =
+  initialDeepLink?.view ??
+  (initialDeepLink?.fromId && initialDeepLink?.toId ? View.Movements : View.Areas);
+
+const view = ref<ViewType>(initialResolvedView);
+
+// Sync active view onto <html data-view="..."> so M3E accents (Install button, Settings, modals) adapt dynamically
+watchEffect(() => {
+  document.documentElement.dataset["view"] = view.value.toLowerCase();
+});
+const GUIDE_SEEN_KEY = "bwfm-guide-seen";
+const hasSeenGuide = (): boolean => {
+  try {
+    return localStorage.getItem(GUIDE_SEEN_KEY) === "1";
+  } catch {
+    return false;
+  }
+};
+
 const maps = ref<MapsType>(settings.mapStyle);
 watch(maps, (nextStyle) => {
   settings.mapStyle = nextStyle;
@@ -82,7 +119,7 @@ const isOpenDataOpen = ref(false);
 const isWeatherOpen = ref(false);
 const isLegalOpen = ref(initialLegalTab !== null);
 const legalTab = ref<LegalTab>(initialLegalTab ?? "privacy");
-const isGuideOpen = ref(initialLegalTab === null && !hasSeenGuide());
+const isGuideOpen = ref(initialLegalTab === null && initialDeepLink === null && !hasSeenGuide());
 const guideInitialTab = ref<"guide" | "about">("guide");
 
 const openGuideModal = (tab: "guide" | "about" = "guide") => {
@@ -121,7 +158,7 @@ const handleLegalTabChange = (tab: LegalTab) => {
 const handleCloseLegal = () => {
   isLegalOpen.value = false;
   if (typeof window !== "undefined" && legalTabFromPath(window.location.pathname)) {
-    window.history.replaceState({}, "", "/");
+    syncUrlNow();
   }
 };
 
@@ -147,12 +184,16 @@ const handleCloseGuide = () => {
 // Respect Bologna's daily publish schedule (Europe/Rome calendar day, published ~09:30–10:00 UTC):
 // - Crowding / Attendance: 2 days ago (3 between Rome midnight and publish)
 // - Movements / Medians:   3 days ago (4 between Rome midnight and publish)
-const expectedCrowdingLatest = getLatestExpectedDate("crowding");
-const expectedMovementsLatest = getLatestExpectedDate("movements");
 const minDate = ref<string>("2021-01-01");
 const maxCrowdingDate = ref<string | null>(null);
 const maxMovementsDate = ref<string | null>(null);
-const date = ref<string>(expectedCrowdingLatest);
+const hasInitialDeepLinkDate = Boolean(initialDeepLink?.date);
+const date = ref<string>(
+  initialDeepLink?.date ??
+    (initialResolvedView === View.Movements || initialResolvedView === View.Medians
+      ? expectedMovementsLatest
+      : expectedCrowdingLatest)
+);
 
 const latestDate = computed<string>(() => {
   if (view.value === View.Movements || view.value === View.Medians) {
@@ -174,8 +215,24 @@ const maxDate = computed<string>(() => {
 const initialTime = getCurrentTime(isContinuousTime.value);
 const latestHour = ref<number>(initialTime.hour);
 const latestMinute = ref<number>(initialTime.minute);
-const hour = ref<number>(initialTime.hour);
-const minute = ref<number>(initialTime.minute);
+const hour = ref<number>(initialDeepLink?.hour ?? initialTime.hour);
+const minute = ref<number>(
+  initialDeepLink?.minute !== undefined
+    ? isContinuousTime.value
+      ? initialDeepLink.minute
+      : 0
+    : initialTime.minute
+);
+const timeMachineRange = ref<"Day" | "Year">(initialDeepLink?.range ?? "Day");
+
+const savedCameraFallback = loadSavedMapCamera();
+const initialMapCamera: DeepLinkCamera = initialDeepLink?.camera ?? {
+  lat: savedCameraFallback.lat,
+  lon: savedCameraFallback.lon,
+  zoom: savedCameraFallback.zoom,
+  bearing: 0,
+};
+const currentCamera = ref<DeepLinkCamera>({ ...initialMapCamera });
 
 // Shared reactive data caches (in-memory per session)
 const areas = ref<Area[]>([]);
@@ -436,8 +493,176 @@ watch(
   { immediate: true }
 );
 
+// Transient share toast (e.g. "Link copied to clipboard") takes priority over status snackbars
+const shareToast = ref<DockSnackbar | null>(null);
+let shareToastTimer: ReturnType<typeof setTimeout> | null = null;
+
+function showShareToast(message: string, isError = false) {
+  if (shareToastTimer) clearTimeout(shareToastTimer);
+  shareToast.value = {
+    message,
+    isPending: false,
+    jumpDate: null,
+    isError,
+    isSuccess: !isError,
+  };
+  shareToastTimer = setTimeout(() => {
+    shareToast.value = null;
+    shareToastTimer = null;
+  }, 2600);
+}
+
+function getSerializeInput() {
+  const liveCam = mapViewRef.value?.getCamera() ?? currentCamera.value;
+  return {
+    view: view.value,
+    date: date.value,
+    hour: hour.value,
+    minute: minute.value,
+    range: timeMachineRange.value,
+    selectedAreaId: selectedAreaId.value,
+    selectedMovement: selectedMovement.value,
+    mapStyle: maps.value,
+    skyline3d: settings.skyline3d,
+    camera: liveCam,
+  };
+}
+
+let urlSyncTimer: ReturnType<typeof setTimeout> | null = null;
+function syncUrlNow() {
+  if (typeof window === "undefined" || isLegalOpen.value) return;
+  const next = buildDeepLinkRelativePath(getSerializeInput());
+  const current = `${window.location.pathname}${window.location.search}`;
+  if (next !== current) {
+    window.history.replaceState(null, "", next);
+  }
+}
+
+function scheduleUrlSync() {
+  if (typeof window === "undefined" || isLegalOpen.value || isBootLoading.value) return;
+  if (urlSyncTimer) clearTimeout(urlSyncTimer);
+  urlSyncTimer = setTimeout(() => {
+    urlSyncTimer = null;
+    syncUrlNow();
+  }, 400);
+}
+
+watch(
+  [
+    view,
+    date,
+    hour,
+    minute,
+    timeMachineRange,
+    selectedAreaId,
+    selectedMovement,
+    maps,
+    () => settings.skyline3d,
+    currentCamera,
+  ],
+  () => {
+    scheduleUrlSync();
+  },
+  { deep: false }
+);
+
+function buildShareTitle(): string {
+  const viewTitle = (() => {
+    switch (view.value) {
+      case View.Crowding:
+        return t("views.crowding");
+      case View.Attendance:
+        return t("views.attendance");
+      case View.Movements:
+        return t("views.movements");
+      case View.Medians:
+        return t("views.medians");
+      default:
+        return t("views.areas");
+    }
+  })();
+
+  const dObj = new Date(`${date.value}T12:00:00Z`);
+  const dateFmt = Number.isNaN(dObj.getTime())
+    ? date.value
+    : new Intl.DateTimeFormat(intlLocale.value, {
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+        timeZone: "UTC",
+      }).format(dObj);
+  const timeFmt = formatClockTime(hour.value, minute.value, settings.use24HourTime);
+
+  if (selectedMovement.value) {
+    const fromName =
+      areas.value.find((a) => a.zone_id === selectedMovement.value?.fromId)?.zone_name ??
+      selectedMovement.value.fromId;
+    const toName =
+      areas.value.find((a) => a.zone_id === selectedMovement.value?.toId)?.zone_name ??
+      selectedMovement.value.toId;
+    return `${fromName} → ${toName} · ${viewTitle} (${dateFmt}, ${timeFmt})`;
+  }
+  if (selectedAreaId.value) {
+    const areaName =
+      areas.value.find((a) => a.zone_id === selectedAreaId.value)?.zone_name ??
+      selectedAreaId.value;
+    return view.value === View.Areas
+      ? `${areaName} · Bologna Wi-Fi Map`
+      : `${areaName} · ${viewTitle} (${dateFmt}, ${timeFmt})`;
+  }
+  if (view.value === View.Areas) {
+    return t("app.title");
+  }
+  return `${t("app.title")} · ${viewTitle} (${dateFmt}, ${timeFmt})`;
+}
+
+async function handleShare() {
+  const url = buildCanonicalShareUrl(getSerializeInput());
+  const title = buildShareTitle();
+  syncUrlNow();
+
+  // Prefer native share sheet on mobile/touch devices that support Web Share API
+  const isTouchDevice =
+    typeof window !== "undefined" &&
+    (window.matchMedia("(pointer: coarse)").matches || window.innerWidth < 960);
+
+  if (isTouchDevice && typeof navigator !== "undefined" && typeof navigator.share === "function") {
+    try {
+      await navigator.share({ title, url });
+      return;
+    } catch (err) {
+      if ((err as DOMException)?.name === "AbortError") return;
+      // Fall through to clipboard copy if share API rejects
+    }
+  }
+
+  try {
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(url);
+      showShareToast(t("share.copied"));
+      return;
+    }
+  } catch {
+    // Fall through to legacy execCommand fallback
+  }
+
+  try {
+    const ta = document.createElement("textarea");
+    ta.value = url;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand("copy");
+    document.body.removeChild(ta);
+    showShareToast(t("share.copied"));
+  } catch {
+    showShareToast(t("share.copyFailed"), true);
+  }
+}
+
 // Detect if the active date failed to load or has no data for the active view (or hasn't been published yet)
-const dockSnackbar = computed<DockSnackbar | null>(() => {
+const dataDockSnackbar = computed<DockSnackbar | null>(() => {
   if (view.value === View.Areas) return null;
   const d = date.value;
   if (loadingDates.value.has(d)) return null;
@@ -521,6 +746,10 @@ const dockSnackbar = computed<DockSnackbar | null>(() => {
 
   return null;
 });
+
+const dockSnackbar = computed<DockSnackbar | null>(
+  () => shareToast.value ?? dataDockSnackbar.value
+);
 
 // Compute continuous multi-day normalized hourly activity points (epochMs -> 0..1)
 // AND the 7x24 typical-weekday background histogram normalized to the exact same shared peak.
@@ -875,9 +1104,33 @@ onMounted(async () => {
       // Keep full 2021-01-01 archive start date available in TimeMachine & date picker
       if (earliest && earliest < minDate.value) minDate.value = earliest;
 
-      // Sync initial boot date to actual published latest date if user hasn't scrubbed away yet
-      if (date.value === expectedCrowdingLatest) {
+      // Sync initial boot date to actual published latest date if no deep-link date was provided
+      const bootDefaultDate =
+        initialResolvedView === View.Movements || initialResolvedView === View.Medians
+          ? expectedMovementsLatest
+          : expectedCrowdingLatest;
+      if (!hasInitialDeepLinkDate && date.value === bootDefaultDate) {
         date.value = latestDate.value;
+      } else if (hasInitialDeepLinkDate && date.value > maxDate.value) {
+        date.value = maxDate.value;
+      }
+    }
+
+    // Apply deep-link area or O-D selection once areas are loaded and validated
+    if (initialDeepLink && areas.value.length > 0) {
+      const validIds = new Set(areas.value.map((a) => a.zone_id));
+      if (
+        initialDeepLink.fromId &&
+        initialDeepLink.toId &&
+        validIds.has(initialDeepLink.fromId) &&
+        validIds.has(initialDeepLink.toId)
+      ) {
+        selectedMovement.value = {
+          fromId: initialDeepLink.fromId,
+          toId: initialDeepLink.toId,
+        };
+      } else if (initialDeepLink.areaId && validIds.has(initialDeepLink.areaId)) {
+        selectedAreaId.value = initialDeepLink.areaId;
       }
     }
 
@@ -887,10 +1140,13 @@ onMounted(async () => {
     ]);
   } finally {
     isBootLoading.value = false;
+    scheduleUrlSync();
   }
 });
 
 onBeforeUnmount(() => {
+  if (urlSyncTimer) clearTimeout(urlSyncTimer);
+  if (shareToastTimer) clearTimeout(shareToastTimer);
   window.removeEventListener("popstate", handlePopState);
 });
 </script>
@@ -902,6 +1158,7 @@ onBeforeUnmount(() => {
     @open-guide="openGuideModal('guide')"
     @open-settings="isSettingsOpen = true"
     @open-opendata="isOpenDataOpen = true"
+    @share="handleShare"
   />
 
   <InstallBanner
@@ -923,9 +1180,13 @@ onBeforeUnmount(() => {
       :medians="medians"
       :selected-area-id="selectedAreaId"
       :selected-movement="selectedMovement"
+      :initial-camera="initialMapCamera"
+      :suppress-initial-camera-save="Boolean(initialDeepLink?.camera)"
       @update:maps="maps = $event"
       @select-area="selectedAreaId = $event"
       @select-movement="selectedMovement = $event"
+      @camera-change="currentCamera = $event"
+      @share="handleShare"
     />
 
     <BottomSheet
@@ -957,6 +1218,7 @@ onBeforeUnmount(() => {
       @select-movement="handleSelectMovementFromSheet"
       @select-area="handleSelectAreaFromSheet"
       @open-weather="isWeatherOpen = true"
+      @share="handleShare"
     />
 
     <BottomDock
@@ -969,6 +1231,7 @@ onBeforeUnmount(() => {
       :latest-hour="latestHour"
       :latest-minute="latestMinute"
       :view="view"
+      :range="timeMachineRange"
       :hourly-activity="hourlyActivity"
       :weekday-baseline="hourlyWeekdayBaseline"
       :yearly-activity="yearlyActivity"
@@ -978,6 +1241,7 @@ onBeforeUnmount(() => {
       @update:hour="hour = $event"
       @update:minute="minute = $event"
       @update:view="view = $event"
+      @update:range="timeMachineRange = $event"
       @reset="handleResetToLatest"
       @jump-date="handleJumpToDate"
       @retry="loadDateData(date)"

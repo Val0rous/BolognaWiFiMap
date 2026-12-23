@@ -11,6 +11,8 @@ struct LayerControlsView: View {
     let isDark: Bool
     let isDesktopLayout: Bool
     let bearing: Double
+    let shareUrl: URL
+    let shareTitle: String
     let onToggleLayerPicker: () -> Void
     let onCloseLayerPicker: () -> Void
     let onSelectMapStyle: (MapStyleType) -> Void
@@ -118,6 +120,23 @@ struct LayerControlsView: View {
                     Text("3D")
                         .font(.system(size: 13, weight: .heavy, design: .rounded))
                         .foregroundStyle(state.settings.is3d ? .white : .primary)
+                }
+
+                if !isDesktopLayout {
+                    ShareLink(item: shareUrl, subject: Text(shareTitle)) {
+                        ZStack {
+                            Circle()
+                                .fill(.ultraThinMaterial)
+                            Image(systemName: "square.and.arrow.up")
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundStyle(.primary)
+                        }
+                        .frame(width: 42, height: 42)
+                        .overlay(Circle().strokeBorder(.white.opacity(isDark ? 0.16 : 0.45), lineWidth: 1))
+                        .shadow(color: .black.opacity(isDark ? 0.35 : 0.12), radius: 8, y: 3)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(state.strings.shareMapTooltip)
                 }
 
                 if !isDesktopLayout && showCompass {

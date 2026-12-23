@@ -2,9 +2,11 @@ package dev.valorous.bolognawifimap.shared.state
 
 import dev.valorous.bolognawifimap.shared.i18n.AppStrings
 import dev.valorous.bolognawifimap.shared.i18n.Strings
+import dev.valorous.bolognawifimap.shared.math.DeepLink
 import dev.valorous.bolognawifimap.shared.math.DistanceResult
 import dev.valorous.bolognawifimap.shared.math.GeoMath
 import dev.valorous.bolognawifimap.shared.math.MapDataBuilder
+import dev.valorous.bolognawifimap.shared.math.SharePayload
 import dev.valorous.bolognawifimap.shared.math.StreetRouter
 import dev.valorous.bolognawifimap.shared.model.ActiveMovementArc
 import dev.valorous.bolognawifimap.shared.model.ActiveWeatherSample
@@ -132,7 +134,12 @@ data class BolognaUiState(
     val legalTab: LegalTab = LegalTab.Privacy,
     val showLayerPicker: Boolean = false,
     val cameraRestoreToken: Int = 0,
+    val cameraJumpToken: Int = 0,
     val initialCamera: SavedMapCamera = SavedMapCamera(),
+    val deepLinkCamera: SavedMapCamera? = null,
+    val deepLinkBearing: Double = 0.0,
+    val liveCamera: SavedMapCamera = SavedMapCamera(),
+    val liveBearing: Double = 0.0,
 ) {
     val interpolated: Boolean get() = settings.dataMode == DataDisplayMode.Interpolated
     val isContinuousTime: Boolean get() = interpolated && settings.timeScrubMode == TimeScrubMode.Continuous
@@ -414,6 +421,17 @@ class BolognaMapStore(
     private val attemptedArcProfileDows = mutableSetOf<Int>()
     private val attemptedWeatherYears = mutableSetOf<Int>()
 
+    // Non-clobbering deep-link session overrides (never overwrite saved user defaults unless changed manually)
+    private var persistedStyleSnapshot: MapStyleType = _state.value.settings.mapStyle
+    private var persisted3dSnapshot: Boolean = _state.value.settings.is3d
+    private var deepLinkOverridesStyle = false
+    private var deepLinkOverrides3d = false
+    private var deepLinkOverridesCamera = false
+    private var hasDeepLinkDate = false
+    private var pendingDeepLinkAreaId: String? = null
+    private var pendingDeepLinkMovement: SelectedMovement? = null
+    private var started = false
+
     private fun initialState(): BolognaUiState {
         val savedSettings = storage.getString(SETTINGS_KEY)?.let {
             runCatching { json.decodeFromString(AppSettings.serializer(), it) }.getOrNull()
@@ -449,11 +467,13 @@ class BolognaMapStore(
             strings = Strings.forLocale(locale),
             showGuide = !seenGuide,
             initialCamera = savedCamera,
+            liveCamera = savedCamera,
         )
     }
 
     /** Start initial network + cache hydration. */
     fun start() {
+        started = true
         scope.launch {
             _state.update { it.copy(isLoadingData = true) }
             val metaJob = launch {
@@ -463,8 +483,12 @@ class BolognaMapStore(
                     _state.update { cur ->
                         val nextState = cur.copy(metadata = meta)
                         val resolvedLatest = latestDateForView(nextState)
-                        // If user hasn't scrubbed away from the initial boot date yet, align to actual published latest
-                        val updatedDate = if (cur.date == bootDate) resolvedLatest else cur.date
+                        // If no deep-link date was applied and user hasn't scrubbed away yet, align to actual published latest
+                        val updatedDate = when {
+                            hasDeepLinkDate -> if (cur.date > nextState.maxDate) nextState.maxDate else cur.date
+                            cur.date == bootDate -> resolvedLatest
+                            else -> cur.date
+                        }
                         nextState.copy(date = updatedDate, latestDate = resolvedLatest)
                     }
                 }
@@ -479,14 +503,150 @@ class BolognaMapStore(
             val areas = api.fetchAreas()
             if (areas != null) {
                 _state.update { it.copy(areas = areas) }
+                resolvePendingDeepLinkSelection()
             }
             metaJob.join()
             val weatherJob = launch { ensureWeatherYearLoaded(_state.value.currentYear) }
             ensureCurrentDataLoaded()
+            if (_state.value.view != ViewType.Areas || _state.value.selectedAreaId != null) {
+                ensureWeekdayZoneProfilesLoaded()
+            }
+            if (_state.value.selectedMovement != null) {
+                ensureWeekdayArcProfilesLoaded(_state.value.activeDateDow)
+            }
+            if (_state.value.chartRange == ChartRange.Year) {
+                ensureYearlyLoaded()
+            }
             routesJob.join()
             weatherJob.join()
             _state.update { it.copy(isLoadingData = false) }
         }
+    }
+
+    /**
+     * Parse and apply an incoming Bologna Wi-Fi Map URL (both cold launch and warm onNewIntent / onOpenURL)
+     * without clobbering the user's persisted mapStyle, 3D, or home camera preferences.
+     */
+    fun applyDeepLink(rawUrl: String): Boolean {
+        val parsed = DeepLink.parse(rawUrl, maxDate = _state.value.maxDate.ifEmpty { null }) ?: return false
+        stopPlay()
+
+        val cur = _state.value
+        val nextView = parsed.view ?: if (parsed.fromId != null && parsed.toId != null) ViewType.Movements else cur.view
+        val nextDate = parsed.date ?: cur.date
+        if (parsed.date != null) hasDeepLinkDate = true
+
+        val nextHour = parsed.hour ?: cur.hour
+        val nextMinute = when {
+            parsed.minute != null -> if (cur.isContinuousTime) parsed.minute else 0
+            parsed.hour != null -> 0
+            else -> cur.minute
+        }
+        val nextRange = parsed.chartRange ?: cur.chartRange
+        val nextSlot = if (cur.yearlySlotMode == YearlySlotMode.Hour) GeoMath.pad2(nextHour) else "max"
+
+        var nextSettings = cur.settings
+        var nextStyle = cur.mapStyle
+        if (parsed.mapStyle != null) {
+            if (!deepLinkOverridesStyle) persistedStyleSnapshot = cur.settings.mapStyle
+            deepLinkOverridesStyle = true
+            nextStyle = parsed.mapStyle
+            nextSettings = nextSettings.copy(mapStyle = parsed.mapStyle)
+        }
+        if (parsed.is3d != null) {
+            if (!deepLinkOverrides3d) persisted3dSnapshot = cur.settings.is3d
+            deepLinkOverrides3d = true
+            nextSettings = nextSettings.copy(is3d = parsed.is3d)
+        }
+
+        val nextCam = parsed.camera
+        val nextBearing = parsed.bearing ?: 0.0
+        if (nextCam != null || parsed.bearing != null) {
+            deepLinkOverridesCamera = true
+        }
+
+        pendingDeepLinkAreaId = parsed.areaId
+        pendingDeepLinkMovement = if (parsed.fromId != null && parsed.toId != null) {
+            SelectedMovement(parsed.fromId, parsed.toId)
+        } else null
+
+        _state.update { s ->
+            val targetCam = nextCam ?: s.liveCamera
+            s.copy(
+                view = nextView,
+                mapStyle = nextStyle,
+                settings = nextSettings,
+                date = nextDate,
+                hour = nextHour,
+                minute = nextMinute,
+                chartRange = nextRange,
+                yearlySlot = nextSlot,
+                selectedAreaId = if (pendingDeepLinkAreaId == null && pendingDeepLinkMovement == null) null else s.selectedAreaId,
+                selectedMovement = if (pendingDeepLinkAreaId == null && pendingDeepLinkMovement == null) null else s.selectedMovement,
+                showGuide = false,
+                showLayerPicker = false,
+                initialCamera = nextCam ?: s.initialCamera,
+                deepLinkCamera = if (nextCam != null || parsed.bearing != null) targetCam else s.deepLinkCamera,
+                deepLinkBearing = if (nextCam != null || parsed.bearing != null) nextBearing else s.deepLinkBearing,
+                liveCamera = targetCam,
+                liveBearing = if (nextCam != null || parsed.bearing != null) nextBearing else s.liveBearing,
+                cameraJumpToken = if (nextCam != null || parsed.bearing != null) s.cameraJumpToken + 1 else s.cameraJumpToken,
+                fetchErrorDate = null,
+            )
+        }
+
+        if (_state.value.areas.isNotEmpty()) {
+            resolvePendingDeepLinkSelection()
+        }
+
+        rebuildMapData()
+
+        if (started) {
+            scope.launch {
+                ensureCurrentDataLoaded()
+                ensureWeatherYearLoaded(_state.value.currentYear)
+                if (_state.value.view != ViewType.Areas || _state.value.selectedAreaId != null) {
+                    ensureWeekdayZoneProfilesLoaded()
+                }
+                if (_state.value.selectedMovement != null) {
+                    ensureWeekdayArcProfilesLoaded(_state.value.activeDateDow)
+                }
+                if (_state.value.chartRange == ChartRange.Year) {
+                    ensureYearlyLoaded()
+                }
+            }
+        }
+        return true
+    }
+
+    private fun resolvePendingDeepLinkSelection() {
+        val pendingMov = pendingDeepLinkMovement
+        val pendingArea = pendingDeepLinkAreaId
+        if (pendingMov == null && pendingArea == null) return
+        val validIds = _state.value.areas.mapTo(HashSet()) { it.zoneId }
+        pendingDeepLinkMovement = null
+        pendingDeepLinkAreaId = null
+        if (pendingMov != null && pendingMov.fromId in validIds && pendingMov.toId in validIds) {
+            _state.update { cur ->
+                val v = if (cur.view == ViewType.Movements || cur.view == ViewType.Medians) cur.view else ViewType.Movements
+                cur.copy(view = v, selectedAreaId = null, selectedMovement = pendingMov)
+            }
+            rebuildMapData()
+        } else if (pendingArea != null && pendingArea in validIds) {
+            _state.update { cur ->
+                cur.copy(selectedAreaId = pendingArea, selectedMovement = null)
+            }
+            rebuildMapData()
+        }
+    }
+
+    /** Build canonical share URL + localized title for the current map/details state. */
+    fun buildSharePayload(): SharePayload {
+        val s = _state.value
+        return SharePayload(
+            url = DeepLink.buildShareUrl(s),
+            title = DeepLink.buildShareTitle(s),
+        )
     }
 
     /** Swift-friendly StateFlow observer returning a cancellation handle. */
@@ -546,21 +706,43 @@ class BolognaMapStore(
     }
 
     fun setMapStyle(style: MapStyleType) {
+        deepLinkOverridesStyle = false
+        persistedStyleSnapshot = style
         updateSettings { it.copy(mapStyle = style) }
         _state.update { it.copy(mapStyle = style, showLayerPicker = false) }
     }
 
-    /** Persist the user's current map center & zoom so reopening resumes where they left off. */
-    fun saveMapCamera(lat: Double, lon: Double, zoom: Double) {
+    /** Update live map camera (for deep-link sharing) and persist only when user-initiated. */
+    fun updateLiveCamera(
+        lat: Double,
+        lon: Double,
+        zoom: Double,
+        bearing: Double = 0.0,
+        persist: Boolean = true,
+    ) {
         if (!lat.isFinite() || !lon.isFinite() || !zoom.isFinite()) return
         val clamped = SavedMapCamera(
             lat = ((lat.coerceIn(44.37, 44.63)) * 100_000.0).roundToInt() / 100_000.0,
             lon = ((lon.coerceIn(11.13, 11.57)) * 100_000.0).roundToInt() / 100_000.0,
             zoom = ((zoom.coerceIn(10.5, 19.0)) * 100.0).roundToInt() / 100.0,
         )
-        runCatching {
-            storage.putString(CAMERA_KEY, json.encodeToString(SavedMapCamera.serializer(), clamped))
+        val cleanBearing = if (bearing.isFinite()) bearing else 0.0
+        _state.update { it.copy(liveCamera = clamped, liveBearing = cleanBearing) }
+        if (persist && !deepLinkOverridesCamera) {
+            runCatching {
+                storage.putString(CAMERA_KEY, json.encodeToString(SavedMapCamera.serializer(), clamped))
+            }
         }
+    }
+
+    /** Mark that the user manually moved the camera, clearing any deep-link camera persistence guard. */
+    fun onUserCameraGesture() {
+        deepLinkOverridesCamera = false
+    }
+
+    /** Persist the user's current map center & zoom so reopening resumes where they left off. */
+    fun saveMapCamera(lat: Double, lon: Double, zoom: Double, bearing: Double = 0.0) {
+        updateLiveCamera(lat, lon, zoom, bearing, persist = true)
     }
 
     fun toggleLayerPicker() {
@@ -771,7 +953,7 @@ class BolognaMapStore(
     // --- Settings ---
 
     fun updateSettings(transform: (AppSettings) -> AppSettings) {
-        var updated = transform(_state.value.settings)
+        val updated = transform(_state.value.settings)
         val locale = updated.locale ?: PlatformContext.systemLocale()
         val minute = if (updated.dataMode == DataDisplayMode.Raw || updated.timeScrubMode == TimeScrubMode.Discrete) {
             0
@@ -786,13 +968,22 @@ class BolognaMapStore(
                 strings = Strings.forLocale(locale),
             )
         }
+        val toPersist = updated.copy(
+            mapStyle = if (deepLinkOverridesStyle) persistedStyleSnapshot else updated.mapStyle,
+            is3d = if (deepLinkOverrides3d) persisted3dSnapshot else updated.is3d,
+        )
         runCatching {
-            storage.putString(SETTINGS_KEY, json.encodeToString(AppSettings.serializer(), updated))
+            storage.putString(SETTINGS_KEY, json.encodeToString(AppSettings.serializer(), toPersist))
         }
         rebuildMapData()
     }
 
-    fun toggle3d() = updateSettings { it.copy(is3d = !it.is3d) }
+    fun toggle3d() {
+        deepLinkOverrides3d = false
+        val next3d = !_state.value.settings.is3d
+        persisted3dSnapshot = next3d
+        updateSettings { it.copy(is3d = next3d) }
+    }
     fun setTheme(mode: ThemeMode) = updateSettings { it.copy(theme = mode) }
     fun setLocale(locale: AppLocale?) = updateSettings { it.copy(locale = locale) }
     fun setUse24HourTime(enabled: Boolean) = updateSettings { it.copy(use24HourTime = enabled) }

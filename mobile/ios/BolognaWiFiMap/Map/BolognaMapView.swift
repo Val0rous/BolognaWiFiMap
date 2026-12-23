@@ -16,7 +16,8 @@ struct BolognaMapView: UIViewRepresentable {
     let requestedBearing: Double?
     let requestedBearingToken: Int
     let onBearingChanged: (Double) -> Void
-    let onCameraIdle: (Double, Double, Double) -> Void
+    let onCameraIdle: (Double, Double, Double, Double, Bool) -> Void
+    let onUserCameraGesture: () -> Void
     let onSelectArea: (String) -> Void
     let onSelectMovement: (String, String) -> Void
 
@@ -46,6 +47,7 @@ struct BolognaMapView: UIViewRepresentable {
         mapView.setCenter(
             CLLocationCoordinate2D(latitude: initCam.lat, longitude: initCam.lon),
             zoomLevel: initCam.zoom,
+            direction: state.deepLinkBearing,
             animated: false
         )
 
@@ -72,6 +74,7 @@ struct BolognaMapView: UIViewRepresentable {
         context.coordinator.handleZoom(inToken: zoomInToken, outToken: zoomOutToken)
         context.coordinator.handleRequestedBearing(bearing: requestedBearing, token: requestedBearingToken)
         context.coordinator.handleCameraRestore(token: Int(state.cameraRestoreToken))
+        context.coordinator.handleCameraJump(state: state)
     }
 
     static func dismantleUIView(_ uiView: MLNMapView, coordinator: Coordinator) {
@@ -90,6 +93,7 @@ struct BolognaMapView: UIViewRepresentable {
         private var lastZoomOutToken: Int = 0
         private var lastBearingToken: Int = 0
         private var lastRestoreToken: Int = 0
+        private var lastJumpToken: Int = 0
         private var lastSelectionKey: String = ""
         private var savedCamera: MLNMapCamera?
 
@@ -263,6 +267,19 @@ struct BolognaMapView: UIViewRepresentable {
             pushGeoJson(state: latestState)
         }
 
+        func mapView(_ mapView: MLNMapView, regionWillChangeWith reason: MLNCameraChangeReason, animated: Bool) {
+            let userReasons: MLNCameraChangeReason = [
+                .gesturePan,
+                .gesturePinch,
+                .gestureRotate,
+                .gestureTilt,
+                .gestureOneFingerZoom,
+            ]
+            if !reason.intersection(userReasons).isEmpty {
+                parent.onUserCameraGesture()
+            }
+        }
+
         func mapViewRegionIsChanging(_ mapView: MLNMapView) {
             clearPreviewOverlay()
             parent.onBearingChanged(mapView.direction)
@@ -272,10 +289,9 @@ struct BolognaMapView: UIViewRepresentable {
         func mapView(_ mapView: MLNMapView, regionDidChangeAnimated animated: Bool) {
             parent.onBearingChanged(mapView.direction)
             refreshEndpointOverlays(state: latestState)
-            if !latestState.hasSelection && savedCamera == nil {
-                let c = mapView.centerCoordinate
-                parent.onCameraIdle(c.latitude, c.longitude, mapView.zoomLevel)
-            }
+            let c = mapView.centerCoordinate
+            let shouldPersist = !latestState.hasSelection && savedCamera == nil
+            parent.onCameraIdle(c.latitude, c.longitude, mapView.zoomLevel, mapView.direction, shouldPersist)
         }
 
         func pushGeoJson(state: BolognaUiState) {
@@ -298,6 +314,22 @@ struct BolognaMapView: UIViewRepresentable {
             guard token != lastResetNorthToken, let mapView else { return }
             lastResetNorthToken = token
             mapView.setDirection(0, animated: true)
+        }
+
+        func handleCameraJump(state: BolognaUiState) {
+            let token = Int(state.cameraJumpToken)
+            guard token != lastJumpToken, token > 0, let mapView, let cam = state.deepLinkCamera else { return }
+            lastJumpToken = token
+            savedCamera = nil
+            mapView.setCenter(
+                CLLocationCoordinate2D(latitude: cam.lat, longitude: cam.lon),
+                zoomLevel: cam.zoom,
+                direction: state.deepLinkBearing,
+                animated: true
+            )
+            let nextCam = mapView.camera
+            nextCam.pitch = state.settings.is3d ? 52.0 : 0.0
+            mapView.setCamera(nextCam, withDuration: 0.45, animationTimingFunction: nil)
         }
 
         func handleZoom(inToken: Int, outToken: Int) {

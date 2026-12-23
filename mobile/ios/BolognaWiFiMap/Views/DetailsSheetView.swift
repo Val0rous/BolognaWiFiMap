@@ -12,6 +12,8 @@ struct DetailsSheetView: View {
     let isDesktopPanel: Bool
     var mobileHalfHeight: CGFloat = 480
     var mobileFullHeight: CGFloat = 760
+    let shareUrl: URL
+    let shareTitle: String
     let onClose: () -> Void
 
     @State private var isExpanded: Bool = false
@@ -132,6 +134,17 @@ struct DetailsSheetView: View {
                             }
                             .buttonStyle(.plain)
                         }
+
+                        ShareLink(item: shareUrl, subject: Text(shareTitle)) {
+                            Image(systemName: "square.and.arrow.up")
+                                .font(.system(size: 13.5, weight: .semibold))
+                                .foregroundStyle(.primary)
+                                .frame(width: 34, height: 34)
+                                .background(.thinMaterial, in: Circle())
+                                .overlay(Circle().strokeBorder(Color.primary.opacity(0.16), lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(s.shareDetailsTooltip)
 
                         Button(action: onClose) {
                             Image(systemName: "xmark")

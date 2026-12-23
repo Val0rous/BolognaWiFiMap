@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -110,7 +111,9 @@ fun BrandMark(
 fun TopBar(
     state: BolognaUiState,
     isDark: Boolean,
+    isDesktopLayout: Boolean = false,
     onOpenGuide: () -> Unit,
+    onShare: () -> Unit = {},
     onOpenSettings: () -> Unit,
     onOpenOpenData: () -> Unit,
     modifier: Modifier = Modifier,
@@ -166,11 +169,30 @@ fun TopBar(
                         )
                     }
 
-                    // Right: circular 36dp Settings button + real Open Data Bologna logo
+                    // Right: desktop Share + circular 36dp Settings button + real Open Data Bologna logo
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
+                        if (isDesktopLayout) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                                    .clickable(onClick = onShare),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Share,
+                                    contentDescription = state.strings.shareMapTooltip,
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier

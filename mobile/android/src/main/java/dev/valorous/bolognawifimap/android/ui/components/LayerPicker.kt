@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -82,6 +83,7 @@ fun LayerControlsRail(
     onZoomIn: () -> Unit,
     onZoomOut: () -> Unit,
     onToggle3d: () -> Unit,
+    onShare: () -> Unit = {},
     onResetNorth: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -254,6 +256,22 @@ fun LayerControlsRail(
                     fontWeight = FontWeight.ExtraBold,
                     color = if (state.settings.is3d) Color.White else MaterialTheme.colorScheme.onSurface,
                 )
+            }
+
+            // Mobile-only Share FAB directly below 3D (tablets/desktop show Share in the TopBar)
+            if (!isDesktopLayout) {
+                RailFab(
+                    active = false,
+                    accent = accent,
+                    onClick = onShare,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Share,
+                        contentDescription = state.strings.shareMapTooltip,
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(19.dp),
+                    )
+                }
             }
 
             // Auto-hiding Google Maps-style Compass (mobile only; tablets get draggable DesktopCompass)

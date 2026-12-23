@@ -325,6 +325,13 @@ const it: MessageSchema = {
     topFlow: "Flusso principale",
     noData: "Nessun dato",
   },
+  share: {
+    button: "Condividi",
+    mapTooltip: "Condividi vista mappa",
+    detailsTooltip: "Condividi link",
+    copied: "Link copiato negli appunti",
+    copyFailed: "Impossibile copiare il link",
+  },
 };
 
 export default it;

@@ -30,6 +30,9 @@ struct ContentView: View {
         let state = bridge.state
         let store = bridge.store
         let accent = ViewTheme.accent(for: state.view, dark: isDark)
+        let sharePayload = store.buildSharePayload()
+        let shareUrl = URL(string: sharePayload.url) ?? URL(string: DeepLink.shared.CANONICAL_ORIGIN)!
+        let shareTitle = sharePayload.title
 
         ZStack {
             // Full-bleed edge-to-edge native MapLibre surface (Metal GPU)
@@ -43,7 +46,10 @@ struct ContentView: View {
                 requestedBearing: requestedBearing,
                 requestedBearingToken: requestedBearingToken,
                 onBearingChanged: { bearing = $0 },
-                onCameraIdle: { lat, lon, zoom in store.saveMapCamera(lat: lat, lon: lon, zoom: zoom) },
+                onCameraIdle: { lat, lon, zoom, dir, persist in
+                    store.updateLiveCamera(lat: lat, lon: lon, zoom: zoom, bearing: dir, persist: persist)
+                },
+                onUserCameraGesture: { store.onUserCameraGesture() },
                 onSelectArea: { store.selectArea(zoneId: $0) },
                 onSelectMovement: { from, to in store.selectMovement(fromId: from, toId: to) }
             )
@@ -55,6 +61,8 @@ struct ContentView: View {
                     state: state,
                     isDark: isDark,
                     isDesktopLayout: isDesktopLayout,
+                    shareUrl: shareUrl,
+                    shareTitle: shareTitle,
                     onOpenGuide: { store.openGuide(tab: .guide) },
                     onOpenSettings: { store.openSettings() },
                     onOpenOpenData: { store.openOpenData() }
@@ -68,6 +76,8 @@ struct ContentView: View {
                         isDark: isDark,
                         isDesktopLayout: isDesktopLayout,
                         bearing: bearing,
+                        shareUrl: shareUrl,
+                        shareTitle: shareTitle,
                         onToggleLayerPicker: { store.toggleLayerPicker() },
                         onCloseLayerPicker: { store.closeLayerPicker() },
                         onSelectMapStyle: { store.setMapStyle(style: $0) },
@@ -132,6 +142,8 @@ struct ContentView: View {
                                 state: state,
                                 isDark: isDark,
                                 isDesktopPanel: true,
+                                shareUrl: shareUrl,
+                                shareTitle: shareTitle,
                                 onClose: { store.clearSelection(restoreCamera: true) }
                             )
                             Spacer()
@@ -155,6 +167,8 @@ struct ContentView: View {
                                 isDesktopPanel: false,
                                 mobileHalfHeight: halfH,
                                 mobileFullHeight: fullH,
+                                shareUrl: shareUrl,
+                                shareTitle: shareTitle,
                                 onClose: { store.clearSelection(restoreCamera: true) }
                             )
                         }

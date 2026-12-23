@@ -1,5 +1,6 @@
 package dev.valorous.bolognawifimap.android.ui
 
+import android.content.Intent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -21,6 +22,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import dev.valorous.bolognawifimap.android.ui.components.BottomDock
 import dev.valorous.bolognawifimap.android.ui.components.DateTimePickerModal
@@ -43,12 +45,23 @@ fun BolognaWiFiMapApp(
     state: BolognaUiState,
     isDark: Boolean,
 ) {
+    val context = LocalContext.current
     var mapBearing by remember { mutableDoubleStateOf(0.0) }
     var resetNorthToken by remember { mutableIntStateOf(0) }
     var requestedBearing by remember { mutableStateOf<Double?>(null) }
     var requestedBearingToken by remember { mutableIntStateOf(0) }
     var zoomInToken by remember { mutableIntStateOf(0) }
     var zoomOutToken by remember { mutableIntStateOf(0) }
+
+    fun shareCurrentState() {
+        val payload = store.buildSharePayload()
+        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, payload.title)
+            putExtra(Intent.EXTRA_TEXT, payload.url)
+        }
+        context.startActivity(Intent.createChooser(sendIntent, state.strings.shareButton))
+    }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val isDesktopLayout = maxWidth >= 768.dp
@@ -64,7 +77,10 @@ fun BolognaWiFiMapApp(
             zoomInToken = zoomInToken,
             zoomOutToken = zoomOutToken,
             onBearingChanged = { mapBearing = it },
-            onCameraIdle = { lat, lon, zoom -> store.saveMapCamera(lat, lon, zoom) },
+            onCameraIdle = { lat, lon, zoom, bearing, persist ->
+                store.updateLiveCamera(lat, lon, zoom, bearing, persist)
+            },
+            onUserCameraGesture = { store.onUserCameraGesture() },
             onSelectArea = { store.selectArea(it) },
             onSelectMovement = { from, to -> store.selectMovement(from, to) },
         )
@@ -73,13 +89,15 @@ fun BolognaWiFiMapApp(
         TopBar(
             state = state,
             isDark = isDark,
+            isDesktopLayout = isDesktopLayout,
             onOpenGuide = { store.openGuide() },
+            onShare = { shareCurrentState() },
             onOpenSettings = { store.openSettings() },
             onOpenOpenData = { store.openOpenData() },
             modifier = Modifier.align(Alignment.TopCenter),
         )
 
-        // Floating right control rail: Layers -> Zoom (+/-) -> 3D -> Mobile Compass
+        // Floating right control rail: Layers -> Zoom (+/-) -> 3D -> Mobile Share -> Mobile Compass
         LayerControlsRail(
             state = state,
             isDark = isDark,
@@ -91,6 +109,7 @@ fun BolognaWiFiMapApp(
             onZoomIn = { zoomInToken += 1 },
             onZoomOut = { zoomOutToken += 1 },
             onToggle3d = { store.toggle3d() },
+            onShare = { shareCurrentState() },
             onResetNorth = { resetNorthToken += 1 },
             modifier = Modifier
                 .align(Alignment.TopEnd)
@@ -146,6 +165,7 @@ fun BolognaWiFiMapApp(
                     state = state,
                     isDark = isDark,
                     isDesktopPanel = true,
+                    onShare = { shareCurrentState() },
                     onClose = { store.clearSelection(restoreCamera = true) },
                 )
             }
@@ -161,6 +181,7 @@ fun BolognaWiFiMapApp(
                     state = state,
                     isDark = isDark,
                     isDesktopPanel = false,
+                    onShare = { shareCurrentState() },
                     onClose = { store.clearSelection(restoreCamera = true) },
                 )
             }

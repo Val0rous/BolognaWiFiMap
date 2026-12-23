@@ -123,7 +123,31 @@ function loadSettings(): AppSettings {
   }
 }
 
-export const settings = reactive<AppSettings>(loadSettings());
+const persistedSettingsSnapshot: AppSettings = loadSettings();
+const deepLinkOverriddenKeys = new Set<"mapStyle" | "skyline3d">();
+let suppressSettingsWatch = false;
+
+export const settings = reactive<AppSettings>({ ...persistedSettingsSnapshot });
+
+/**
+ * Apply a deep-link session override for map style or 3D skyline without clobbering
+ * the user's saved default preferences in localStorage.
+ */
+export function applyDeepLinkSettingOverride(overrides: {
+  mapStyle?: MapsType;
+  skyline3d?: boolean;
+}): void {
+  suppressSettingsWatch = true;
+  if (overrides.mapStyle !== undefined) {
+    deepLinkOverriddenKeys.add("mapStyle");
+    settings.mapStyle = overrides.mapStyle;
+  }
+  if (overrides.skyline3d !== undefined) {
+    deepLinkOverriddenKeys.add("skyline3d");
+    settings.skyline3d = overrides.skyline3d;
+  }
+  suppressSettingsWatch = false;
+}
 
 /**
  * True only when BOTH Interpolated data transitions AND Continuous time scrubbing are active.
@@ -134,10 +158,39 @@ export const isContinuousTime = computed(
 );
 
 watch(
+  () => settings.mapStyle,
+  (next) => {
+    if (suppressSettingsWatch) return;
+    deepLinkOverriddenKeys.delete("mapStyle");
+    persistedSettingsSnapshot.mapStyle = next;
+  }
+);
+
+watch(
+  () => settings.skyline3d,
+  (next) => {
+    if (suppressSettingsWatch) return;
+    deepLinkOverriddenKeys.delete("skyline3d");
+    persistedSettingsSnapshot.skyline3d = next;
+  }
+);
+
+watch(
   settings,
   (val) => {
+    if (suppressSettingsWatch) return;
+    const toPersist: AppSettings = {
+      ...val,
+      mapStyle: deepLinkOverriddenKeys.has("mapStyle")
+        ? persistedSettingsSnapshot.mapStyle
+        : val.mapStyle,
+      skyline3d: deepLinkOverriddenKeys.has("skyline3d")
+        ? persistedSettingsSnapshot.skyline3d
+        : val.skyline3d,
+    };
+    Object.assign(persistedSettingsSnapshot, toPersist);
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(val));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(toPersist));
     } catch {
       // Ignore storage write errors
     }

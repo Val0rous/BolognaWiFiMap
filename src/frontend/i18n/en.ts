@@ -319,6 +319,13 @@ const en = {
     topFlow: "Top flow",
     noData: "No data",
   },
+  share: {
+    button: "Share",
+    mapTooltip: "Share current map view",
+    detailsTooltip: "Share link",
+    copied: "Link copied to clipboard",
+    copyFailed: "Could not copy link",
+  },
 } as const;
 
 export default en;
