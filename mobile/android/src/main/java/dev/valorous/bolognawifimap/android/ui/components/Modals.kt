@@ -143,7 +143,7 @@ import kotlin.math.sin
  * Web-faithful M3E bottom-sheet modal frame (28dp top corners, top grab handle, sticky footer).
  */
 @Composable
-private fun M3eSheetDialog(
+internal fun M3eSheetDialog(
     onDismiss: () -> Unit,
     fixedSheetHeight: Boolean = false,
     header: @Composable () -> Unit,

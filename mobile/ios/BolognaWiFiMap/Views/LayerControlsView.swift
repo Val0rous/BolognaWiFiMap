@@ -11,14 +11,13 @@ struct LayerControlsView: View {
     let isDark: Bool
     let isDesktopLayout: Bool
     let bearing: Double
-    let shareUrl: URL
-    let shareTitle: String
     let onToggleLayerPicker: () -> Void
     let onCloseLayerPicker: () -> Void
     let onSelectMapStyle: (MapStyleType) -> Void
     let onZoomIn: () -> Void
     let onZoomOut: () -> Void
     let onToggle3d: () -> Void
+    let onShare: () -> Void
     let onResetNorth: () -> Void
 
     @State private var showCompass = false
@@ -123,19 +122,11 @@ struct LayerControlsView: View {
                 }
 
                 if !isDesktopLayout {
-                    ShareLink(item: shareUrl, subject: Text(shareTitle)) {
-                        ZStack {
-                            Circle()
-                                .fill(.ultraThinMaterial)
-                            Image(systemName: "square.and.arrow.up")
-                                .font(.system(size: 16, weight: .semibold))
-                                .foregroundStyle(.primary)
-                        }
-                        .frame(width: 42, height: 42)
-                        .overlay(Circle().strokeBorder(.white.opacity(isDark ? 0.16 : 0.45), lineWidth: 1))
-                        .shadow(color: .black.opacity(isDark ? 0.35 : 0.12), radius: 8, y: 3)
+                    railButton(active: false, accent: accent, action: onShare) {
+                        Image(systemName: "square.and.arrow.up")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(.primary)
                     }
-                    .buttonStyle(.plain)
                     .accessibilityLabel(state.strings.shareMapTooltip)
                 }
 

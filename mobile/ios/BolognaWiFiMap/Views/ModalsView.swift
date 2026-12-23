@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 import BolognaShared
 
 // --- 1. Date & Time Picker Sheet (1:1 Circular Selected Date Cells) ---
@@ -1336,6 +1337,636 @@ private struct WeatherModalPresentationModifier: ViewModifier {
 
 private struct WeatherModalHeightKey: PreferenceKey {
     static var defaultValue: CGFloat = 620
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
+    }
+}
+
+// --- 7. Share Link & Enhanced Editorial Map Snapshot Sheet ---
+
+struct SnapshotPngTransferable: Transferable {
+    let image: UIImage
+
+    static var transferRepresentation: some TransferRepresentation {
+        DataRepresentation(exportedContentType: .png) { item in
+            item.image.pngData() ?? Data()
+        }
+    }
+}
+
+private struct SnapshotAccentColors {
+    let primary: UIColor
+    let soft: UIColor
+    let glow: UIColor
+}
+
+private func snapshotAccentColors(for view: ViewType) -> SnapshotAccentColors {
+    switch view {
+    case .crowding:
+        return SnapshotAccentColors(
+            primary: UIColor(red: 0xFB/255.0, green: 0x8C/255.0, blue: 0x00/255.0, alpha: 1),
+            soft: UIColor(red: 0xFF/255.0, green: 0xCC/255.0, blue: 0x80/255.0, alpha: 1),
+            glow: UIColor(red: 0xE6/255.0, green: 0x51/255.0, blue: 0x00/255.0, alpha: 1)
+        )
+    case .attendance:
+        return SnapshotAccentColors(
+            primary: UIColor(red: 0xE5/255.0, green: 0x39/255.0, blue: 0x35/255.0, alpha: 1),
+            soft: UIColor(red: 0xEF/255.0, green: 0x9A/255.0, blue: 0x9A/255.0, alpha: 1),
+            glow: UIColor(red: 0xB7/255.0, green: 0x1C/255.0, blue: 0x1C/255.0, alpha: 1)
+        )
+    case .movements:
+        return SnapshotAccentColors(
+            primary: UIColor(red: 0x67/255.0, green: 0x3A/255.0, blue: 0xB7/255.0, alpha: 1),
+            soft: UIColor(red: 0xCE/255.0, green: 0xB7/255.0, blue: 0xFF/255.0, alpha: 1),
+            glow: UIColor(red: 0x45/255.0, green: 0x27/255.0, blue: 0xA0/255.0, alpha: 1)
+        )
+    case .medians:
+        return SnapshotAccentColors(
+            primary: UIColor(red: 0x9C/255.0, green: 0x27/255.0, blue: 0xB0/255.0, alpha: 1),
+            soft: UIColor(red: 0xF0/255.0, green: 0xB6/255.0, blue: 0xFA/255.0, alpha: 1),
+            glow: UIColor(red: 0x6A/255.0, green: 0x1B/255.0, blue: 0x9A/255.0, alpha: 1)
+        )
+    default:
+        return SnapshotAccentColors(
+            primary: UIColor(red: 0x1E/255.0, green: 0x88/255.0, blue: 0xE5/255.0, alpha: 1),
+            soft: UIColor(red: 0x90/255.0, green: 0xCA/255.0, blue: 0xF9/255.0, alpha: 1),
+            glow: UIColor(red: 0x15/255.0, green: 0x65/255.0, blue: 0xC0/255.0, alpha: 1)
+        )
+    }
+}
+
+private func drawSnapshotBrandMark(ctx: CGContext, x: CGFloat, y: CGFloat, size: CGFloat, accent: SnapshotAccentColors) {
+    ctx.saveGState()
+    let rect = CGRect(x: x, y: y, width: size, height: size)
+    let path = UIBezierPath(roundedRect: rect, cornerRadius: size * 0.28).cgPath
+    ctx.addPath(path)
+    ctx.clip()
+
+    if let grad = CGGradient(
+        colorsSpace: CGColorSpaceCreateDeviceRGB(),
+        colors: [accent.primary.cgColor, accent.glow.cgColor] as CFArray,
+        locations: [0, 1]
+    ) {
+        ctx.drawLinearGradient(grad, start: CGPoint(x: x, y: y), end: CGPoint(x: x + size, y: y + size), options: [])
+    }
+
+    let scale = size / 512.0
+    ctx.translateBy(x: x, y: y)
+    ctx.scaleBy(x: scale, y: scale)
+
+    // Subtle top sheen
+    ctx.setFillColor(UIColor.white.withAlphaComponent(0.14).cgColor)
+    ctx.fillEllipse(in: CGRect(x: 88, y: 4, width: 336, height: 336))
+
+    // 3 radiating Wi-Fi arcs above the Two Towers
+    let arcs: [(CGFloat, CGFloat, CGFloat, CGFloat)] = [
+        (168, 30, 166, 0.92),
+        (112, 30, 206, 0.96),
+        (58, 28, 242, 1.0),
+    ]
+    let deg = CGFloat.pi / 180.0
+    ctx.setLineCap(.round)
+    for (r, lw, yEnd, op) in arcs {
+        let cy = yEnd + sqrt(max(0, r * r - (r * 0.78) * (r * 0.78))) * 0.45
+        ctx.setStrokeColor(UIColor.white.withAlphaComponent(op).cgColor)
+        ctx.setLineWidth(lw)
+        ctx.beginPath()
+        ctx.addArc(center: CGPoint(x: 256, y: cy), radius: r, startAngle: 218 * deg, endAngle: 322 * deg, clockwise: false)
+        ctx.strokePath()
+    }
+
+    // Base plaza arc
+    ctx.setStrokeColor(UIColor.white.withAlphaComponent(0.62).cgColor)
+    ctx.setLineWidth(14)
+    ctx.beginPath()
+    ctx.move(to: CGPoint(x: 106, y: 420))
+    ctx.addQuadCurve(to: CGPoint(x: 406, y: 420), control: CGPoint(x: 256, y: 398))
+    ctx.strokePath()
+
+    // Torre degli Asinelli
+    ctx.setFillColor(UIColor.white.cgColor)
+    ctx.beginPath()
+    ctx.move(to: CGPoint(x: 210, y: 252))
+    ctx.addLine(to: CGPoint(x: 246, y: 252))
+    ctx.addLine(to: CGPoint(x: 254, y: 406))
+    ctx.addLine(to: CGPoint(x: 202, y: 406))
+    ctx.closePath()
+    ctx.fillPath()
+    ctx.addPath(UIBezierPath(roundedRect: CGRect(x: 206, y: 240, width: 44, height: 15), cornerRadius: 4).cgPath)
+    ctx.fillPath()
+
+    // Leaning Torre della Garisenda (7.5 deg)
+    ctx.saveGState()
+    ctx.translateBy(x: 300, y: 406)
+    ctx.rotate(by: 7.5 * deg)
+    ctx.translateBy(x: -20, y: -108)
+    ctx.setFillColor(UIColor.white.withAlphaComponent(0.84).cgColor)
+    ctx.beginPath()
+    ctx.move(to: CGPoint(x: 4, y: 0))
+    ctx.addLine(to: CGPoint(x: 40, y: 0))
+    ctx.addLine(to: CGPoint(x: 44, y: 108))
+    ctx.addLine(to: CGPoint(x: 0, y: 108))
+    ctx.closePath()
+    ctx.fillPath()
+    ctx.setFillColor(UIColor.white.withAlphaComponent(0.92).cgColor)
+    ctx.addPath(UIBezierPath(roundedRect: CGRect(x: 1, y: -10, width: 42, height: 13), cornerRadius: 3).cgPath)
+    ctx.fillPath()
+    ctx.restoreGState()
+
+    ctx.restoreGState()
+}
+
+/// Composite a pure-map `MLNMapView` capture into an editorial, social-ready PNG card
+/// matching Web (`src/frontend/utils/snapshot.ts`) and Android (`ShareSnapshot.kt`).
+func renderEnhancedSnapshot(base: UIImage, meta: SnapshotMeta, view: ViewType) -> UIImage {
+    let pxW = max(1.0, base.size.width * base.scale)
+    let pxH = max(1.0, base.size.height * base.scale)
+    let srcRatio = pxW / pxH
+
+    var cropX: CGFloat = 0
+    var cropY: CGFloat = 0
+    var cropW = pxW
+    var cropH = pxH
+    if srcRatio > 1.82 {
+        cropW = min(pxW, round(pxH * 1.778))
+        cropX = (pxW - cropW) / 2.0
+    } else if srcRatio < 0.72 {
+        cropH = min(pxH, round(pxW / 0.78))
+        cropY = (pxH - cropH) / 2.0
+    }
+
+    let maxEdge: CGFloat = 1520
+    let minLongEdge: CGFloat = 1040
+    let rawLong = max(cropW, cropH)
+    let scaleFactor: CGFloat = rawLong > maxEdge ? (maxEdge / rawLong) : (rawLong < minLongEdge ? (minLongEdge / rawLong) : 1.0)
+
+    let outW = max(640, round(cropW * scaleFactor))
+    let outH = max(540, round(cropH * scaleFactor))
+    let outSize = CGSize(width: outW, height: outH)
+
+    let fmt = UIGraphicsImageRendererFormat()
+    fmt.scale = 1.0
+    fmt.opaque = true
+    let renderer = UIGraphicsImageRenderer(size: outSize, format: fmt)
+
+    return renderer.image { renderCtx in
+        let ctx = renderCtx.cgContext
+        ctx.interpolationQuality = .high
+
+        // 1. Full-bleed crisp map base (cropped & scaled)
+        if let cgImg = base.cgImage,
+           let cropped = cgImg.cropping(to: CGRect(x: cropX, y: cropY, width: cropW, height: cropH)) {
+            UIImage(cgImage: cropped).draw(in: CGRect(origin: .zero, size: outSize))
+        } else {
+            base.draw(in: CGRect(origin: .zero, size: outSize))
+        }
+
+        let unit = min(outW, outH)
+        let pad = max(24.0, round(unit * 0.036))
+        let accent = snapshotAccentColors(for: view)
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+
+        // 2. Top subtle vignette
+        if let topGrad = CGGradient(
+            colorsSpace: colorSpace,
+            colors: [
+                UIColor(red: 8/255, green: 12/255, blue: 20/255, alpha: 0.42).cgColor,
+                UIColor(red: 8/255, green: 12/255, blue: 20/255, alpha: 0.0).cgColor,
+            ] as CFArray,
+            locations: [0, 1]
+        ) {
+            ctx.drawLinearGradient(topGrad, start: .zero, end: CGPoint(x: 0, y: outH * 0.20), options: [])
+        }
+
+        // 3. Bottom editorial scrim
+        let scrimTop = outH * 0.56
+        if let botGrad = CGGradient(
+            colorsSpace: colorSpace,
+            colors: [
+                UIColor(red: 8/255, green: 12/255, blue: 20/255, alpha: 0.0).cgColor,
+                UIColor(red: 8/255, green: 12/255, blue: 20/255, alpha: 0.46).cgColor,
+                UIColor(red: 8/255, green: 12/255, blue: 20/255, alpha: 0.78).cgColor,
+                UIColor(red: 8/255, green: 12/255, blue: 20/255, alpha: 0.90).cgColor,
+            ] as CFArray,
+            locations: [0, 0.42, 0.76, 1]
+        ) {
+            ctx.drawLinearGradient(botGrad, start: CGPoint(x: 0, y: scrimTop), end: CGPoint(x: 0, y: outH), options: [])
+        }
+
+        // 4. Top-left floating frosted brand pill
+        let brandFontSize = min(max(round(unit * 0.025), 18), 25)
+        let chipFontSize = min(max(round(unit * 0.019), 13.5), 18.5)
+        let markSize = round(brandFontSize * 1.48)
+        let pillH = round(markSize + max(14, unit * 0.018))
+        let pillPadX = round(pillH * 0.24)
+        let innerGap = round(brandFontSize * 0.52)
+
+        let brandText = "Bologna Wi-Fi Map" as NSString
+        let brandAttrs: [NSAttributedString.Key: Any] = [
+            .font: UIFont.systemFont(ofSize: brandFontSize, weight: .bold),
+            .foregroundColor: UIColor(red: 0xF8/255, green: 0xFA/255, blue: 0xFC/255, alpha: 1),
+        ]
+        let brandSz = brandText.size(withAttributes: brandAttrs)
+
+        let chipText = meta.viewLabel as NSString
+        let chipAttrs: [NSAttributedString.Key: Any] = [
+            .font: UIFont.systemFont(ofSize: chipFontSize, weight: .bold),
+            .foregroundColor: UIColor.white,
+        ]
+        let chipTextSz = chipText.size(withAttributes: chipAttrs)
+        let chipPadX = round(chipFontSize * 0.72)
+        let chipH = round(chipFontSize * 1.72)
+        let chipW = round(chipTextSz.width + chipPadX * 2)
+
+        let pillW = min(
+            outW - pad * 2,
+            round(pillPadX + markSize + innerGap + brandSz.width + innerGap + chipW + pillPadX * 0.9)
+        )
+        let pillRect = CGRect(x: pad, y: pad, width: pillW, height: pillH)
+        let pillPath = UIBezierPath(roundedRect: pillRect, cornerRadius: pillH / 2)
+
+        ctx.saveGState()
+        ctx.setShadow(offset: CGSize(width: 0, height: unit * 0.008), blur: unit * 0.022, color: UIColor.black.withAlphaComponent(0.35).cgColor)
+        UIColor(red: 14/255, green: 18/255, blue: 26/255, alpha: 0.80).setFill()
+        pillPath.fill()
+        ctx.restoreGState()
+
+        UIColor.white.withAlphaComponent(0.22).setStroke()
+        pillPath.lineWidth = max(1, unit * 0.0014)
+        pillPath.stroke()
+
+        let markX = pad + pillPadX
+        let markY = pad + (pillH - markSize) / 2
+        drawSnapshotBrandMark(ctx: ctx, x: markX, y: markY, size: markSize, accent: accent)
+
+        let brandX = markX + markSize + innerGap
+        brandText.draw(at: CGPoint(x: brandX, y: pad + (pillH - brandSz.height) / 2), withAttributes: brandAttrs)
+
+        let chipX = brandX + brandSz.width + innerGap
+        let chipY = pad + (pillH - chipH) / 2
+        if chipX + chipW <= pad + pillW - pillPadX * 0.5 {
+            let chipPath = UIBezierPath(roundedRect: CGRect(x: chipX, y: chipY, width: chipW, height: chipH), cornerRadius: chipH / 2)
+            accent.primary.setFill()
+            chipPath.fill()
+            chipText.draw(
+                at: CGPoint(x: chipX + (chipW - chipTextSz.width) / 2, y: chipY + (chipH - chipTextSz.height) / 2),
+                withAttributes: chipAttrs
+            )
+        }
+
+        // 5. Bottom editorial info bar
+        let headlineSize = min(max(round(unit * 0.041), 25), 42)
+        let kpiSize = min(max(round(unit * 0.025), 16), 26)
+        let metaSize = min(max(round(unit * 0.021), 14), 21)
+        let wmSize = min(max(round(unit * 0.0185), 13), 18.5)
+
+        let isNarrow = outW < 820
+        let wmText = meta.watermark as NSString
+        let wmAttrs: [NSAttributedString.Key: Any] = [
+            .font: UIFont.systemFont(ofSize: wmSize, weight: .semibold),
+            .foregroundColor: UIColor.white.withAlphaComponent(isNarrow ? 0.66 : 0.72),
+        ]
+        let wmSz = wmText.size(withAttributes: wmAttrs)
+
+        let hasTemp = !(meta.weatherTemp?.isEmpty ?? true)
+        let hasAqi = meta.aqiValue >= 0
+        let hasWeatherBadge = hasTemp || hasAqi
+        let badgeFontSize = round(metaSize * 0.92)
+        let badgeAttrs: [NSAttributedString.Key: Any] = [
+            .font: UIFont.systemFont(ofSize: badgeFontSize, weight: .bold),
+            .foregroundColor: UIColor.white,
+        ]
+        let weatherBadgeH = round(badgeFontSize * 1.72)
+        let weatherPadX = round(badgeFontSize * 0.68)
+        let dotSize = round(badgeFontSize * 0.56)
+        let badgeGap = round(badgeFontSize * 0.48)
+
+        var weatherBadgeW: CGFloat = 0
+        if hasWeatherBadge {
+            var innerW: CGFloat = 0
+            if let temp = meta.weatherTemp, hasTemp {
+                innerW += (temp as NSString).size(withAttributes: badgeAttrs).width
+            }
+            if hasTemp && hasAqi {
+                innerW += badgeGap * 1.3
+            }
+            if hasAqi {
+                innerW += dotSize + badgeGap * 0.6 + ("AQI \(meta.aqiValue)" as NSString).size(withAttributes: badgeAttrs).width
+            }
+            weatherBadgeW = round(innerW + weatherPadX * 2)
+        }
+
+        var cursorY = outH - pad
+        let metaRowHeight = max(metaSize * 1.35, hasWeatherBadge ? weatherBadgeH : 0)
+        let showMetaRow = !meta.dateTimeLine.isEmpty || hasWeatherBadge
+        let rightReserved = isNarrow ? 0 : (wmSz.width + pad * 0.85)
+        let maxTextW = max(180, outW - pad * 2 - rightReserved)
+
+        if isNarrow {
+            wmText.draw(at: CGPoint(x: outW - pad - wmSz.width, y: cursorY - wmSz.height), withAttributes: wmAttrs)
+            cursorY -= wmSz.height + round(wmSize * 0.55)
+        } else {
+            wmText.draw(at: CGPoint(x: outW - pad - wmSz.width, y: cursorY - wmSz.height - 2), withAttributes: wmAttrs)
+        }
+
+        let truncStyle = NSMutableParagraphStyle()
+        truncStyle.lineBreakMode = .byTruncatingTail
+
+        if showMetaRow {
+            let rowCenterY = cursorY - metaRowHeight / 2
+            var xPtr = pad
+
+            if !meta.dateTimeLine.isEmpty {
+                let metaAttrs: [NSAttributedString.Key: Any] = [
+                    .font: UIFont.systemFont(ofSize: metaSize, weight: .semibold),
+                    .foregroundColor: UIColor(red: 0xF1/255, green: 0xF5/255, blue: 0xF9/255, alpha: 0.84),
+                    .paragraphStyle: truncStyle,
+                ]
+                let avail = max(120, maxTextW - (hasWeatherBadge ? weatherBadgeW + badgeGap * 1.4 : 0))
+                let nsDate = meta.dateTimeLine as NSString
+                let measured = nsDate.size(withAttributes: metaAttrs)
+                let drawW = min(measured.width, avail)
+                nsDate.draw(
+                    in: CGRect(x: xPtr, y: rowCenterY - measured.height / 2, width: drawW, height: measured.height),
+                    withAttributes: metaAttrs
+                )
+                xPtr += drawW + round(badgeGap * 1.35)
+            }
+
+            if hasWeatherBadge && xPtr + weatherBadgeW <= outW - pad {
+                let by = rowCenterY - weatherBadgeH / 2
+                let bRect = CGRect(x: xPtr, y: by, width: weatherBadgeW, height: weatherBadgeH)
+                let bPath = UIBezierPath(roundedRect: bRect, cornerRadius: weatherBadgeH / 2)
+                UIColor.white.withAlphaComponent(0.14).setFill()
+                bPath.fill()
+                UIColor.white.withAlphaComponent(0.22).setStroke()
+                bPath.lineWidth = max(1, unit * 0.0012)
+                bPath.stroke()
+
+                var bx = xPtr + weatherPadX
+                if let temp = meta.weatherTemp, hasTemp {
+                    let nsTemp = temp as NSString
+                    let tSz = nsTemp.size(withAttributes: badgeAttrs)
+                    nsTemp.draw(at: CGPoint(x: bx, y: rowCenterY - tSz.height / 2), withAttributes: badgeAttrs)
+                    bx += tSz.width
+                }
+                if hasTemp && hasAqi {
+                    bx += round(badgeGap * 0.65)
+                    UIColor.white.withAlphaComponent(0.35).setFill()
+                    ctx.fill(CGRect(x: bx, y: rowCenterY - badgeFontSize * 0.42, width: max(1, unit * 0.0015), height: badgeFontSize * 0.84))
+                    bx += round(badgeGap * 0.65)
+                }
+                if hasAqi {
+                    let hex = UInt32(meta.aqiColorHex != 0 ? meta.aqiColorHex : 0x22C55E)
+                    let dotCol = UIColor(
+                        red: CGFloat((hex >> 16) & 0xFF) / 255.0,
+                        green: CGFloat((hex >> 8) & 0xFF) / 255.0,
+                        blue: CGFloat(hex & 0xFF) / 255.0,
+                        alpha: 1
+                    )
+                    dotCol.setFill()
+                    ctx.fillEllipse(in: CGRect(x: bx, y: rowCenterY - dotSize / 2, width: dotSize, height: dotSize))
+                    bx += dotSize + round(badgeGap * 0.6)
+
+                    let nsAqi = "AQI \(meta.aqiValue)" as NSString
+                    let aSz = nsAqi.size(withAttributes: badgeAttrs)
+                    nsAqi.draw(at: CGPoint(x: bx, y: rowCenterY - aSz.height / 2), withAttributes: badgeAttrs)
+                }
+            }
+
+            cursorY -= round(metaRowHeight + max(8, unit * 0.01))
+        }
+
+        if let kpi = meta.kpiLine, !kpi.isEmpty {
+            let kpiAttrs: [NSAttributedString.Key: Any] = [
+                .font: UIFont.systemFont(ofSize: kpiSize, weight: .bold),
+                .foregroundColor: accent.soft,
+                .paragraphStyle: truncStyle,
+            ]
+            let nsKpi = kpi as NSString
+            let kSz = nsKpi.size(withAttributes: kpiAttrs)
+            nsKpi.draw(
+                in: CGRect(x: pad, y: cursorY - kSz.height, width: maxTextW, height: kSz.height),
+                withAttributes: kpiAttrs
+            )
+            cursorY -= kSz.height + round(kpiSize * 0.25)
+        }
+
+        if !meta.headline.isEmpty {
+            let headAttrs: [NSAttributedString.Key: Any] = [
+                .font: UIFont.systemFont(ofSize: headlineSize, weight: .heavy),
+                .foregroundColor: UIColor.white,
+                .paragraphStyle: truncStyle,
+            ]
+            let nsHead = meta.headline as NSString
+            let hSz = nsHead.size(withAttributes: headAttrs)
+            ctx.saveGState()
+            ctx.setShadow(offset: CGSize(width: 0, height: 2), blur: 10, color: UIColor.black.withAlphaComponent(0.38).cgColor)
+            nsHead.draw(
+                in: CGRect(x: pad, y: cursorY - hSz.height, width: maxTextW, height: hSz.height),
+                withAttributes: headAttrs
+            )
+            ctx.restoreGState()
+        }
+
+        // 6. Subtle inset hairline border
+        UIColor.white.withAlphaComponent(0.14).setStroke()
+        let border = UIBezierPath(rect: CGRect(x: 0.5, y: 0.5, width: outW - 1, height: outH - 1))
+        border.lineWidth = max(1, unit * 0.0015)
+        border.stroke()
+    }
+}
+
+struct ShareModalSheet: View {
+    let state: BolognaUiState
+    let meta: SnapshotMeta
+    let snapshotImage: UIImage?
+    let isRendering: Bool
+    let isDark: Bool
+    let isDesktopLayout: Bool
+    let onDismiss: () -> Void
+
+    @State private var copiedLink = false
+    @State private var measuredHeight: CGFloat = 520
+    @State private var selectedDetent: PresentationDetent = .height(520)
+
+    var body: some View {
+        let s = state.strings
+        let accent = ViewTheme.accent(for: state.view, dark: isDark)
+        let accentBg = ViewTheme.container(for: state.view, dark: isDark)
+        let primaryText = isDark ? Color(hex: 0xF5F7FC) : Color(hex: 0x141820)
+        let secondaryText = isDark ? Color(hex: 0xC8D0DF) : Color(hex: 0x3D4656)
+        let shareUrl = URL(string: meta.url) ?? URL(string: DeepLink.shared.CANONICAL_ORIGIN)!
+
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                // Header
+                HStack(alignment: .center, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(s.shareModalTitle)
+                            .font(.system(size: 18, weight: .bold))
+                            .foregroundStyle(primaryText)
+                        Text(meta.shareTitle)
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(secondaryText)
+                            .lineLimit(1)
+                    }
+                    Spacer()
+                    Button(action: onDismiss) {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(.primary)
+                            .frame(width: 34, height: 34)
+                            .background(Color.primary.opacity(0.09), in: Circle())
+                            .overlay(Circle().strokeBorder(Color.primary.opacity(0.18), lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                // Enhanced map snapshot preview
+                ZStack {
+                    RoundedRectangle(cornerRadius: 20, style: .continuous)
+                        .fill(Color(hex: 0x0C1018))
+                    if let img = snapshotImage {
+                        Image(uiImage: img)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(maxWidth: .infinity, maxHeight: 320)
+                            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    } else {
+                        VStack(spacing: 10) {
+                            ProgressView()
+                                .tint(accent)
+                            Text(s.shareRendering)
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(Color.white.opacity(0.8))
+                        }
+                        .padding(.vertical, 48)
+                    }
+                }
+                .frame(maxWidth: .infinity, minHeight: 190, maxHeight: 320)
+                .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Color.primary.opacity(0.14), lineWidth: 1))
+
+                // Primary action: Share enhanced PNG snapshot via native OS share sheet
+                if let img = snapshotImage, !isRendering {
+                    let transferable = SnapshotPngTransferable(image: img)
+                    ShareLink(
+                        item: transferable,
+                        subject: Text(meta.shareTitle),
+                        message: Text(meta.url),
+                        preview: SharePreview(meta.shareTitle, image: Image(uiImage: img))
+                    ) {
+                        HStack(spacing: 8) {
+                            Image(systemName: "photo")
+                                .font(.system(size: 15, weight: .bold))
+                            Text(s.shareImageLabel)
+                                .font(.system(size: 14.5, weight: .bold))
+                        }
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 46)
+                        .background(accent, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    HStack(spacing: 8) {
+                        ProgressView()
+                            .tint(.white)
+                            .scaleEffect(0.85)
+                        Text(s.shareImageLabel)
+                            .font(.system(size: 14.5, weight: .bold))
+                    }
+                    .foregroundStyle(.white.opacity(0.75))
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 46)
+                    .background(accent.opacity(0.45), in: Capsule())
+                }
+
+                // Secondary actions: Share link + Copy link
+                HStack(spacing: 8) {
+                    ShareLink(item: shareUrl, subject: Text(meta.shareTitle)) {
+                        HStack(spacing: 7) {
+                            Image(systemName: "square.and.arrow.up")
+                                .font(.system(size: 14, weight: .semibold))
+                            Text(s.shareLinkLabel)
+                                .font(.system(size: 13.5, weight: .bold))
+                                .lineLimit(1)
+                        }
+                        .foregroundStyle(accent)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 44)
+                        .background(accentBg.opacity(isDark ? 0.85 : 0.95), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        UIPasteboard.general.string = meta.url
+                        withAnimation(.easeInOut(duration: 0.18)) { copiedLink = true }
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) {
+                            withAnimation(.easeInOut(duration: 0.18)) { copiedLink = false }
+                        }
+                    } label: {
+                        HStack(spacing: 7) {
+                            Image(systemName: copiedLink ? "checkmark" : "doc.on.doc")
+                                .font(.system(size: 13.5, weight: .semibold))
+                            Text(copiedLink ? s.shareCopied : s.shareCopyLinkLabel)
+                                .font(.system(size: 13.5, weight: .bold))
+                                .lineLimit(1)
+                        }
+                        .foregroundStyle(copiedLink ? Color(hex: 0x22C55E) : primaryText)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 44)
+                        .background(Color.primary.opacity(isDark ? 0.09 : 0.06), in: Capsule())
+                        .overlay(Capsule().strokeBorder(Color.primary.opacity(0.14), lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                // Compact canonical URL readout
+                Text(meta.url.replacingOccurrences(of: "https://", with: "").replacingOccurrences(of: "http://", with: ""))
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(secondaryText)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 13)
+                    .padding(.vertical, 9)
+                    .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.primary.opacity(0.1), lineWidth: 1))
+            }
+            .padding(.horizontal, 18)
+            .padding(.top, 18)
+            .padding(.bottom, 16)
+            .background(
+                GeometryReader { geo in
+                    Color.clear.preference(key: ShareModalHeightKey.self, value: geo.size.height)
+                }
+            )
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .onPreferenceChange(ShareModalHeightKey.self) { h in
+            if h > 100 {
+                let target = ceil(h) + 12
+                if abs(target - measuredHeight) > 2 {
+                    measuredHeight = target
+                    selectedDetent = .height(target)
+                }
+            }
+        }
+        .modifier(
+            WeatherModalPresentationModifier(
+                isDesktopLayout: isDesktopLayout,
+                measuredHeight: measuredHeight,
+                selectedDetent: $selectedDetent
+            )
+        )
+    }
+}
+
+private struct ShareModalHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat = 520
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
         value = max(value, nextValue())
     }

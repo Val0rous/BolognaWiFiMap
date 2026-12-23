@@ -7,6 +7,7 @@ import dev.valorous.bolognawifimap.shared.math.DistanceResult
 import dev.valorous.bolognawifimap.shared.math.GeoMath
 import dev.valorous.bolognawifimap.shared.math.MapDataBuilder
 import dev.valorous.bolognawifimap.shared.math.SharePayload
+import dev.valorous.bolognawifimap.shared.math.SnapshotMeta
 import dev.valorous.bolognawifimap.shared.math.StreetRouter
 import dev.valorous.bolognawifimap.shared.model.ActiveMovementArc
 import dev.valorous.bolognawifimap.shared.model.ActiveWeatherSample
@@ -130,6 +131,7 @@ data class BolognaUiState(
     val guideTab: GuideTab = GuideTab.Guide,
     val showOpenData: Boolean = false,
     val showWeatherModal: Boolean = false,
+    val showShareModal: Boolean = false,
     val showLegal: Boolean = false,
     val legalTab: LegalTab = LegalTab.Privacy,
     val showLayerPicker: Boolean = false,
@@ -649,6 +651,15 @@ class BolognaMapStore(
         )
     }
 
+    /** Build editorial snapshot overlay metadata for the Share modal & native card renderer. */
+    fun buildSnapshotMeta(): SnapshotMeta {
+        val s = _state.value
+        val netFlow = s.selectedAreaId?.let { id ->
+            if (s.view == ViewType.Movements || s.view == ViewType.Medians) zoneNetFlow(id) else null
+        }
+        return DeepLink.buildSnapshotMeta(s, netFlow)
+    }
+
     /** Swift-friendly StateFlow observer returning a cancellation handle. */
     fun observe(onChange: (BolognaUiState) -> Unit): () -> Unit {
         val job = scope.launch {
@@ -1022,6 +1033,8 @@ class BolognaMapStore(
 
     fun openWeatherModal() = _state.update { it.copy(showWeatherModal = true, showLayerPicker = false) }
     fun closeWeatherModal() = _state.update { it.copy(showWeatherModal = false) }
+    fun openShareModal() = _state.update { it.copy(showShareModal = true, showLayerPicker = false) }
+    fun closeShareModal() = _state.update { it.copy(showShareModal = false) }
     fun openLegal(tab: LegalTab = LegalTab.Privacy) = _state.update {
         it.copy(showLegal = true, legalTab = tab, showGuide = false)
     }

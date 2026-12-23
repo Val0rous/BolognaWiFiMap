@@ -15,6 +15,8 @@ struct BolognaMapView: UIViewRepresentable {
     let zoomOutToken: Int
     let requestedBearing: Double?
     let requestedBearingToken: Int
+    let snapshotRequestToken: Int
+    let onSnapshotCaptured: (UIImage) -> Void
     let onBearingChanged: (Double) -> Void
     let onCameraIdle: (Double, Double, Double, Double, Bool) -> Void
     let onUserCameraGesture: () -> Void
@@ -75,6 +77,7 @@ struct BolognaMapView: UIViewRepresentable {
         context.coordinator.handleRequestedBearing(bearing: requestedBearing, token: requestedBearingToken)
         context.coordinator.handleCameraRestore(token: Int(state.cameraRestoreToken))
         context.coordinator.handleCameraJump(state: state)
+        context.coordinator.handleSnapshotRequest(token: snapshotRequestToken)
     }
 
     static func dismantleUIView(_ uiView: MLNMapView, coordinator: Coordinator) {
@@ -94,6 +97,7 @@ struct BolognaMapView: UIViewRepresentable {
         private var lastBearingToken: Int = 0
         private var lastRestoreToken: Int = 0
         private var lastJumpToken: Int = 0
+        private var lastSnapshotToken: Int = 0
         private var lastSelectionKey: String = ""
         private var savedCamera: MLNMapCamera?
 
@@ -314,6 +318,21 @@ struct BolognaMapView: UIViewRepresentable {
             guard token != lastResetNorthToken, let mapView else { return }
             lastResetNorthToken = token
             mapView.setDirection(0, animated: true)
+        }
+
+        func handleSnapshotRequest(token: Int) {
+            guard token != lastSnapshotToken, token > 0 else { return }
+            lastSnapshotToken = token
+            DispatchQueue.main.async { [weak self] in
+                guard let self, let mapView = self.mapView else { return }
+                let bounds = mapView.bounds
+                guard bounds.width > 0, bounds.height > 0 else { return }
+                let renderer = UIGraphicsImageRenderer(bounds: bounds)
+                let img = renderer.image { _ in
+                    mapView.drawHierarchy(in: bounds, afterScreenUpdates: false)
+                }
+                self.parent.onSnapshotCaptured(img)
+            }
         }
 
         func handleCameraJump(state: BolognaUiState) {

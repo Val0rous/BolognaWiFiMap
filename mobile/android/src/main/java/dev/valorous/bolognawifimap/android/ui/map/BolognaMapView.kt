@@ -1,5 +1,6 @@
 package dev.valorous.bolognawifimap.android.ui.map
 
+import android.graphics.Bitmap
 import android.graphics.PointF
 import android.view.Choreographer
 import android.view.HapticFeedbackConstants
@@ -85,6 +86,8 @@ fun BolognaMapView(
     requestedBearingToken: Int,
     zoomInToken: Int,
     zoomOutToken: Int,
+    snapshotRequestToken: Int = 0,
+    onSnapshotCaptured: (Bitmap) -> Unit = {},
     onBearingChanged: (Double) -> Unit,
     onCameraIdle: (Double, Double, Double, Double, Boolean) -> Unit = { _, _, _, _, _ -> },
     onUserCameraGesture: () -> Unit = {},
@@ -205,6 +208,15 @@ fun BolognaMapView(
     LaunchedEffect(zoomOutToken) {
         if (zoomOutToken == 0) return@LaunchedEffect
         mapRef?.animateCamera(CameraUpdateFactory.zoomOut(), 260)
+    }
+
+    // On-demand pure-map WebGL/GL snapshot capture (no UI chrome)
+    LaunchedEffect(snapshotRequestToken) {
+        if (snapshotRequestToken == 0) return@LaunchedEffect
+        val map = mapRef ?: return@LaunchedEffect
+        map.snapshot { bitmap ->
+            onSnapshotCaptured(bitmap)
+        }
     }
 
     // Zoom into selected Area or Movement (preserving current map rotation!)

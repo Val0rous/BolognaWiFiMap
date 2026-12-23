@@ -306,7 +306,7 @@ export function buildDeepLinkRelativePath(input: DeepLinkSerializeInput): string
   }
 
   if (input.skyline3d) {
-    params.set("3d", "1");
+    params.set("3d", "true");
   }
 
   const bearing = input.camera.bearing !== undefined ? normalizeBearing(input.camera.bearing) : 0;

@@ -101,9 +101,8 @@ struct TopBarView: View {
     let state: BolognaUiState
     let isDark: Bool
     let isDesktopLayout: Bool
-    let shareUrl: URL
-    let shareTitle: String
     let onOpenGuide: () -> Void
+    let onShare: () -> Void
     let onOpenSettings: () -> Void
     let onOpenOpenData: () -> Void
 
@@ -128,7 +127,7 @@ struct TopBarView: View {
                 Spacer(minLength: 4)
 
                 if isDesktopLayout {
-                    ShareLink(item: shareUrl, subject: Text(shareTitle)) {
+                    Button(action: onShare) {
                         Image(systemName: "square.and.arrow.up")
                             .font(.system(size: 15, weight: .medium))
                             .foregroundStyle(.primary)

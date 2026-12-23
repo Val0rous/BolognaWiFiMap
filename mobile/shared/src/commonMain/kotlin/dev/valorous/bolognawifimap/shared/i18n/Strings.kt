@@ -247,6 +247,11 @@ data class AppStrings(
     val shareButton: String,
     val shareMapTooltip: String,
     val shareDetailsTooltip: String,
+    val shareModalTitle: String,
+    val shareLinkLabel: String,
+    val shareCopyLinkLabel: String,
+    val shareImageLabel: String,
+    val shareRendering: String,
     val shareCopied: String,
 ) {
     fun viewName(view: ViewType): String = when (view) {
@@ -541,6 +546,11 @@ object Strings {
         shareButton = "Share",
         shareMapTooltip = "Share current map view",
         shareDetailsTooltip = "Share link",
+        shareModalTitle = "Share view",
+        shareLinkLabel = "Share link",
+        shareCopyLinkLabel = "Copy link",
+        shareImageLabel = "Share snapshot",
+        shareRendering = "Preparing snapshot...",
         shareCopied = "Link copied to clipboard",
     )
 
@@ -770,6 +780,11 @@ object Strings {
         shareButton = "Condividi",
         shareMapTooltip = "Condividi vista mappa",
         shareDetailsTooltip = "Condividi link",
+        shareModalTitle = "Condividi vista",
+        shareLinkLabel = "Condividi link",
+        shareCopyLinkLabel = "Copia link",
+        shareImageLabel = "Condividi istantanea",
+        shareRendering = "Preparazione istantanea...",
         shareCopied = "Link copiato negli appunti",
     )
 }

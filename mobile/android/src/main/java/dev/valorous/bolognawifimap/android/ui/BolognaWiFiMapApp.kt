@@ -1,6 +1,6 @@
 package dev.valorous.bolognawifimap.android.ui
 
-import android.content.Intent
+import android.graphics.Bitmap
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -19,10 +19,10 @@ import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import dev.valorous.bolognawifimap.android.ui.components.BottomDock
 import dev.valorous.bolognawifimap.android.ui.components.DateTimePickerModal
@@ -33,11 +33,17 @@ import dev.valorous.bolognawifimap.android.ui.components.LayerControlsRail
 import dev.valorous.bolognawifimap.android.ui.components.LegalModal
 import dev.valorous.bolognawifimap.android.ui.components.OpenDataModal
 import dev.valorous.bolognawifimap.android.ui.components.SettingsModal
+import dev.valorous.bolognawifimap.android.ui.components.ShareModal
 import dev.valorous.bolognawifimap.android.ui.components.TopBar
 import dev.valorous.bolognawifimap.android.ui.components.WeatherModal
+import dev.valorous.bolognawifimap.android.ui.components.renderEnhancedSnapshot
 import dev.valorous.bolognawifimap.android.ui.map.BolognaMapView
+import dev.valorous.bolognawifimap.shared.math.SnapshotMeta
 import dev.valorous.bolognawifimap.shared.state.BolognaMapStore
 import dev.valorous.bolognawifimap.shared.state.BolognaUiState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun BolognaWiFiMapApp(
@@ -45,22 +51,24 @@ fun BolognaWiFiMapApp(
     state: BolognaUiState,
     isDark: Boolean,
 ) {
-    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var mapBearing by remember { mutableDoubleStateOf(0.0) }
     var resetNorthToken by remember { mutableIntStateOf(0) }
     var requestedBearing by remember { mutableStateOf<Double?>(null) }
     var requestedBearingToken by remember { mutableIntStateOf(0) }
     var zoomInToken by remember { mutableIntStateOf(0) }
     var zoomOutToken by remember { mutableIntStateOf(0) }
+    var snapshotRequestToken by remember { mutableIntStateOf(0) }
+    var shareSnapshotMeta by remember { mutableStateOf<SnapshotMeta?>(null) }
+    var shareSnapshotBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var isRenderingSnapshot by remember { mutableStateOf(false) }
 
     fun shareCurrentState() {
-        val payload = store.buildSharePayload()
-        val sendIntent = Intent(Intent.ACTION_SEND).apply {
-            type = "text/plain"
-            putExtra(Intent.EXTRA_SUBJECT, payload.title)
-            putExtra(Intent.EXTRA_TEXT, payload.url)
-        }
-        context.startActivity(Intent.createChooser(sendIntent, state.strings.shareButton))
+        shareSnapshotMeta = store.buildSnapshotMeta()
+        shareSnapshotBitmap = null
+        isRenderingSnapshot = true
+        store.openShareModal()
+        snapshotRequestToken += 1
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -76,6 +84,18 @@ fun BolognaWiFiMapApp(
             requestedBearingToken = requestedBearingToken,
             zoomInToken = zoomInToken,
             zoomOutToken = zoomOutToken,
+            snapshotRequestToken = snapshotRequestToken,
+            onSnapshotCaptured = { rawBmp ->
+                val activeMeta = shareSnapshotMeta ?: store.buildSnapshotMeta()
+                val activeView = state.view
+                scope.launch {
+                    val composed = withContext(Dispatchers.Default) {
+                        runCatching { renderEnhancedSnapshot(rawBmp, activeMeta, activeView) }.getOrNull()
+                    }
+                    shareSnapshotBitmap = composed
+                    isRenderingSnapshot = false
+                }
+            },
             onBearingChanged = { mapBearing = it },
             onCameraIdle = { lat, lon, zoom, bearing, persist ->
                 store.updateLiveCamera(lat, lon, zoom, bearing, persist)
@@ -202,6 +222,20 @@ fun BolognaWiFiMapApp(
         }
         if (state.showWeatherModal) {
             WeatherModal(store = store, state = state, isDark = isDark)
+        }
+        if (state.showShareModal) {
+            ShareModal(
+                state = state,
+                meta = shareSnapshotMeta ?: store.buildSnapshotMeta(),
+                snapshotBitmap = shareSnapshotBitmap,
+                isRendering = isRenderingSnapshot,
+                isDark = isDark,
+                onDismiss = {
+                    store.closeShareModal()
+                    shareSnapshotBitmap = null
+                    isRenderingSnapshot = false
+                },
+            )
         }
         if (state.showLegal) {
             LegalModal(store = store, state = state, isDark = isDark)

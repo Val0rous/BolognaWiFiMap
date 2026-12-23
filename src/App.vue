@@ -19,6 +19,7 @@ import BottomSheet from "@/components/BottomSheet.vue";
 import SettingsModal from "@/components/SettingsModal.vue";
 import OpenDataModal from "@/components/OpenDataModal.vue";
 import WeatherModal from "@/components/WeatherModal.vue";
+import ShareModal from "@/components/ShareModal.vue";
 import GuideModal from "@/components/GuideModal.vue";
 import InstallBanner from "@/components/InstallBanner.vue";
 import InstallModal from "@/components/InstallModal.vue";
@@ -37,14 +38,23 @@ import {
   parseDeepLink,
   type DeepLinkCamera,
 } from "@/utils/deepLink";
+import {
+  buildSnapshotFilename,
+  renderEnhancedSnapshot,
+  type SnapshotMeta,
+} from "@/utils/snapshot";
 import { isBottomSheetSurfaceActive } from "@/utils/theme";
 import { isInstallModalOpen } from "@/utils/pwa";
 import {
   calculateDate,
   dateHourToEpochMs,
   formatClockTime,
+  formatClockTimeAmPm,
+  formatDurationSeconds,
   getCurrentTime,
   getLatestExpectedDate,
+  sampleHourlyMedian,
+  sampleHourlyValue,
 } from "@/utils/utils";
 import {
   fetchAreas,
@@ -117,6 +127,7 @@ watch(maps, (nextStyle) => {
 const isSettingsOpen = ref(false);
 const isOpenDataOpen = ref(false);
 const isWeatherOpen = ref(false);
+const isShareOpen = ref(false);
 const isLegalOpen = ref(initialLegalTab !== null);
 const legalTab = ref<LegalTab>(initialLegalTab ?? "privacy");
 const isGuideOpen = ref(initialLegalTab === null && initialDeepLink === null && !hasSeenGuide());
@@ -285,6 +296,7 @@ watchEffect(() => {
     isSettingsOpen.value ||
     isOpenDataOpen.value ||
     isWeatherOpen.value ||
+    isShareOpen.value ||
     isGuideOpen.value ||
     isLegalOpen.value ||
     isInstallModalOpen.value;
@@ -616,29 +628,247 @@ function buildShareTitle(): string {
   return `${t("app.title")} · ${viewTitle} (${dateFmt}, ${timeFmt})`;
 }
 
+const shareModalUrl = ref("");
+const shareModalTitle = ref("");
+const sharePreviewDataUrl = ref<string | null>(null);
+const shareSnapshotBlob = ref<Blob | null>(null);
+const isRenderingSnapshot = ref(false);
+let shareRenderSeq = 0;
+
+const canNativeShareLink = computed(() => {
+  if (typeof window === "undefined" || typeof navigator === "undefined") return false;
+  const isTouchDevice =
+    window.matchMedia("(pointer: coarse)").matches || window.innerWidth < 960;
+  return isTouchDevice && typeof navigator.share === "function";
+});
+
+const canNativeShareImage = computed(() => {
+  if (!canNativeShareLink.value || typeof navigator.canShare !== "function") return false;
+  try {
+    const probe = new File([new Uint8Array(1)], "preview.png", { type: "image/png" });
+    return navigator.canShare({ files: [probe] });
+  } catch {
+    return false;
+  }
+});
+
+const canCopyImage = computed(
+  () =>
+    typeof navigator !== "undefined" &&
+    typeof navigator.clipboard?.write === "function" &&
+    typeof ClipboardItem !== "undefined"
+);
+
+function buildSnapshotMeta(url: string, shareTitle: string): SnapshotMeta {
+  const viewLabel = (() => {
+    switch (view.value) {
+      case View.Crowding:
+        return t("views.crowding");
+      case View.Attendance:
+        return t("views.attendance");
+      case View.Movements:
+        return t("views.movements");
+      case View.Medians:
+        return t("views.medians");
+      default:
+        return t("views.areas");
+    }
+  })();
+
+  const dObj = new Date(`${date.value}T12:00:00Z`);
+  const dateFmt = Number.isNaN(dObj.getTime())
+    ? date.value
+    : new Intl.DateTimeFormat(intlLocale.value, {
+        weekday: "short",
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+        timeZone: "UTC",
+      }).format(dObj);
+  const timeFmt = formatClockTimeAmPm(hour.value, minute.value, settings.use24HourTime);
+  const fullDateTime = `${dateFmt} · ${timeFmt}`;
+  const interp = settings.dataMode === "interpolated";
+  const nextDate = hour.value === 23 && interp && minute.value > 0 ? calculateDate(date.value, 1) : null;
+
+  let headline = "";
+  let kpiLine: string | null = null;
+  let dateTimeLine = "";
+
+  if (selectedMovement.value) {
+    const { fromId, toId } = selectedMovement.value;
+    const fromName = areas.value.find((a) => a.zone_id === fromId)?.zone_name ?? fromId;
+    const toName = areas.value.find((a) => a.zone_id === toId)?.zone_name ?? toId;
+    headline = `${fromName} → ${toName}`;
+
+    const passVal = sampleHourlyValue(
+      movements.value[date.value]?.[fromId]?.[toId],
+      hour.value,
+      minute.value,
+      interp,
+      nextDate ? movements.value[nextDate]?.[fromId]?.[toId]?.[0] : undefined
+    );
+    const medVal = sampleHourlyMedian(
+      medians.value[date.value]?.[fromId]?.[toId],
+      hour.value,
+      minute.value,
+      interp,
+      nextDate ? medians.value[nextDate]?.[fromId]?.[toId]?.[0] : undefined
+    );
+    const pass = Number.isFinite(passVal) && passVal > 0 ? Math.round(passVal) : 0;
+    const med = Number.isFinite(medVal) && medVal > 0 ? Math.round(medVal) : 0;
+    if (pass > 0 && med > 0) {
+      kpiLine = `${pass} ${t("sheet.passengers").toLowerCase()} · ${formatDurationSeconds(med)}`;
+    } else if (pass > 0) {
+      kpiLine = `${pass} ${t("sheet.passengers").toLowerCase()}`;
+    } else if (med > 0) {
+      kpiLine = formatDurationSeconds(med);
+    }
+    dateTimeLine = fullDateTime;
+  } else if (selectedAreaId.value) {
+    const zId = selectedAreaId.value;
+    headline = areas.value.find((a) => a.zone_id === zId)?.zone_name ?? zId;
+
+    const crowdVal = sampleHourlyValue(
+      crowding.value[date.value]?.[zId],
+      hour.value,
+      minute.value,
+      interp,
+      nextDate ? crowding.value[nextDate]?.[zId]?.[0] : undefined
+    );
+    const attVal = sampleHourlyValue(
+      attendance.value[date.value]?.[zId],
+      hour.value,
+      minute.value,
+      interp,
+      nextDate ? attendance.value[nextDate]?.[zId]?.[0] : undefined
+    );
+    const crowd = Number.isFinite(crowdVal) && crowdVal > 0 ? Math.round(crowdVal) : 0;
+    const att = Number.isFinite(attVal) && attVal > 0 ? Math.round(attVal) : 0;
+
+    if (view.value === View.Crowding) {
+      if (crowd > 0 && att > 0) {
+        kpiLine = `${crowd} ${t("sheet.crowding").toLowerCase()} · ${att} ${t("sheet.attendance").toLowerCase()}`;
+      } else if (crowd > 0) {
+        kpiLine = `${crowd} ${t("sheet.crowding").toLowerCase()}`;
+      }
+    } else if (view.value === View.Attendance) {
+      if (att > 0 && crowd > 0) {
+        kpiLine = `${att} ${t("sheet.attendance").toLowerCase()} · ${crowd} ${t("sheet.crowding").toLowerCase()}`;
+      } else if (att > 0) {
+        kpiLine = `${att} ${t("sheet.attendance").toLowerCase()}`;
+      }
+    } else if (view.value === View.Movements || view.value === View.Medians) {
+      const daily = movements.value[date.value];
+      const nextDay = nextDate ? movements.value[nextDate] : undefined;
+      let inflow = 0;
+      let outflow = 0;
+      if (daily) {
+        for (const fId of Object.keys(daily)) {
+          const dests = daily[fId];
+          if (!dests) continue;
+          if (fId === zId) {
+            for (const tId of Object.keys(dests)) {
+              if (tId === fId) continue;
+              const v = sampleHourlyValue(
+                dests[tId],
+                hour.value,
+                minute.value,
+                interp,
+                nextDay?.[fId]?.[tId]?.[0]
+              );
+              if (Number.isFinite(v) && v > 0) outflow += v;
+            }
+          } else if (dests[zId]) {
+            const v = sampleHourlyValue(
+              dests[zId],
+              hour.value,
+              minute.value,
+              interp,
+              nextDay?.[fId]?.[zId]?.[0]
+            );
+            if (Number.isFinite(v) && v > 0) inflow += v;
+          }
+        }
+      }
+      if (inflow + outflow > 0) {
+        const net = Math.round(inflow - outflow);
+        const netStr = net > 0 ? `+${net}` : `${net}`;
+        kpiLine = `${t("sheet.netFlow")} ${netStr} · ${Math.round(inflow)} ${t("sheet.inflow").toLowerCase()} / ${Math.round(outflow)} ${t("sheet.outflow").toLowerCase()}`;
+      }
+    } else {
+      if (crowd > 0 && att > 0) {
+        kpiLine = `${crowd} ${t("sheet.crowding").toLowerCase()} · ${att} ${t("sheet.attendance").toLowerCase()}`;
+      } else if (crowd > 0) {
+        kpiLine = `${crowd} ${t("sheet.crowding").toLowerCase()}`;
+      } else if (att > 0) {
+        kpiLine = `${att} ${t("sheet.attendance").toLowerCase()}`;
+      }
+    }
+    dateTimeLine = view.value === View.Areas ? "Bologna" : fullDateTime;
+  } else {
+    if (view.value === View.Areas) {
+      headline = "Bologna";
+      kpiLine = areas.value.length > 0 ? `${areas.value.length} ${t("views.areas").toLowerCase()}` : null;
+      dateTimeLine = "";
+    } else {
+      headline = fullDateTime;
+      kpiLine = null;
+      dateTimeLine = "Bologna";
+    }
+  }
+
+  const w = view.value === View.Areas ? null : activeWeather.value;
+  return {
+    url,
+    shareTitle,
+    view: view.value,
+    viewLabel,
+    headline,
+    kpiLine,
+    dateTimeLine,
+    weatherTemp: w?.tempLabel ?? null,
+    weatherCondition: w ? t(`weather.${w.labelKey}`) : null,
+    aqiValue: w?.aqi ?? null,
+    aqiColorHex: w?.aqiColorHex ?? null,
+  };
+}
+
 async function handleShare() {
   const url = buildCanonicalShareUrl(getSerializeInput());
   const title = buildShareTitle();
   syncUrlNow();
 
-  // Prefer native share sheet on mobile/touch devices that support Web Share API
-  const isTouchDevice =
-    typeof window !== "undefined" &&
-    (window.matchMedia("(pointer: coarse)").matches || window.innerWidth < 960);
+  shareModalUrl.value = url;
+  shareModalTitle.value = title;
+  sharePreviewDataUrl.value = null;
+  shareSnapshotBlob.value = null;
+  isRenderingSnapshot.value = true;
+  isShareOpen.value = true;
 
-  if (isTouchDevice && typeof navigator !== "undefined" && typeof navigator.share === "function") {
-    try {
-      await navigator.share({ title, url });
-      return;
-    } catch (err) {
-      if ((err as DOMException)?.name === "AbortError") return;
-      // Fall through to clipboard copy if share API rejects
+  const seq = ++shareRenderSeq;
+  try {
+    const rawCanvas = await mapViewRef.value?.captureMapCanvas();
+    if (seq !== shareRenderSeq || !rawCanvas) return;
+    const meta = buildSnapshotMeta(url, title);
+    const rendered = await renderEnhancedSnapshot(rawCanvas, meta);
+    if (seq !== shareRenderSeq) return;
+    sharePreviewDataUrl.value = rendered.dataUrl;
+    shareSnapshotBlob.value = rendered.blob;
+  } catch {
+    // Preview stays unavailable; user can still share or copy the deep link
+  } finally {
+    if (seq === shareRenderSeq) {
+      isRenderingSnapshot.value = false;
     }
   }
+}
 
+async function handleCopyShareLink() {
+  const url = shareModalUrl.value || buildCanonicalShareUrl(getSerializeInput());
   try {
     if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
       await navigator.clipboard.writeText(url);
+      isShareOpen.value = false;
       showShareToast(t("share.copied"));
       return;
     }
@@ -655,10 +885,87 @@ async function handleShare() {
     ta.select();
     document.execCommand("copy");
     document.body.removeChild(ta);
+    isShareOpen.value = false;
     showShareToast(t("share.copied"));
   } catch {
     showShareToast(t("share.copyFailed"), true);
   }
+}
+
+async function handleNativeShareLink() {
+  const url = shareModalUrl.value || buildCanonicalShareUrl(getSerializeInput());
+  const title = shareModalTitle.value || buildShareTitle();
+  if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+    try {
+      await navigator.share({ title, url });
+      isShareOpen.value = false;
+      return;
+    } catch (err) {
+      if ((err as DOMException)?.name === "AbortError") return;
+    }
+  }
+  await handleCopyShareLink();
+}
+
+async function handleShareSnapshotImage() {
+  const blob = shareSnapshotBlob.value;
+  if (!blob) return;
+  const filename = buildSnapshotFilename(view.value, date.value);
+  const file = new File([blob], filename, { type: "image/png" });
+  if (
+    typeof navigator !== "undefined" &&
+    typeof navigator.share === "function" &&
+    typeof navigator.canShare === "function" &&
+    navigator.canShare({ files: [file] })
+  ) {
+    try {
+      await navigator.share({
+        title: shareModalTitle.value,
+        text: shareModalUrl.value,
+        files: [file],
+      });
+      isShareOpen.value = false;
+      return;
+    } catch (err) {
+      if ((err as DOMException)?.name === "AbortError") return;
+    }
+  }
+  handleSaveSnapshotImage();
+}
+
+function handleSaveSnapshotImage() {
+  const blob = shareSnapshotBlob.value;
+  if (!blob) return;
+  const objectUrl = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = objectUrl;
+  a.download = buildSnapshotFilename(view.value, date.value);
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1500);
+  isShareOpen.value = false;
+  showShareToast(t("share.imageSaved"));
+}
+
+async function handleCopySnapshotImage() {
+  const blob = shareSnapshotBlob.value;
+  if (!blob) return;
+  try {
+    if (
+      typeof navigator !== "undefined" &&
+      typeof navigator.clipboard?.write === "function" &&
+      typeof ClipboardItem !== "undefined"
+    ) {
+      await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+      isShareOpen.value = false;
+      showShareToast(t("share.imageCopied"));
+      return;
+    }
+  } catch {
+    // Fall back to direct file save if browser blocks image clipboard
+  }
+  handleSaveSnapshotImage();
 }
 
 // Detect if the active date failed to load or has no data for the active view (or hasn't been published yet)
@@ -1162,7 +1469,7 @@ onBeforeUnmount(() => {
   />
 
   <InstallBanner
-    :suppressed="isGuideOpen || isSettingsOpen || isOpenDataOpen || isWeatherOpen || isLegalOpen || hasSelection"
+    :suppressed="isGuideOpen || isSettingsOpen || isOpenDataOpen || isWeatherOpen || isShareOpen || isLegalOpen || hasSelection"
   />
 
   <main>
@@ -1261,6 +1568,22 @@ onBeforeUnmount(() => {
       :selected-minute="minute"
       @close="isWeatherOpen = false"
       @select-hour="handleHourFromChart"
+    />
+    <ShareModal
+      :open="isShareOpen"
+      :url="shareModalUrl"
+      :title="shareModalTitle"
+      :preview-data-url="sharePreviewDataUrl"
+      :is-rendering="isRenderingSnapshot"
+      :can-native-share-image="canNativeShareImage"
+      :can-native-share-link="canNativeShareLink"
+      :can-copy-image="canCopyImage"
+      @close="isShareOpen = false"
+      @share-image="handleShareSnapshotImage"
+      @save-image="handleSaveSnapshotImage"
+      @copy-image="handleCopySnapshotImage"
+      @share-link="handleNativeShareLink"
+      @copy-link="handleCopyShareLink"
     />
     <GuideModal
       :open="isGuideOpen"

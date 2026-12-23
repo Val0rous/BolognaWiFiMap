@@ -12,6 +12,10 @@ struct ContentView: View {
     @State private var zoomOutToken: Int = 0
     @State private var requestedBearing: Double? = nil
     @State private var requestedBearingToken: Int = 0
+    @State private var snapshotRequestToken: Int = 0
+    @State private var shareSnapshotMeta: SnapshotMeta? = nil
+    @State private var shareSnapshotImage: UIImage? = nil
+    @State private var isRenderingSnapshot: Bool = false
 
     private var isDark: Bool {
         switch bridge.state.settings.theme {
@@ -26,13 +30,18 @@ struct ContentView: View {
         ProcessInfo.processInfo.isiOSAppOnMac || horizontalSizeClass == .regular
     }
 
+    private func openShareSheet() {
+        shareSnapshotMeta = bridge.store.buildSnapshotMeta()
+        shareSnapshotImage = nil
+        isRenderingSnapshot = true
+        bridge.store.openShareModal()
+        snapshotRequestToken += 1
+    }
+
     var body: some View {
         let state = bridge.state
         let store = bridge.store
         let accent = ViewTheme.accent(for: state.view, dark: isDark)
-        let sharePayload = store.buildSharePayload()
-        let shareUrl = URL(string: sharePayload.url) ?? URL(string: DeepLink.shared.CANONICAL_ORIGIN)!
-        let shareTitle = sharePayload.title
 
         ZStack {
             // Full-bleed edge-to-edge native MapLibre surface (Metal GPU)
@@ -45,6 +54,18 @@ struct ContentView: View {
                 zoomOutToken: zoomOutToken,
                 requestedBearing: requestedBearing,
                 requestedBearingToken: requestedBearingToken,
+                snapshotRequestToken: snapshotRequestToken,
+                onSnapshotCaptured: { rawImage in
+                    let activeMeta = shareSnapshotMeta ?? store.buildSnapshotMeta()
+                    let activeView = state.view
+                    DispatchQueue.global(qos: .userInitiated).async {
+                        let composed = renderEnhancedSnapshot(base: rawImage, meta: activeMeta, view: activeView)
+                        DispatchQueue.main.async {
+                            shareSnapshotImage = composed
+                            isRenderingSnapshot = false
+                        }
+                    }
+                },
                 onBearingChanged: { bearing = $0 },
                 onCameraIdle: { lat, lon, zoom, dir, persist in
                     store.updateLiveCamera(lat: lat, lon: lon, zoom: zoom, bearing: dir, persist: persist)
@@ -61,9 +82,8 @@ struct ContentView: View {
                     state: state,
                     isDark: isDark,
                     isDesktopLayout: isDesktopLayout,
-                    shareUrl: shareUrl,
-                    shareTitle: shareTitle,
                     onOpenGuide: { store.openGuide(tab: .guide) },
+                    onShare: { openShareSheet() },
                     onOpenSettings: { store.openSettings() },
                     onOpenOpenData: { store.openOpenData() }
                 )
@@ -76,14 +96,13 @@ struct ContentView: View {
                         isDark: isDark,
                         isDesktopLayout: isDesktopLayout,
                         bearing: bearing,
-                        shareUrl: shareUrl,
-                        shareTitle: shareTitle,
                         onToggleLayerPicker: { store.toggleLayerPicker() },
                         onCloseLayerPicker: { store.closeLayerPicker() },
                         onSelectMapStyle: { store.setMapStyle(style: $0) },
                         onZoomIn: { zoomInToken += 1 },
                         onZoomOut: { zoomOutToken += 1 },
                         onToggle3d: { store.toggle3d() },
+                        onShare: { openShareSheet() },
                         onResetNorth: { resetNorthToken += 1 }
                     )
                 }
@@ -142,8 +161,7 @@ struct ContentView: View {
                                 state: state,
                                 isDark: isDark,
                                 isDesktopPanel: true,
-                                shareUrl: shareUrl,
-                                shareTitle: shareTitle,
+                                onShare: { openShareSheet() },
                                 onClose: { store.clearSelection(restoreCamera: true) }
                             )
                             Spacer()
@@ -167,8 +185,7 @@ struct ContentView: View {
                                 isDesktopPanel: false,
                                 mobileHalfHeight: halfH,
                                 mobileFullHeight: fullH,
-                                shareUrl: shareUrl,
-                                shareTitle: shareTitle,
+                                onShare: { openShareSheet() },
                                 onClose: { store.clearSelection(restoreCamera: true) }
                             )
                         }
@@ -198,6 +215,30 @@ struct ContentView: View {
         }
         .sheet(isPresented: Binding(get: { state.showWeatherModal }, set: { if !$0 { store.closeWeatherModal() } })) {
             WeatherModalSheet(store: store, state: state, isDark: isDark, isDesktopLayout: isDesktopLayout)
+        }
+        .sheet(isPresented: Binding(
+            get: { state.showShareModal },
+            set: {
+                if !$0 {
+                    store.closeShareModal()
+                    shareSnapshotImage = nil
+                    isRenderingSnapshot = false
+                }
+            }
+        )) {
+            ShareModalSheet(
+                state: state,
+                meta: shareSnapshotMeta ?? store.buildSnapshotMeta(),
+                snapshotImage: shareSnapshotImage,
+                isRendering: isRenderingSnapshot,
+                isDark: isDark,
+                isDesktopLayout: isDesktopLayout,
+                onDismiss: {
+                    store.closeShareModal()
+                    shareSnapshotImage = nil
+                    isRenderingSnapshot = false
+                }
+            )
         }
         .sheet(isPresented: Binding(get: { state.showLegal }, set: { if !$0 { store.closeLegal() } })) {
             LegalSheet(store: store, state: state, isDark: isDark)

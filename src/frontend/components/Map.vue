@@ -1263,7 +1263,50 @@ function getCamera(): DeepLinkCamera {
   };
 }
 
-defineExpose({ restorePreviousCamera, getCamera });
+/**
+ * Grab a clean copy of the WebGL MapLibre canvas on demand without enabling
+ * `preserveDrawingBuffer: true` permanently (zero FPS penalty during normal browsing).
+ */
+function captureMapCanvas(): Promise<HTMLCanvasElement | null> {
+  const m = map.value;
+  if (!m) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      try {
+        const src = m.getCanvas();
+        if (!src || src.width === 0 || src.height === 0) {
+          resolve(null);
+          return;
+        }
+        const copy = document.createElement("canvas");
+        copy.width = src.width;
+        copy.height = src.height;
+        const ctx = copy.getContext("2d");
+        if (!ctx) {
+          resolve(null);
+          return;
+        }
+        ctx.drawImage(src, 0, 0);
+        resolve(copy);
+      } catch {
+        resolve(null);
+      }
+    };
+    m.once("render", finish);
+    m.triggerRepaint();
+    window.setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        resolve(null);
+      }
+    }, 1200);
+  });
+}
+
+defineExpose({ restorePreviousCamera, getCamera, captureMapCanvas });
 
 function scheduleFitArea(zoneId: string) {
   captureCameraBeforeFocus();

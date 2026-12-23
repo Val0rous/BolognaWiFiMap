@@ -12,8 +12,7 @@ struct DetailsSheetView: View {
     let isDesktopPanel: Bool
     var mobileHalfHeight: CGFloat = 480
     var mobileFullHeight: CGFloat = 760
-    let shareUrl: URL
-    let shareTitle: String
+    let onShare: () -> Void
     let onClose: () -> Void
 
     @State private var isExpanded: Bool = false
@@ -135,7 +134,7 @@ struct DetailsSheetView: View {
                             .buttonStyle(.plain)
                         }
 
-                        ShareLink(item: shareUrl, subject: Text(shareTitle)) {
+                        Button(action: onShare) {
                             Image(systemName: "square.and.arrow.up")
                                 .font(.system(size: 13.5, weight: .semibold))
                                 .foregroundStyle(.primary)

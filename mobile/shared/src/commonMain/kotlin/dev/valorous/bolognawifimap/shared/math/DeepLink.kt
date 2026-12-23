@@ -4,6 +4,7 @@ import dev.valorous.bolognawifimap.shared.model.ChartRange
 import dev.valorous.bolognawifimap.shared.model.MapStyleType
 import dev.valorous.bolognawifimap.shared.model.SavedMapCamera
 import dev.valorous.bolognawifimap.shared.model.ViewType
+import dev.valorous.bolognawifimap.shared.model.ZoneNetFlow
 import dev.valorous.bolognawifimap.shared.state.BolognaUiState
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -29,9 +30,23 @@ data class SharePayload(
     val title: String,
 )
 
+data class SnapshotMeta(
+    val url: String,
+    val shareTitle: String,
+    val viewLabel: String,
+    val headline: String,
+    val kpiLine: String?,
+    val dateTimeLine: String,
+    val weatherTemp: String?,
+    val weatherCondition: String?,
+    val aqiValue: Int,
+    val aqiColorHex: Long,
+    val watermark: String = "bolognawifimap.valorous.dev",
+)
+
 /**
  * Pure KMP Google Maps-style deep-link parser & serializer shared across Android and iOS:
- * `https://bolognawifimap.valorous.dev/@44.4949,11.3426,14.2z?view=movements&date=2026-06-24&time=21:30&from=12&to=34&style=satellite&3d=1`
+ * `https://bolognawifimap.valorous.dev/@44.4949,11.3426,14.2z?view=movements&date=2026-06-24&time=21:30&from=12&to=34&style=satellite&3d=true`
  */
 object DeepLink {
     const val CANONICAL_ORIGIN = "https://bolognawifimap.valorous.dev"
@@ -307,7 +322,7 @@ object DeepLink {
         }
 
         if (state.settings.is3d) {
-            parts.add("3d=1")
+            parts.add("3d=true")
         }
 
         val normB = normalizeBearing(bearing)
@@ -341,5 +356,133 @@ object DeepLink {
             return s.appTitle
         }
         return "${s.appTitle} · $viewLabel ($dateLabel, $timeLabel)"
+    }
+
+    /**
+     * Build editorial snapshot card metadata shared identically by Android and iOS
+     * (mirroring Web's `src/frontend/utils/snapshot.ts`).
+     */
+    fun buildSnapshotMeta(
+        state: BolognaUiState,
+        zoneNetFlow: ZoneNetFlow? = null,
+    ): SnapshotMeta {
+        val s = state.strings
+        val viewLabel = s.viewName(state.view)
+        val dateLabel = s.formatDisplayDate(state.date)
+        val timeLabel = GeoMath.formatTimeAmPm(state.hour, state.minute, state.use24HourTime)
+        val fullDateTime = "$dateLabel · $timeLabel"
+        val url = buildShareUrl(state)
+        val shareTitle = buildShareTitle(state)
+
+        val nextDate = if (state.hour == 23 && state.interpolated && state.minute > 0) {
+            GeoMath.calculateDate(state.date, 1)
+        } else {
+            null
+        }
+
+        val fromArea = state.selectedFromArea
+        val toArea = state.selectedToArea
+        val area = state.selectedArea
+
+        val headline: String
+        val kpiLine: String?
+        val dateTimeLine: String
+
+        if (fromArea != null && toArea != null) {
+            headline = "${fromArea.zoneName} \u2192 ${toArea.zoneName}"
+            val passVal = GeoMath.sampleHourlyValue(
+                series = state.movementsByDate[state.date]?.get(fromArea.zoneId)?.get(toArea.zoneId),
+                hour = state.hour,
+                minute = state.minute,
+                interpolated = state.interpolated,
+                nextDayHour0 = nextDate?.let { state.movementsByDate[it]?.get(fromArea.zoneId)?.get(toArea.zoneId)?.firstOrNull() },
+            )
+            val medVal = GeoMath.sampleHourlyMedian(
+                series = state.mediansByDate[state.date]?.get(fromArea.zoneId)?.get(toArea.zoneId),
+                hour = state.hour,
+                minute = state.minute,
+                interpolated = state.interpolated,
+                nextDayHour0 = nextDate?.let { state.mediansByDate[it]?.get(fromArea.zoneId)?.get(toArea.zoneId)?.firstOrNull() },
+            )
+            val pass = if (passVal.isFinite() && passVal > 0.0) passVal.roundToInt() else 0
+            val med = if (medVal.isFinite() && medVal > 0.0) medVal.roundToInt() else 0
+            kpiLine = when {
+                pass > 0 && med > 0 -> "$pass ${s.passengers.lowercase()} · ${GeoMath.formatDurationSeconds(med.toDouble())}"
+                pass > 0 -> "$pass ${s.passengers.lowercase()}"
+                med > 0 -> GeoMath.formatDurationSeconds(med.toDouble())
+                else -> null
+            }
+            dateTimeLine = fullDateTime
+        } else if (area != null) {
+            headline = area.zoneName
+            val crowdVal = GeoMath.sampleHourlyValue(
+                series = state.crowdingByDate[state.date]?.get(area.zoneId),
+                hour = state.hour,
+                minute = state.minute,
+                interpolated = state.interpolated,
+                nextDayHour0 = nextDate?.let { state.crowdingByDate[it]?.get(area.zoneId)?.firstOrNull() },
+            )
+            val attVal = GeoMath.sampleHourlyValue(
+                series = state.attendanceByDate[state.date]?.get(area.zoneId),
+                hour = state.hour,
+                minute = state.minute,
+                interpolated = state.interpolated,
+                nextDayHour0 = nextDate?.let { state.attendanceByDate[it]?.get(area.zoneId)?.firstOrNull() },
+            )
+            val crowd = if (crowdVal.isFinite() && crowdVal > 0.0) crowdVal.roundToInt() else 0
+            val att = if (attVal.isFinite() && attVal > 0.0) attVal.roundToInt() else 0
+
+            kpiLine = when (state.view) {
+                ViewType.Crowding -> when {
+                    crowd > 0 && att > 0 -> "$crowd ${s.crowding.lowercase()} · $att ${s.attendance.lowercase()}"
+                    crowd > 0 -> "$crowd ${s.crowding.lowercase()}"
+                    else -> null
+                }
+                ViewType.Attendance -> when {
+                    att > 0 && crowd > 0 -> "$att ${s.attendance.lowercase()} · $crowd ${s.crowding.lowercase()}"
+                    att > 0 -> "$att ${s.attendance.lowercase()}"
+                    else -> null
+                }
+                ViewType.Movements, ViewType.Medians -> {
+                    val nf = zoneNetFlow
+                    if (nf != null && (nf.inflow + nf.outflow) > 0.0) {
+                        val net = (nf.inflow - nf.outflow).roundToInt()
+                        val netStr = if (net > 0) "+$net" else "$net"
+                        "${s.netFlow} $netStr · ${nf.inflow.roundToInt()} ${s.inflow.lowercase()} / ${nf.outflow.roundToInt()} ${s.outflow.lowercase()}"
+                    } else null
+                }
+                ViewType.Areas -> when {
+                    crowd > 0 && att > 0 -> "$crowd ${s.crowding.lowercase()} · $att ${s.attendance.lowercase()}"
+                    crowd > 0 -> "$crowd ${s.crowding.lowercase()}"
+                    att > 0 -> "$att ${s.attendance.lowercase()}"
+                    else -> null
+                }
+            }
+            dateTimeLine = if (state.view == ViewType.Areas) "Bologna" else fullDateTime
+        } else {
+            if (state.view == ViewType.Areas) {
+                headline = "Bologna"
+                kpiLine = if (state.areas.isNotEmpty()) "${state.areas.size} ${s.viewAreas.lowercase()}" else null
+                dateTimeLine = ""
+            } else {
+                headline = fullDateTime
+                kpiLine = null
+                dateTimeLine = "Bologna"
+            }
+        }
+
+        val weather = if (state.view == ViewType.Areas) null else state.activeWeather
+        return SnapshotMeta(
+            url = url,
+            shareTitle = shareTitle,
+            viewLabel = viewLabel,
+            headline = headline,
+            kpiLine = kpiLine,
+            dateTimeLine = dateTimeLine,
+            weatherTemp = weather?.tempLabel,
+            weatherCondition = weather?.conditionLabel,
+            aqiValue = weather?.aqi ?: -1,
+            aqiColorHex = weather?.aqiColorHex ?: 0L,
+        )
     }
 }
