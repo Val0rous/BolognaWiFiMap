@@ -28,26 +28,37 @@ const API_HEADERS: HeadersInit = {
   "X-Bologna-Client": "web",
 };
 
+let metadataInFlight: Promise<DateRangeMetadata | null> | null = null;
+
 /**
  * Fetch available date ranges from the backend (30-min persistent Cache Storage).
  */
-export async function fetchMetadata(): Promise<DateRangeMetadata | null> {
-  const url = "/api/metadata";
-  const cached = await readCachedJson<DateRangeMetadata>(url);
-  if (cached) return cached;
+export function fetchMetadata(): Promise<DateRangeMetadata | null> {
+  if (metadataInFlight) return metadataInFlight;
 
-  try {
-    const response = await fetch(url, { headers: API_HEADERS });
-    const data = (await response.json()) as ApiResponse<DateRangeMetadata>;
-    if (data.success) {
-      void writeCachedJson(url, data.results, CACHE_TTL.METADATA);
-      return data.results;
+  const url = "/api/metadata";
+  metadataInFlight = (async () => {
+    try {
+      const cached = await readCachedJson<DateRangeMetadata>(url);
+      if (cached) return cached;
+
+      const response = await fetch(url, { headers: API_HEADERS });
+      if (!response.ok) return null;
+      const data = (await response.json()) as ApiResponse<DateRangeMetadata>;
+      if (data.success) {
+        void writeCachedJson(url, data.results, CACHE_TTL.METADATA);
+        return data.results;
+      }
+      console.error("Failed to fetch metadata:", data.message);
+    } catch (error) {
+      console.error("Failed to fetch metadata: an error occurred.", error);
+    } finally {
+      metadataInFlight = null;
     }
-    console.error("Failed to fetch metadata:", data.message);
-  } catch (error) {
-    console.error("Failed to fetch metadata: an error occurred.", error);
-  }
-  return null;
+    return null;
+  })();
+
+  return metadataInFlight;
 }
 
 /**

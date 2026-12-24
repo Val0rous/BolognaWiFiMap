@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { cache } from "hono/cache";
 import { cors } from "hono/cors";
 import { areasRoute } from "@backend/api/areas";
 import { crowdingAttendanceRoute } from "@backend/api/crowding_attendance";
@@ -87,6 +88,23 @@ app.use(
   })
 );
 
+// Cloudflare Edge cache (per-PoP, Free plan) for read-only GET API endpoints.
+// Respects each route's Cache-Control `s-maxage` / `max-age` header and skips POST, /api/health, and /api/sync.
+const edgeCache = cache({
+  cacheName: "bwfm-edge-v1",
+  wait: false,
+});
+
+for (const path of [
+  "/api/metadata",
+  "/api/areas",
+  "/api/crowding_attendance",
+  "/api/movements",
+]) {
+  app.get(path, edgeCache);
+}
+
+
 // Core translated API routes (mirroring legacy PHP endpoints) + precomputed yearly stats
 app.route("/api/areas", areasRoute);
 app.route("/api/crowding_attendance", crowdingAttendanceRoute);
@@ -117,6 +135,7 @@ app.get("/api/metadata", async (c) => {
   try {
     const db = DatabaseHelper.fromD1(c.env.DB);
     const ranges = await db.getDateRanges();
+    c.header("Cache-Control", "public, max-age=300, s-maxage=1800");
     return c.json<ApiResponse<DateRangeMetadata>>({ success: true, results: ranges });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unknown error";

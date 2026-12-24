@@ -69,22 +69,30 @@ async function main() {
 
   console.log(`Checking remote D1 (${DB_NAME}) backfill progress...`);
 
-  const [caCountRow] = queryRemoteD1<{ count: number; min_date: string | null }>(
-    "SELECT COUNT(*) AS count, MIN(date) AS min_date FROM crowding_attendance"
+  const caByDate = queryRemoteD1<{ date: string; cnt: number }>(
+    "SELECT date, COUNT(*) AS cnt FROM crowding_attendance GROUP BY date ORDER BY date"
   );
-  const [movCountRow] = queryRemoteD1<{ count: number; min_date: string | null }>(
-    "SELECT COUNT(*) AS count, MIN(date) AS min_date FROM movements"
+  const movByDate = queryRemoteD1<{ date: string; cnt: number }>(
+    "SELECT date, COUNT(*) AS cnt FROM movements GROUP BY date ORDER BY date"
   );
   const [areaCountRow] = queryRemoteD1<{ count: number }>(
     "SELECT COUNT(*) AS count FROM areas"
   );
 
-  const remoteCaCount = Number(caCountRow?.count ?? 0);
-  const remoteMovCount = Number(movCountRow?.count ?? 0);
+  const remoteCaCounts = new Map(caByDate.map((r) => [r.date, Number(r.cnt)]));
+  const remoteMovCounts = new Map(movByDate.map((r) => [r.date, Number(r.cnt)]));
+
+  const remoteCaCount = caByDate.reduce((sum, r) => sum + Number(r.cnt), 0);
+  const remoteMovCount = movByDate.reduce((sum, r) => sum + Number(r.cnt), 0);
   const remoteAreaCount = Number(areaCountRow?.count ?? 0);
+  const remoteCaMinDate = caByDate[0]?.date ?? null;
+  const remoteMovMinDate = movByDate[0]?.date ?? null;
 
   console.log(
-    `Remote D1 state: areas=${remoteAreaCount}, crowding_attendance=${remoteCaCount} (min=${caCountRow?.min_date ?? "none"}), movements=${remoteMovCount} (min=${movCountRow?.min_date ?? "none"})`
+    `Remote D1 state: areas=${remoteAreaCount}, crowding_attendance=${remoteCaCount} (min=${remoteCaMinDate ?? "none"}), movements=${remoteMovCount} (min=${remoteMovMinDate ?? "none"})`
+  );
+  console.log(
+    `Remote dates loaded: crowding_attendance=${remoteCaCounts.size} days, movements=${remoteMovCounts.size} days`
   );
 
   // Fast exit once historical backfill back to 2021 is already complete
@@ -92,28 +100,14 @@ async function main() {
     remoteAreaCount >= 75 &&
     remoteCaCount >= 155_000 &&
     remoteMovCount >= 175_000 &&
-    caCountRow?.min_date &&
-    caCountRow.min_date <= "2021-01-05" &&
-    movCountRow?.min_date &&
-    movCountRow.min_date <= "2021-04-05"
+    remoteCaMinDate &&
+    remoteCaMinDate <= "2021-01-05" &&
+    remoteMovMinDate &&
+    remoteMovMinDate <= "2021-04-05"
   ) {
     console.log("Historical backfill (2021–present) is already complete! Nothing to do.");
     return;
   }
-
-  const remoteCaCounts = new Map(
-    queryRemoteD1<{ date: string; cnt: number }>(
-      "SELECT date, COUNT(*) AS cnt FROM crowding_attendance GROUP BY date"
-    ).map((r) => [r.date, Number(r.cnt)])
-  );
-  const remoteMovCounts = new Map(
-    queryRemoteD1<{ date: string; cnt: number }>(
-      "SELECT date, COUNT(*) AS cnt FROM movements GROUP BY date"
-    ).map((r) => [r.date, Number(r.cnt)])
-  );
-  console.log(
-    `Remote dates loaded: crowding_attendance=${remoteCaCounts.size} days, movements=${remoteMovCounts.size} days`
-  );
 
   // Stage full Bologna OpenData into a temporary local SQLite file
   const stageDbPath = resolve(tmpdir(), `bologna-backfill-${Date.now()}.sqlite`);

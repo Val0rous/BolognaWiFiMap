@@ -178,10 +178,14 @@ export class DatabaseHelper {
   async getDateRanges(): Promise<DateRangeMetadata> {
     const [caRange, movRange] = await Promise.all([
       this.adapter.first<{ min_date: string | null; max_date: string | null }>(
-        "SELECT MIN(date) AS min_date, MAX(date) AS max_date FROM crowding_attendance"
+        `SELECT
+                (SELECT MIN(date) FROM crowding_attendance) AS min_date,
+                (SELECT MAX(date) FROM crowding_attendance) AS max_date`
       ),
       this.adapter.first<{ min_date: string | null; max_date: string | null }>(
-        "SELECT MIN(date) AS min_date, MAX(date) AS max_date FROM movements"
+        `SELECT
+                (SELECT MIN(date) FROM movements) AS min_date,
+                (SELECT MAX(date) FROM movements) AS max_date`
       ),
     ]);
 
