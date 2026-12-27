@@ -18,6 +18,12 @@ import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.isSuccess
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
@@ -31,11 +37,14 @@ private data class CacheEntry(
 )
 
 /**
- * Shared KMP API client talking to `https://bolognawifimap.valorous.dev` with
- * persistent disk caching matching the Web app's exact per-endpoint TTLs.
+ * Shared KMP API client talking to `https://bolognawifimap.valorous.dev` (D1 API) and
+ * `https://bologna-stats.valorous.dev` (direct R2 CDN for yearly rollups, weekday profiles & weather,
+ * with automatic `/api/yearly` fallback) with in-flight request deduplication and persistent disk
+ * caching aligned to the Worker's 06:00 / 09:30 UTC cron schedule.
  */
 class BolognaApiClient(
     private val baseUrl: String = PROD_BASE_URL,
+    private val statsBaseUrl: String = PROD_STATS_BASE_URL,
     private val http: HttpClient = PlatformContext.createHttpClient(),
     private val cache: DiskCache = PlatformContext.createDiskCache(),
     private val clientHeader: String = PlatformContext.clientHeaderValue,
@@ -43,6 +52,45 @@ class BolognaApiClient(
     private val json = Json {
         ignoreUnknownKeys = true
         isLenient = true
+    }
+
+    private val inFlightMutex = Mutex()
+    private val inFlight = HashMap<String, CompletableDeferred<Any?>>()
+
+    @Suppress("UNCHECKED_CAST")
+    private suspend fun <T> deduplicated(key: String, block: suspend () -> T?): T? {
+        var owner = false
+        val deferred: CompletableDeferred<Any?> = inFlightMutex.withLock {
+            val existing = inFlight[key]
+            if (existing != null) {
+                existing
+            } else {
+                owner = true
+                CompletableDeferred<Any?>().also { inFlight[key] = it }
+            }
+        }
+        if (!owner) {
+            return deferred.await() as T?
+        }
+        return try {
+            val result = block()
+            deferred.complete(result)
+            result
+        } catch (ce: CancellationException) {
+            deferred.complete(null)
+            throw ce
+        } catch (_: Throwable) {
+            deferred.complete(null)
+            null
+        } finally {
+            withContext(NonCancellable) {
+                inFlightMutex.withLock {
+                    if (inFlight[key] === deferred) {
+                        inFlight.remove(key)
+                    }
+                }
+            }
+        }
     }
 
     private fun <T> readCache(key: String, serializer: KSerializer<T>): T? {
@@ -72,9 +120,9 @@ class BolognaApiClient(
         }
     }
 
-    private suspend fun getText(path: String): String? {
+    private suspend fun getUrlText(url: String): String? {
         return runCatching {
-            val response = http.get("$baseUrl$path") {
+            val response = http.get(url) {
                 header("X-Bologna-Client", clientHeader)
                 header("Referer", "$baseUrl/")
             }
@@ -83,166 +131,239 @@ class BolognaApiClient(
         }.getOrNull()
     }
 
+    private suspend fun getText(path: String): String? = getUrlText("$baseUrl$path")
+
+    /**
+     * Fetch raw unwrapped JSON directly from `bologna-stats.valorous.dev` (0 Worker calls, 0 D1 reads),
+     * falling back transparently to `$baseUrl/api/yearly?...` on HTTP 404, outdated schema, or network error.
+     */
+    private suspend fun <T> fetchStatsWithFallback(
+        r2Path: String,
+        fallbackPath: String,
+        serializer: KSerializer<T>,
+        isValidDirect: (T) -> Boolean,
+        isValidFallback: (T) -> Boolean = isValidDirect,
+    ): T? {
+        val trimmedStats = statsBaseUrl.trimEnd('/')
+        if (trimmedStats.isNotEmpty()) {
+            val directText = getUrlText("$trimmedStats/$r2Path")
+            if (directText != null) {
+                val directPayload = runCatching {
+                    json.decodeFromString(serializer, directText)
+                }.getOrNull()
+                if (directPayload != null && isValidDirect(directPayload)) {
+                    return directPayload
+                }
+            }
+        }
+
+        val fallbackText = getText(fallbackPath) ?: return null
+        val env = runCatching {
+            json.decodeFromString(ApiEnvelope.serializer(serializer), fallbackText)
+        }.getOrNull() ?: return null
+        return env.results?.takeIf { env.success && isValidFallback(it) }
+    }
+
     suspend fun fetchMetadata(): DateRangeMetadata? {
         val key = "/api/metadata"
-        readCache(key, DateRangeMetadata.serializer())?.let { return it }
+        return deduplicated(key) {
+            readCache(key, DateRangeMetadata.serializer())?.let { return@deduplicated it }
 
-        val text = getText(key) ?: return null
-        val env = runCatching {
-            json.decodeFromString(ApiEnvelope.serializer(DateRangeMetadata.serializer()), text)
-        }.getOrNull() ?: return null
+            val text = getText(key) ?: return@deduplicated null
+            val env = runCatching {
+                json.decodeFromString(ApiEnvelope.serializer(DateRangeMetadata.serializer()), text)
+            }.getOrNull() ?: return@deduplicated null
 
-        val result = env.results?.takeIf { env.success } ?: return null
-        writeCache(key, result, DateRangeMetadata.serializer(), TTL_METADATA)
-        return result
+            val result = env.results?.takeIf { env.success } ?: return@deduplicated null
+            val ttl = GeoMath.msUntilNextSyncUtc(PlatformContext.nowEpochMs(), GeoMath.SYNC_WINDOWS_MAIN)
+            writeCache(key, result, DateRangeMetadata.serializer(), ttl)
+            result
+        }
     }
 
     suspend fun fetchAreas(): List<Area>? {
         val key = "/api/areas"
         val listSer = ListSerializer(Area.serializer())
-        readCache(key, listSer)?.takeIf { it.isNotEmpty() }?.let { return it }
+        return deduplicated(key) {
+            readCache(key, listSer)?.takeIf { it.isNotEmpty() }?.let { return@deduplicated it }
 
-        val text = getText(key) ?: return null
-        val env = runCatching {
-            json.decodeFromString(ApiEnvelope.serializer(listSer), text)
-        }.getOrNull() ?: return null
+            val text = getText(key) ?: return@deduplicated null
+            val env = runCatching {
+                json.decodeFromString(ApiEnvelope.serializer(listSer), text)
+            }.getOrNull() ?: return@deduplicated null
 
-        val result = env.results?.takeIf { env.success && it.isNotEmpty() } ?: return null
-        writeCache(key, result, listSer, TTL_AREAS)
-        return result
+            val result = env.results?.takeIf { env.success && it.isNotEmpty() } ?: return@deduplicated null
+            writeCache(key, result, listSer, TTL_AREAS)
+            result
+        }
     }
 
     suspend fun fetchCrowdingAttendance(date: String): CrowdingAttendance? {
         val key = "/api/crowding_attendance?date=$date"
-        readCache(key, CrowdingAttendance.serializer())?.let { return it }
+        return deduplicated(key) {
+            readCache(key, CrowdingAttendance.serializer())?.let { return@deduplicated it }
 
-        val text = getText(key) ?: return null
-        val env = runCatching {
-            json.decodeFromString(ApiEnvelope.serializer(CrowdingAttendance.serializer()), text)
-        }.getOrNull() ?: return null
+            val text = getText(key) ?: return@deduplicated null
+            val env = runCatching {
+                json.decodeFromString(ApiEnvelope.serializer(CrowdingAttendance.serializer()), text)
+            }.getOrNull() ?: return@deduplicated null
 
-        val result = env.results?.takeIf { env.success } ?: return null
-        val hasData = result.crowding.isNotEmpty() || result.attendance.isNotEmpty()
-        val historical = GeoMath.isHistoricalDate(date, PlatformContext.nowEpochMs())
-        if (hasData || historical) {
-            val ttl = if (historical) TTL_HISTORICAL_DAY else TTL_RECENT_DAY
-            writeCache(key, result, CrowdingAttendance.serializer(), ttl)
+            val result = env.results?.takeIf { env.success } ?: return@deduplicated null
+            val now = PlatformContext.nowEpochMs()
+            val hasData = result.crowding.isNotEmpty() || result.attendance.isNotEmpty()
+            val historical = GeoMath.isHistoricalDate(date, now)
+            if (hasData) {
+                val ttl = if (historical) TTL_HISTORICAL_DAY else GeoMath.msUntilNextSyncUtc(now, GeoMath.SYNC_WINDOWS_MAIN)
+                writeCache(key, result, CrowdingAttendance.serializer(), ttl)
+            } else if (historical) {
+                writeCache(key, result, CrowdingAttendance.serializer(), GeoMath.msUntilNextSyncUtc(now, GeoMath.SYNC_WINDOWS_MAIN))
+            }
+            result
         }
-        return result
     }
 
     suspend fun fetchMovements(date: String): MovementsMedians? {
         val key = "/api/movements?date=$date"
-        readCache(key, MovementsMedians.serializer())?.let { return it }
+        return deduplicated(key) {
+            readCache(key, MovementsMedians.serializer())?.let { return@deduplicated it }
 
-        val text = getText(key) ?: return null
-        val env = runCatching {
-            json.decodeFromString(ApiEnvelope.serializer(MovementsMedians.serializer()), text)
-        }.getOrNull() ?: return null
+            val text = getText(key) ?: return@deduplicated null
+            val env = runCatching {
+                json.decodeFromString(ApiEnvelope.serializer(MovementsMedians.serializer()), text)
+            }.getOrNull() ?: return@deduplicated null
 
-        val result = env.results?.takeIf { env.success } ?: return null
-        val hasData = result.totPass.isNotEmpty() || result.percentile50.isNotEmpty()
-        val historical = GeoMath.isHistoricalDate(date, PlatformContext.nowEpochMs())
-        if (hasData || historical) {
-            val ttl = if (historical) TTL_HISTORICAL_DAY else TTL_RECENT_DAY
-            writeCache(key, result, MovementsMedians.serializer(), ttl)
+            val result = env.results?.takeIf { env.success } ?: return@deduplicated null
+            val now = PlatformContext.nowEpochMs()
+            val hasData = result.totPass.isNotEmpty() || result.percentile50.isNotEmpty()
+            val historical = GeoMath.isHistoricalDate(date, now)
+            if (hasData) {
+                val ttl = if (historical) TTL_HISTORICAL_DAY else GeoMath.msUntilNextSyncUtc(now, GeoMath.SYNC_WINDOWS_MAIN)
+                writeCache(key, result, MovementsMedians.serializer(), ttl)
+            } else if (historical) {
+                writeCache(key, result, MovementsMedians.serializer(), GeoMath.msUntilNextSyncUtc(now, GeoMath.SYNC_WINDOWS_MAIN))
+            }
+            result
         }
-        return result
     }
 
     suspend fun fetchYearlyStats(year: Int, slot: String): YearlyStatsPayload? {
         val key = "/api/yearly?year=$year&slot=$slot"
-        readCache(key, YearlyStatsPayload.serializer())?.takeIf { it.pairs != null }?.let { return it }
+        return deduplicated(key) {
+            readCache(key, YearlyStatsPayload.serializer())?.takeIf { it.pairs != null }?.let { return@deduplicated it }
 
-        val text = getText(key) ?: return null
-        val env = runCatching {
-            json.decodeFromString(ApiEnvelope.serializer(YearlyStatsPayload.serializer()), text)
-        }.getOrNull() ?: return null
+            val result = fetchStatsWithFallback(
+                r2Path = "yearly/$year/$slot.json",
+                fallbackPath = key,
+                serializer = YearlyStatsPayload.serializer(),
+                isValidDirect = { it.pairs != null },
+                isValidFallback = { true },
+            ) ?: return@deduplicated null
 
-        val result = env.results?.takeIf { env.success } ?: return null
-        if (result.dates.isNotEmpty()) {
-            val isPastYear = year < PlatformContext.currentUtcYear()
-            val ttl = if (isPastYear) TTL_HISTORICAL_YEAR else TTL_CURRENT_YEAR
-            writeCache(key, result, YearlyStatsPayload.serializer(), ttl)
+            if (result.dates.isNotEmpty()) {
+                val isPastYear = year < PlatformContext.currentUtcYear()
+                val ttl = if (isPastYear) {
+                    TTL_HISTORICAL_YEAR
+                } else {
+                    GeoMath.msUntilNextSyncUtc(PlatformContext.nowEpochMs(), GeoMath.SYNC_WINDOWS_MAIN)
+                }
+                writeCache(key, result, YearlyStatsPayload.serializer(), ttl)
+            }
+            result
         }
-        return result
     }
 
     suspend fun fetchStreetRoutes(): StreetRoutesBundle? {
         val key = "/data/street-routes.json"
-        readCache(key, StreetRoutesBundle.serializer())?.let { return it }
+        return deduplicated(key) {
+            readCache(key, StreetRoutesBundle.serializer())?.let { return@deduplicated it }
 
-        val text = getText(key) ?: return null
-        val bundle = runCatching {
-            json.decodeFromString(StreetRoutesBundle.serializer(), text)
-        }.getOrNull() ?: return null
+            val text = getText(key) ?: return@deduplicated null
+            val bundle = runCatching {
+                json.decodeFromString(StreetRoutesBundle.serializer(), text)
+            }.getOrNull() ?: return@deduplicated null
 
-        if (bundle.segments.isNotEmpty()) {
-            writeCache(key, bundle, StreetRoutesBundle.serializer(), TTL_STREET_ROUTES)
+            if (bundle.segments.isNotEmpty()) {
+                writeCache(key, bundle, StreetRoutesBundle.serializer(), TTL_STREET_ROUTES)
+            }
+            bundle
         }
-        return bundle
     }
 
     suspend fun fetchWeekdayZoneProfiles(): WeekdayZonesPayload? {
         val key = "/api/yearly?weekday=zones"
-        readCache(key, WeekdayZonesPayload.serializer())?.takeIf { it.zones.isNotEmpty() }?.let { return it }
+        return deduplicated(key) {
+            readCache(key, WeekdayZonesPayload.serializer())?.takeIf { it.zones.isNotEmpty() }?.let { return@deduplicated it }
 
-        val text = getText(key) ?: return null
-        val env = runCatching {
-            json.decodeFromString(ApiEnvelope.serializer(WeekdayZonesPayload.serializer()), text)
-        }.getOrNull() ?: return null
+            val result = fetchStatsWithFallback(
+                r2Path = "profiles/weekday_zones.json",
+                fallbackPath = key,
+                serializer = WeekdayZonesPayload.serializer(),
+                isValidDirect = { it.city != null && it.zones.isNotEmpty() },
+                isValidFallback = { it.zones.isNotEmpty() },
+            ) ?: return@deduplicated null
 
-        val result = env.results?.takeIf { env.success && it.zones.isNotEmpty() } ?: return null
-        writeCache(key, result, WeekdayZonesPayload.serializer(), TTL_WEEKDAY_PROFILES)
-        return result
+            writeCache(key, result, WeekdayZonesPayload.serializer(), TTL_WEEKDAY_PROFILES)
+            result
+        }
     }
 
     suspend fun fetchWeekdayArcProfiles(dow: Int): WeekdayArcsPayload? {
         val cleanDow = dow.coerceIn(0, 6)
         val key = "/api/yearly?weekday=arcs&dow=$cleanDow"
-        readCache(key, WeekdayArcsPayload.serializer())?.takeIf { it.dayCount > 0 }?.let { return it }
+        return deduplicated(key) {
+            readCache(key, WeekdayArcsPayload.serializer())?.takeIf { it.dayCount > 0 }?.let { return@deduplicated it }
 
-        val text = getText(key) ?: return null
-        val env = runCatching {
-            json.decodeFromString(ApiEnvelope.serializer(WeekdayArcsPayload.serializer()), text)
-        }.getOrNull() ?: return null
+            val result = fetchStatsWithFallback(
+                r2Path = "profiles/weekday_arcs_$cleanDow.json",
+                fallbackPath = key,
+                serializer = WeekdayArcsPayload.serializer(),
+                isValidDirect = { it.dayCount > 0 },
+            ) ?: return@deduplicated null
 
-        val result = env.results?.takeIf { env.success && it.dayCount > 0 } ?: return null
-        writeCache(key, result, WeekdayArcsPayload.serializer(), TTL_WEEKDAY_PROFILES)
-        return result
+            writeCache(key, result, WeekdayArcsPayload.serializer(), TTL_WEEKDAY_PROFILES)
+            result
+        }
     }
 
     suspend fun fetchYearlyWeather(year: Int): YearlyWeatherPayload? {
         val key = "/api/yearly?weather=$year"
-        readCache(key, YearlyWeatherPayload.serializer())?.takeIf { payload ->
-            payload.days.isNotEmpty() && (year < 2023 || payload.days.values.any { it.q != null })
-        }?.let { return it }
+        return deduplicated(key) {
+            readCache(key, YearlyWeatherPayload.serializer())?.takeIf { payload ->
+                payload.days.isNotEmpty() && (year < 2023 || payload.days.values.any { it.q != null })
+            }?.let { return@deduplicated it }
 
-        val text = getText(key) ?: return null
-        val env = runCatching {
-            json.decodeFromString(ApiEnvelope.serializer(YearlyWeatherPayload.serializer()), text)
-        }.getOrNull() ?: return null
+            val result = fetchStatsWithFallback(
+                r2Path = "weather/$year.json",
+                fallbackPath = key,
+                serializer = YearlyWeatherPayload.serializer(),
+                isValidDirect = { payload ->
+                    payload.days.isNotEmpty() && (year < 2023 || payload.days.values.any { it.q != null })
+                },
+                isValidFallback = { it.days.isNotEmpty() },
+            ) ?: return@deduplicated null
 
-        val result = env.results?.takeIf { env.success && it.days.isNotEmpty() } ?: return null
-        val isPastYear = year < PlatformContext.currentUtcYear()
-        val ttl = if (isPastYear) TTL_HISTORICAL_YEAR else TTL_CURRENT_YEAR
-        writeCache(key, result, YearlyWeatherPayload.serializer(), ttl)
-        return result
+            val isPastYear = year < PlatformContext.currentUtcYear()
+            val ttl = if (isPastYear) {
+                TTL_HISTORICAL_YEAR
+            } else {
+                GeoMath.msUntilNextSyncUtc(PlatformContext.nowEpochMs(), GeoMath.SYNC_WINDOWS_WEATHER)
+            }
+            writeCache(key, result, YearlyWeatherPayload.serializer(), ttl)
+            result
+        }
     }
 
     companion object {
         const val PROD_BASE_URL = "https://bolognawifimap.valorous.dev"
+        const val PROD_STATS_BASE_URL = "https://bologna-stats.valorous.dev"
         private const val MAX_CACHE_ENTRIES = 220
 
         private const val MS_MINUTE = 60_000L
         private const val MS_HOUR = 60L * MS_MINUTE
         private const val MS_DAY = 24L * MS_HOUR
 
-        const val TTL_METADATA = 30L * MS_MINUTE
         const val TTL_AREAS = 24L * MS_HOUR
-        const val TTL_RECENT_DAY = 30L * MS_MINUTE
         const val TTL_HISTORICAL_DAY = 365L * MS_DAY
-        const val TTL_CURRENT_YEAR = 6L * MS_HOUR
         const val TTL_HISTORICAL_YEAR = 365L * MS_DAY
         const val TTL_STREET_ROUTES = 7L * MS_DAY
         const val TTL_WEEKDAY_PROFILES = 7L * MS_DAY

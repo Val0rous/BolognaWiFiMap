@@ -2,8 +2,15 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import IconClose from "@/components/icons/IconClose.vue";
 import { isContinuousTime, settings } from "@/utils/settings";
-import { formatClockTime, getCurrentTime } from "@/utils/utils";
-import { intlLocale, t } from "@/i18n";
+import { formatClockTime, formatHourAmPm, getCurrentTime } from "@/utils/utils";
+import { currentLocale, intlLocale, t } from "@/i18n";
+import View, { type ViewType } from "@/utils/views";
+import {
+  isMomentAvailable,
+  NOTABLE_MOMENTS,
+  type LoadedDateBounds,
+  type NotableMoment,
+} from "@/utils/notableMoments";
 
 export type PickerTab = "date" | "time";
 
@@ -19,6 +26,7 @@ const props = defineProps<{
   latestDate: string;
   accentHex: string;
   hourlyActivity: number[];
+  loadedBounds?: LoadedDateBounds;
 }>();
 
 const emit = defineEmits<{
@@ -26,9 +34,11 @@ const emit = defineEmits<{
   "update:date": [newDate: string];
   "update:hour": [newHour: number];
   "update:minute": [newMinute: number];
+  "select-moment": [moment: NotableMoment];
 }>();
 
 const activeTab = ref<PickerTab>(props.initialTab);
+const dateSubTab = ref<"calendar" | "moments">("calendar");
 const showYearMonth = ref(false);
 const viewYear = ref<number>(2026);
 const viewMonth = ref<number>(0); // 0..11
@@ -76,6 +86,7 @@ watch(
   (isOpen) => {
     if (isOpen) {
       activeTab.value = props.hourOnly ? "time" : props.initialTab;
+      dateSubTab.value = "calendar";
       showYearMonth.value = false;
       dialFocus.value = "hour";
       keyboardMode.value = false;
@@ -291,6 +302,55 @@ const jumpToLatest = () => {
   viewYear.value = year;
   viewMonth.value = month;
   showYearMonth.value = false;
+};
+
+const momentItems = computed(() =>
+  NOTABLE_MOMENTS.map((m) => ({
+    moment: m,
+    available: props.loadedBounds ? isMomentAvailable(m, props.loadedBounds) : false,
+    title: currentLocale.value === "it" ? m.titleIt : m.titleEn,
+    description: currentLocale.value === "it" ? m.descIt : m.descEn,
+    dateLabel: formatMomentDate(m.date),
+    hourLabel: settings.use24HourTime
+      ? `${String(m.hour).padStart(2, "0")}:00`
+      : formatHourAmPm(m.hour, false),
+    viewLabel: momentViewLabel(m.view),
+    viewClass: m.view.toLowerCase(),
+  }))
+);
+
+const hasUnavailableMoments = computed(() => momentItems.value.some((item) => !item.available));
+
+function formatMomentDate(iso: string): string {
+  const d = new Date(`${iso}T12:00:00Z`);
+  if (Number.isNaN(d.getTime())) return iso;
+  return new Intl.DateTimeFormat(intlLocale.value, {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(d);
+}
+
+function momentViewLabel(v: ViewType): string {
+  switch (v) {
+    case View.Crowding:
+      return t("views.crowding");
+    case View.Attendance:
+      return t("views.attendance");
+    case View.Movements:
+      return t("views.movements");
+    case View.Medians:
+      return t("views.medians");
+    default:
+      return t("views.areas");
+  }
+}
+
+const selectMoment = (moment: NotableMoment, available: boolean) => {
+  if (!available) return;
+  emit("select-moment", moment);
+  emit("close");
 };
 
 // --- Material 3 Expressive 24-hour Clock Dial geometry (256x256 viewBox) ---
@@ -543,6 +603,37 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
           <div class="dt-body">
             <!-- DATE TAB -->
             <template v-if="activeTab === 'date'">
+              <!-- Calendar | Notable Moments segmented switcher -->
+              <div class="date-subtab-switcher" role="tablist">
+                <button
+                  type="button"
+                  role="tab"
+                  :aria-selected="dateSubTab === 'calendar'"
+                  class="subtab-btn"
+                  :class="{ active: dateSubTab === 'calendar' }"
+                  @click="dateSubTab = 'calendar'"
+                >
+                  <svg width="14" height="14" viewBox="0 -960 960 960" fill="currentColor" aria-hidden="true">
+                    <path d="M200-80q-33 0-56.5-23.5T120-160v-560q0-33 23.5-56.5T200-800h40v-80h80v80h320v-80h80v80h40q33 0 56.5 23.5T840-720v560q0 33-23.5 56.5T760-80H200Zm0-80h560v-400H200v400Zm0-480h560v-80H200v80Z" />
+                  </svg>
+                  <span>{{ t("picker.calendarTab") }}</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  :aria-selected="dateSubTab === 'moments'"
+                  class="subtab-btn"
+                  :class="{ active: dateSubTab === 'moments' }"
+                  @click="dateSubTab = 'moments'; showYearMonth = false"
+                >
+                  <svg width="14" height="14" viewBox="0 -960 960 960" fill="currentColor" aria-hidden="true">
+                    <path d="m354-287 126-76 126 77-33-144 111-96-146-13-58-136-58 135-146 13 111 97-33 143ZM233-120l65-281L80-590l288-25 112-265 112 265 288 25-218 189 65 281-247-149-247 149Zm247-350Z" />
+                  </svg>
+                  <span>{{ t("picker.momentsTab") }}</span>
+                </button>
+              </div>
+
+              <template v-if="dateSubTab === 'calendar'">
               <div class="cal-nav">
                 <button
                   class="month-year-btn"
@@ -636,6 +727,60 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
                     {{ cell.day }}
                   </button>
                 </div>
+              </div>
+              </template>
+
+              <!-- Notable Bologna Moments list -->
+              <div v-else class="moments-panel">
+                <p class="moments-subtitle">{{ t("picker.momentsSubtitle") }}</p>
+                <div class="moments-list">
+                  <button
+                    v-for="item in momentItems"
+                    :key="item.moment.id"
+                    type="button"
+                    class="moment-card"
+                    :class="{ unavailable: !item.available }"
+                    :disabled="!item.available"
+                    @click="selectMoment(item.moment, item.available)"
+                  >
+                    <span class="moment-icon" :class="item.viewClass" aria-hidden="true">
+                      <svg v-if="item.moment.category === 'trophy'" viewBox="0 -960 960 960" fill="currentColor">
+                        <path d="M280-120v-80h160v-124q-49-11-87.5-41.5T296-442q-75-9-125.5-65.5T120-640v-40q0-33 23.5-56.5T200-760h80v-80h400v80h80q33 0 56.5 23.5T840-680v40q0 76-50.5 132.5T664-442q-18 46-56.5 76.5T520-324v124h160v80H280Zm0-408v-152h-80v40q0 38 22 68.5t58 43.5Zm200 128q50 0 85-35t35-85v-240H360v240q0 50 35 85t85 35Zm200-128q36-13 58-43.5t22-68.5v-40h-80v152Zm-200-52Z" />
+                      </svg>
+                      <svg v-else-if="item.moment.category === 'rain'" viewBox="0 -960 960 960" fill="currentColor">
+                        <path d="M260-320q-91 0-155.5-63T40-537q0-78 47-139t123-78q25-92 100-149t170-57q117 0 198.5 81.5T760-680q69 8 114.5 59.5T920-500q0 75-52.5 127.5T740-320H260Zm40 240q-17 0-28.5-11.5T260-120q0-12 6.5-22.5l33.5-53.5q9-14 25-14t25 14l33.5 53.5Q390-132 390-120q0 17-11.5 28.5T350-80h-50Zm260 0q-17 0-28.5-11.5T520-120q0-12 6.5-22.5L560-196q9-14 25-14t25 14l33.5 53.5Q650-132 650-120q0 17-11.5 28.5T610-80h-50Z" />
+                      </svg>
+                      <svg v-else-if="item.moment.category === 'sun'" viewBox="0 -960 960 960" fill="currentColor">
+                        <path d="M440-760v-160h80v160h-80Zm266 110-55-55 112-115 56 57-113 113Zm54 210v-80h160v80H760ZM440-40v-160h80v160h-80ZM254-652 140-763l57-56 113 113-56 54Zm508 512L651-255l54-54 114 110-57 59ZM40-440v-80h160v80H40Zm157 300-56-57 112-112 29 27 29 28-114 114Zm283-100q-100 0-170-70t-70-170q0-100 70-170t170-70q100 0 170 70t70 170q0 100-70 170t-170 70Z" />
+                      </svg>
+                      <svg v-else-if="item.moment.category === 'film'" viewBox="0 -960 960 960" fill="currentColor">
+                        <path d="m160-800 80 160h120l-80-160h80l80 160h120l-80-160h80l80 160h120l-80-160h120q33 0 56.5 23.5T880-720v480q0 33-23.5 56.5T800-160H160q-33 0-56.5-23.5T80-240v-480q0-33 23.5-56.5T160-800Zm0 240v320h640v-320H160Z" />
+                      </svg>
+                      <svg v-else-if="item.moment.category === 'lockdown'" viewBox="0 -960 960 960" fill="currentColor">
+                        <path d="M240-80q-33 0-56.5-23.5T160-160v-400q0-33 23.5-56.5T240-640h40v-80q0-83 58.5-141.5T480-920q83 0 141.5 58.5T680-720v80h40q33 0 56.5 23.5T800-560v400q0 33-23.5 56.5T720-80H240Zm240-200q33 0 56.5-23.5T560-360q0-33-23.5-56.5T480-440q-33 0-56.5 23.5T400-360q0 33 23.5 56.5T480-280ZM360-640h240v-80q0-50-35-85t-85-35q-50 0-85 35t-35 85v80Z" />
+                      </svg>
+                      <svg v-else viewBox="0 -960 960 960" fill="currentColor">
+                        <path d="m354-287 126-76 126 77-33-144 111-96-146-13-58-136-58 135-146 13 111 97-33 143ZM233-120l65-281L80-590l288-25 112-265 112 265 288 25-218 189 65 281-247-149-247 149Z" />
+                      </svg>
+                    </span>
+                    <div class="moment-info">
+                      <div class="moment-title-row">
+                        <span class="moment-title">{{ item.title }}</span>
+                        <span v-if="!item.available" class="moment-lock-pill">
+                          {{ t("picker.momentUnavailable") }}
+                        </span>
+                      </div>
+                      <p class="moment-desc">{{ item.description }}</p>
+                      <div class="moment-meta">
+                        <span class="moment-date">{{ item.dateLabel }} · {{ item.hourLabel }}</span>
+                        <span class="moment-view-chip" :class="item.viewClass">{{ item.viewLabel }}</span>
+                      </div>
+                    </div>
+                  </button>
+                </div>
+                <p v-if="hasUnavailableMoments" class="moments-hint">
+                  {{ t("picker.momentBackfillHint") }}
+                </p>
               </div>
             </template>
 
@@ -854,7 +999,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
             </template>
           </div>
 
-          <div class="dt-footer">
+          <div v-if="!(activeTab === 'date' && dateSubTab === 'moments')" class="dt-footer">
             <div class="footer-left">
               <button
                 v-if="activeTab === 'time'"
@@ -1611,5 +1756,208 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
     opacity: 0;
     transform: translateY(24px) scale(0.97);
   }
+}
+
+.date-subtab-switcher {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 3px;
+  margin-bottom: 12px;
+  border-radius: var(--md-shape-pill);
+  background: var(--md-surface-container-high);
+  border: 1px solid var(--md-outline-variant);
+
+  .subtab-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 34px;
+    border: none;
+    border-radius: var(--md-shape-pill);
+    background: transparent;
+    color: var(--md-on-surface-variant);
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color 150ms ease, color 150ms ease;
+
+    &.active {
+      background: var(--picker-accent, var(--md-primary));
+      color: #ffffff;
+      font-weight: 700;
+    }
+  }
+}
+
+.moments-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-bottom: 4px;
+}
+
+.moments-subtitle {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--md-on-surface-variant);
+  text-align: center;
+}
+
+.moments-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.moment-card {
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 11px 12px;
+  border-radius: 18px;
+  border: 1px solid var(--md-outline-variant);
+  background: var(--md-surface-container);
+  color: var(--md-on-surface);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 150ms ease, border-color 150ms ease, transform 140ms var(--md-spring);
+
+  &:hover:not(:disabled) {
+    background: var(--md-surface-container-high);
+    border-color: var(--picker-accent, var(--md-primary));
+  }
+
+  &:active:not(:disabled) {
+    transform: scale(0.985);
+  }
+
+  &.unavailable,
+  &:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+    filter: grayscale(0.45);
+  }
+}
+
+.moment-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+
+  svg {
+    width: 19px;
+    height: 19px;
+  }
+
+  &.crowding {
+    background: var(--view-crowding-container);
+    color: var(--view-crowding-on-container);
+  }
+  &.attendance {
+    background: var(--view-attendance-container);
+    color: var(--view-attendance-on-container);
+  }
+  &.movements {
+    background: var(--view-movements-container);
+    color: var(--view-movements-on-container);
+  }
+  &.medians {
+    background: var(--view-medians-container);
+    color: var(--view-medians-on-container);
+  }
+}
+
+.moment-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.moment-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.moment-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--md-on-surface);
+  line-height: 1.25;
+}
+
+.moment-lock-pill {
+  flex-shrink: 0;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: var(--md-shape-pill);
+  background: var(--md-surface-container-highest);
+  color: var(--md-on-surface-variant);
+}
+
+.moment-desc {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.38;
+  color: var(--md-on-surface-variant);
+}
+
+.moment-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 3px;
+}
+
+.moment-date {
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--md-on-surface-variant);
+}
+
+.moment-view-chip {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: var(--md-shape-pill);
+
+  &.crowding {
+    background: var(--view-crowding-container);
+    color: var(--view-crowding-on-container);
+  }
+  &.attendance {
+    background: var(--view-attendance-container);
+    color: var(--view-attendance-on-container);
+  }
+  &.movements {
+    background: var(--view-movements-container);
+    color: var(--view-movements-on-container);
+  }
+  &.medians {
+    background: var(--view-medians-container);
+    color: var(--view-medians-on-container);
+  }
+}
+
+.moments-hint {
+  margin: 2px 4px 0;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--md-on-surface-variant);
+  text-align: center;
 }
 </style>

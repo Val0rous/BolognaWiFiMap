@@ -90,6 +90,7 @@ fun BolognaMapView(
     zoomOutToken: Int,
     snapshotRequestToken: Int = 0,
     snapshotShowPlaceLabels: Boolean = state.settings.showPlaceLabels,
+    captureController: dev.valorous.bolognawifimap.android.ui.components.AndroidMapCaptureController? = null,
     onSnapshotCaptured: (Bitmap) -> Unit = {},
     onBearingChanged: (Double) -> Unit,
     onCameraIdle: (Double, Double, Double, Double, Boolean) -> Unit = { _, _, _, _, _ -> },
@@ -228,6 +229,17 @@ fun BolognaMapView(
     LaunchedEffect(zoomOutToken) {
         if (zoomOutToken == 0) return@LaunchedEffect
         mapRef?.animateCamera(CameraUpdateFactory.zoomOut(), 260)
+    }
+
+    // Keep captureController attached to the live MapLibreMap for deterministic MP4 timelapse capture
+    DisposableEffect(captureController, mapRef) {
+        val m = mapRef
+        if (captureController != null && m != null) {
+            captureController.attach(m, lastAppliedPoiVisible)
+        }
+        onDispose {
+            captureController?.detach()
+        }
     }
 
     // On-demand pure-map GL snapshot capture (no UI chrome), supporting temporary POI label override

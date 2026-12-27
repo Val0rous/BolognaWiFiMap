@@ -3,6 +3,34 @@ import CoreLocation
 import MapLibre
 import BolognaShared
 
+/// Main-actor capture bridge attached to `BolognaMapView` for deterministic MP4 timelapse rendering.
+@MainActor
+final class IosMapCaptureController {
+    fileprivate weak var coordinator: BolognaMapView.Coordinator?
+
+    func applyPoiOverride(_ visible: Bool) async {
+        guard let coord = coordinator else { return }
+        let changed = coord.setTimelapsePoiOverride(visible)
+        if changed {
+            let ns: UInt64 = visible ? 360_000_000 : 60_000_000
+            try? await Task.sleep(nanoseconds: ns)
+        }
+    }
+
+    func restorePoi(_ defaultVisible: Bool) {
+        coordinator?.clearTimelapsePoiOverride(restoreVisible: defaultVisible)
+    }
+
+    func pushGeoJson(_ state: BolognaUiState) {
+        coordinator?.latestState = state
+        coordinator?.pushGeoJson(state: state)
+    }
+
+    func captureRawImage() -> UIImage? {
+        coordinator?.captureTimelapseFrameImage()
+    }
+}
+
 /// Native iOS `MLNMapView` bridge consuming our shared KMP `MapStyleBuilder` & `MapDataBuilder`
 /// with native `pmtiles://`, 60fps `CADisplayLink` ambient/packet updates, bearing-preserving
 /// selection zoom, camera restore on close, and polygon-centered FROM/TO pins.
@@ -17,6 +45,7 @@ struct BolognaMapView: UIViewRepresentable {
     let requestedBearingToken: Int
     let snapshotRequestToken: Int
     let snapshotShowPlaceLabels: Bool
+    let captureController: IosMapCaptureController?
     let onSnapshotCaptured: (UIImage) -> Void
     let onBearingChanged: (Double) -> Void
     let onCameraIdle: (Double, Double, Double, Double, Bool) -> Void
@@ -29,7 +58,7 @@ struct BolognaMapView: UIViewRepresentable {
     }
 
     func makeUIView(context: Context) -> MLNMapView {
-        // Inject Referer & X-Bologna-Client headers into MapLibre's URLSession for tiles.valorous.dev WAF
+        // Inject Referer & X-Bologna-Client headers into MapLibre's URLSession for bologna-tiles.valorous.dev WAF
         let sessionCfg = URLSessionConfiguration.default
         sessionCfg.httpAdditionalHeaders = [
             "Referer": "https://bolognawifimap.valorous.dev/",
@@ -62,6 +91,7 @@ struct BolognaMapView: UIViewRepresentable {
         mapView.addGestureRecognizer(longPress)
 
         context.coordinator.mapView = mapView
+        captureController?.coordinator = context.coordinator
         context.coordinator.applyStyleIfNeeded(state: state, isDark: isDark)
         context.coordinator.startDisplayLink()
         return mapView
@@ -69,6 +99,7 @@ struct BolognaMapView: UIViewRepresentable {
 
     func updateUIView(_ mapView: MLNMapView, context: Context) {
         context.coordinator.parent = self
+        captureController?.coordinator = context.coordinator
         context.coordinator.latestState = state
         context.coordinator.applyStyleIfNeeded(state: state, isDark: isDark)
         context.coordinator.syncPlaceLabelsIfIdle(visible: state.settings.showPlaceLabels)
@@ -95,6 +126,7 @@ struct BolognaMapView: UIViewRepresentable {
         private var lastStyleKey: String = ""
         private var styleReady: Bool = false
         private var lastAppliedPoiVisible: Bool = true
+        private var timelapsePoiOverride: Bool? = nil
         private var snapshotWorkItem: DispatchWorkItem?
         private var lastResetNorthToken: Int = 0
         private var lastZoomInToken: Int = 0
@@ -280,9 +312,34 @@ struct BolognaMapView: UIViewRepresentable {
         }
 
         func syncPlaceLabelsIfIdle(visible: Bool) {
-            guard styleReady, snapshotWorkItem == nil, lastAppliedPoiVisible != visible else { return }
+            guard styleReady, snapshotWorkItem == nil, timelapsePoiOverride == nil, lastAppliedPoiVisible != visible else { return }
             mapView?.style?.layer(withIdentifier: "pois")?.isVisible = visible
             lastAppliedPoiVisible = visible
+        }
+
+        func setTimelapsePoiOverride(_ visible: Bool) -> Bool {
+            timelapsePoiOverride = visible
+            guard styleReady, lastAppliedPoiVisible != visible else { return false }
+            mapView?.style?.layer(withIdentifier: "pois")?.isVisible = visible
+            lastAppliedPoiVisible = visible
+            return true
+        }
+
+        func clearTimelapsePoiOverride(restoreVisible: Bool) {
+            timelapsePoiOverride = nil
+            guard styleReady, lastAppliedPoiVisible != restoreVisible else { return }
+            mapView?.style?.layer(withIdentifier: "pois")?.isVisible = restoreVisible
+            lastAppliedPoiVisible = restoreVisible
+        }
+
+        func captureTimelapseFrameImage() -> UIImage? {
+            guard let mapView else { return nil }
+            let bounds = mapView.bounds
+            guard bounds.width > 0, bounds.height > 0 else { return nil }
+            let renderer = UIGraphicsImageRenderer(bounds: bounds)
+            return renderer.image { _ in
+                mapView.drawHierarchy(in: bounds, afterScreenUpdates: true)
+            }
         }
 
         func cancelPendingSnapshot() {

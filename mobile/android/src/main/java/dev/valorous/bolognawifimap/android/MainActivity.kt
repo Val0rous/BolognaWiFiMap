@@ -30,7 +30,7 @@ class MainActivity : ComponentActivity() {
         initAndroidPlatform(applicationContext)
         MapLibre.getInstance(applicationContext)
 
-        // Attach Referer & X-Bologna-Client headers to MapLibre tile requests for tiles.valorous.dev WAF
+        // Attach Referer & X-Bologna-Client headers to MapLibre tile requests for bologna-tiles.valorous.dev WAF
         val tileClient = OkHttpClient.Builder()
             .addInterceptor { chain ->
                 val req = chain.request().newBuilder()

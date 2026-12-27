@@ -66,7 +66,7 @@ export async function readCachedJson<T>(url: string): Promise<T | null> {
  * Persist a JSON payload into Cache Storage with an explicit TTL and automatic LRU cap.
  */
 export async function writeCachedJson<T>(url: string, data: T, ttlMs: number): Promise<void> {
-  if (!isCacheApiAvailable() || ttlMs <= 0) return;
+  if (!isCacheApiAvailable() || !Number.isFinite(ttlMs) || ttlMs <= 0) return;
   try {
     const cache = await window.caches.open(CACHE_NAME);
     const reqUrl = new URL(url, window.location.origin).toString();
@@ -109,4 +109,50 @@ export async function cleanupOldApiCaches(): Promise<void> {
   } catch {
     // Ignore
   }
+}
+
+export const SYNC_WINDOWS_MAIN: ReadonlyArray<readonly [hour: number, minute: number]> = [
+  [6, 15],
+  [9, 45],
+];
+
+export const SYNC_WINDOWS_WEATHER: ReadonlyArray<readonly [hour: number, minute: number]> = [
+  [6, 15],
+];
+
+/**
+ * Returns milliseconds until the next scheduled UTC sync window finishes
+ * (e.g. 06:15 UTC and 09:45 UTC), so afternoon/evening visitors cache for
+ * up to ~20.5 hours while morning visitors refresh promptly after new data lands.
+ */
+export function msUntilNextSyncUtc(
+  windowsUtc: ReadonlyArray<readonly [hour: number, minute: number]> = SYNC_WINDOWS_MAIN
+): number {
+  if (windowsUtc.length === 0) return CACHE_TTL.METADATA;
+
+  const now = new Date();
+  const nowMs = now.getTime();
+  let soonest = Number.POSITIVE_INFINITY;
+
+  for (const [h, m] of windowsUtc) {
+    if (!Number.isInteger(h) || h < 0 || h > 23 || !Number.isInteger(m) || m < 0 || m > 59) {
+      continue;
+    }
+    const target = Date.UTC(
+      now.getUTCFullYear(),
+      now.getUTCMonth(),
+      now.getUTCDate(),
+      h,
+      m,
+      0,
+      0
+    );
+    const candidate = target > nowMs ? target : target + 24 * 60 * 60 * 1000;
+    if (Number.isFinite(candidate) && candidate < soonest) soonest = candidate;
+  }
+
+  if (!Number.isFinite(soonest)) return CACHE_TTL.METADATA;
+
+  // Floor at 5 minutes so a visit right at 06:14 UTC doesn't thrash
+  return Math.max(5 * 60 * 1000, soonest - nowMs);
 }

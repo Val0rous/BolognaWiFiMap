@@ -63,7 +63,13 @@ private class AndroidDiskCache(private val dir: File) : DiskCache {
     override fun write(key: String, content: String) {
         runCatching {
             if (!dir.exists()) dir.mkdirs()
-            fileFor(key).writeText(content, Charsets.UTF_8)
+            val target = fileFor(key)
+            val tmp = File(dir, "${target.name}.tmp")
+            tmp.writeText(content, Charsets.UTF_8)
+            if (!tmp.renameTo(target)) {
+                target.writeText(content, Charsets.UTF_8)
+                tmp.delete()
+            }
         }
     }
 

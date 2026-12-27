@@ -36,10 +36,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Place
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -52,6 +56,11 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -66,7 +75,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import dev.valorous.bolognawifimap.android.ui.theme.BolognaColors
+import dev.valorous.bolognawifimap.shared.math.GeoMath
 import dev.valorous.bolognawifimap.shared.math.SnapshotMeta
+import dev.valorous.bolognawifimap.shared.model.TimelapseRangeMode
 import dev.valorous.bolognawifimap.shared.model.ViewType
 import dev.valorous.bolognawifimap.shared.state.BolognaUiState
 import java.io.File
@@ -180,6 +191,8 @@ fun renderEnhancedSnapshot(
     base: Bitmap,
     meta: SnapshotMeta,
     view: ViewType,
+    maxEdge: Float = 1520f,
+    alignMultiple: Int = 2,
 ): Bitmap {
     val srcW = base.width.coerceAtLeast(1)
     val srcH = base.height.coerceAtLeast(1)
@@ -197,8 +210,7 @@ fun renderEnhancedSnapshot(
         cropY = (srcH - cropH) / 2
     }
 
-    val maxEdge = 1520f
-    val minLongEdge = 1040f
+    val minLongEdge = min(1040f, maxEdge)
     val rawLong = max(cropW, cropH).toFloat()
     val scaleFactor = when {
         rawLong > maxEdge -> maxEdge / rawLong
@@ -206,8 +218,11 @@ fun renderEnhancedSnapshot(
         else -> 1f
     }
 
-    val outW = max(640, (cropW * scaleFactor).roundToInt())
-    val outH = max(540, (cropH * scaleFactor).roundToInt())
+    val align = alignMultiple.coerceAtLeast(2)
+    val rawOutW = max(640, (cropW * scaleFactor).roundToInt())
+    val rawOutH = max(540, (cropH * scaleFactor).roundToInt())
+    val outW = ((rawOutW + align / 2) / align) * align
+    val outH = ((rawOutH + align / 2) / align) * align
 
     val out = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(out)
@@ -477,6 +492,7 @@ fun ShareModal(
     isRendering: Boolean,
     showPlaceLabels: Boolean,
     onTogglePlaceLabels: (Boolean) -> Unit,
+    onStartTimelapse: (TimelapseRangeMode, Int, Int) -> Unit,
     isDark: Boolean,
     onDismiss: () -> Unit,
 ) {
@@ -485,6 +501,10 @@ fun ShareModal(
     val accent = BolognaColors.accentFor(state.view, isDark)
     val accentContainer = BolognaColors.containerFor(state.view, isDark)
     val onAccentContainer = BolognaColors.onContainerFor(state.view, isDark)
+    var timelapseMode by remember { mutableStateOf(TimelapseRangeMode.FullDay) }
+    var startHour by remember { mutableIntStateOf(8) }
+    var endHour by remember { mutableIntStateOf(22) }
+    val isAreasView = state.view == ViewType.Areas
 
     fun shareImage() {
         val bmp = snapshotBitmap ?: return
@@ -748,6 +768,175 @@ fun ShareModal(
                     }
                 }
 
+                // Timelapse video exporter card
+                val tlCardShape = RoundedCornerShape(18.dp)
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(tlCardShape)
+                        .background(MaterialTheme.colorScheme.surfaceContainer)
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, tlCardShape)
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Movie,
+                                contentDescription = null,
+                                tint = accent,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(
+                                text = s.shareTimelapseTitle,
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                        if (!isAreasView) {
+                            val fromLabel = GeoMath.formatHourClockAmPm(
+                                if (timelapseMode == TimelapseRangeMode.FullDay) 0 else startHour,
+                                state.use24HourTime,
+                            )
+                            val toLabel = GeoMath.formatHourClockAmPm(
+                                if (timelapseMode == TimelapseRangeMode.FullDay) 23 else endHour,
+                                state.use24HourTime,
+                            )
+                            Text(
+                                text = "$fromLabel - $toLabel",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = onAccentContainer,
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(accentContainer)
+                                    .padding(horizontal = 9.dp, vertical = 3.dp),
+                            )
+                        }
+                    }
+
+                    if (isAreasView) {
+                        Text(
+                            text = s.shareTimelapseAreasHint,
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        // Full day | Interval segmented toggle
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                                .padding(3.dp),
+                        ) {
+                            listOf(
+                                TimelapseRangeMode.FullDay to s.shareTimelapseFullDay,
+                                TimelapseRangeMode.Interval to s.shareTimelapseInterval,
+                            ).forEach { (m, lbl) ->
+                                val active = m == timelapseMode
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(CircleShape)
+                                        .background(if (active) accent else Color.Transparent)
+                                        .clickable { timelapseMode = m }
+                                        .padding(vertical = 7.dp),
+                                ) {
+                                    Text(
+                                        text = lbl,
+                                        fontSize = 12.sp,
+                                        fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold,
+                                        color = if (active) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+
+                        if (timelapseMode == TimelapseRangeMode.Interval) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                TimelapseHourStepper(
+                                    label = s.shareTimelapseFrom,
+                                    valueLabel = GeoMath.formatHourClockAmPm(startHour, state.use24HourTime),
+                                    canDecrement = startHour > 0,
+                                    canIncrement = startHour < 22,
+                                    onDecrement = {
+                                        startHour = (startHour - 1).coerceAtLeast(0)
+                                    },
+                                    onIncrement = {
+                                        val next = (startHour + 1).coerceAtMost(22)
+                                        startHour = next
+                                        if (endHour <= next) endHour = (next + 1).coerceAtMost(23)
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                )
+                                TimelapseHourStepper(
+                                    label = s.shareTimelapseTo,
+                                    valueLabel = GeoMath.formatHourClockAmPm(endHour, state.use24HourTime),
+                                    canDecrement = endHour > 1,
+                                    canIncrement = endHour < 23,
+                                    onDecrement = {
+                                        val next = (endHour - 1).coerceAtLeast(1)
+                                        endHour = next
+                                        if (startHour >= next) startHour = (next - 1).coerceAtLeast(0)
+                                    },
+                                    onIncrement = {
+                                        endHour = (endHour + 1).coerceAtMost(23)
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
+
+                        FilledTonalButton(
+                            onClick = {
+                                onStartTimelapse(
+                                    timelapseMode,
+                                    if (timelapseMode == TimelapseRangeMode.FullDay) 0 else startHour,
+                                    if (timelapseMode == TimelapseRangeMode.FullDay) 23 else endHour,
+                                )
+                            },
+                            enabled = !isRendering,
+                            shape = CircleShape,
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = accentContainer,
+                                contentColor = onAccentContainer,
+                            ),
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(44.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PlayArrow,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(7.dp))
+                            Text(
+                                text = s.shareShareTimelapse,
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+                }
+
                 // Canonical URL readout pill
                 Box(
                     modifier = Modifier
@@ -769,4 +958,69 @@ fun ShareModal(
             }
         },
     )
+}
+
+@Composable
+private fun TimelapseHourStepper(
+    label: String,
+    valueLabel: String,
+    canDecrement: Boolean,
+    canIncrement: Boolean,
+    onDecrement: () -> Unit,
+    onIncrement: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val shape = RoundedCornerShape(14.dp)
+    Column(
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = modifier
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+    ) {
+        Text(
+            text = label.uppercase(),
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 0.4.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(28.dp)
+                    .alpha(if (canDecrement) 1f else 0.35f)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                    .clickable(enabled = canDecrement, onClick = onDecrement),
+            ) {
+                Icon(Icons.Rounded.Remove, contentDescription = "-1h", modifier = Modifier.size(16.dp))
+            }
+            Text(
+                text = valueLabel,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(28.dp)
+                    .alpha(if (canIncrement) 1f else 0.35f)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                    .clickable(enabled = canIncrement, onClick = onIncrement),
+            ) {
+                Icon(Icons.Rounded.Add, contentDescription = "+1h", modifier = Modifier.size(16.dp))
+            }
+        }
+    }
 }

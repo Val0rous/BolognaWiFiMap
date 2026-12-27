@@ -31,8 +31,9 @@ export const yearlyRoute = new Hono<{ Bindings: WorkerEnv }>();
 /**
  * GET /api/yearly?year=YYYY&slot=max|00..23
  *
- * Serves precomputed yearly rollups from the private `bologna-stats` R2 bucket (`yearly/YYYY/{slot}.json`)
- * with 0 D1 reads on hit. Falls back seamlessly to D1 when an object hasn't been uploaded yet (e.g., local dev).
+ * Backward-compatible Worker route (used in local dev, older mobile builds, and 404 fallback
+ * when a new year hasn't been populated yet). Production clients read raw JSON directly from
+ * `https://bologna-stats.valorous.dev/{yearly,profiles,weather}/...` (0 Worker calls).
  * Only discrete integer hours ("00".."23") or "max" are accepted (no interpolation).
  */
 yearlyRoute.get("/", async (c) => {
@@ -71,14 +72,15 @@ yearlyRoute.get("/", async (c) => {
         }
       }
       const payload = await fetchYearlyWeatherFromOpenMeteo(weatherYear);
-      if (c.env.STATS && Object.keys(payload.days).length > 0) {
+      const hasWeatherDays = Object.keys(payload.days).length > 0;
+      if (c.env.STATS && hasWeatherDays) {
         c.executionCtx.waitUntil(
           putYearlyWeatherToR2(c.env.STATS, payload).catch((err) => {
             console.warn(`Failed to lazy-cache weather/${weatherYear}.json in R2:`, err);
           })
         );
       }
-      c.header("Cache-Control", weatherCacheHeader);
+      c.header("Cache-Control", hasWeatherDays ? weatherCacheHeader : "public, max-age=300");
       c.header("X-Stats-Source", "open-meteo-fallback");
       return c.json<ApiResponse<YearlyWeatherPayload>>({ success: true, results: payload });
     } catch (error) {
@@ -113,14 +115,15 @@ yearlyRoute.get("/", async (c) => {
         }
         const db = DatabaseHelper.fromD1(c.env.DB);
         const payload = await db.getWeekdayZoneProfiles();
-        if (c.env.STATS && Object.keys(payload.zones).length > 0) {
+        const hasZones = Object.keys(payload.zones).length > 0;
+        if (c.env.STATS && hasZones) {
           c.executionCtx.waitUntil(
             putWeekdayZonesToR2(c.env.STATS, payload).catch((err) => {
               console.warn("Failed to lazy-cache weekday_zones.json in R2:", err);
             })
           );
         }
-        c.header("Cache-Control", profileCacheHeader);
+        c.header("Cache-Control", hasZones ? profileCacheHeader : "public, max-age=300");
         c.header("X-Stats-Source", "d1-fallback");
         return c.json<ApiResponse<WeekdayZonesPayload>>({ success: true, results: payload });
       }
@@ -157,7 +160,7 @@ yearlyRoute.get("/", async (c) => {
           })
         );
       }
-      c.header("Cache-Control", profileCacheHeader);
+      c.header("Cache-Control", payload.dayCount > 0 ? profileCacheHeader : "public, max-age=300");
       c.header("X-Stats-Source", "d1-fallback");
       return c.json<ApiResponse<WeekdayArcsPayload>>({ success: true, results: payload });
     } catch (error) {

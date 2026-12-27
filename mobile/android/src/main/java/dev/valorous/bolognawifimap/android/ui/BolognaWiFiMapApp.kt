@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -23,7 +24,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import dev.valorous.bolognawifimap.android.ui.components.AndroidMapCaptureController
 import dev.valorous.bolognawifimap.android.ui.components.BottomDock
 import dev.valorous.bolognawifimap.android.ui.components.DateTimePickerModal
 import dev.valorous.bolognawifimap.android.ui.components.DesktopCompass
@@ -34,14 +37,20 @@ import dev.valorous.bolognawifimap.android.ui.components.LegalModal
 import dev.valorous.bolognawifimap.android.ui.components.OpenDataModal
 import dev.valorous.bolognawifimap.android.ui.components.SettingsModal
 import dev.valorous.bolognawifimap.android.ui.components.ShareModal
+import dev.valorous.bolognawifimap.android.ui.components.TimelapseRecordingHud
 import dev.valorous.bolognawifimap.android.ui.components.TopBar
 import dev.valorous.bolognawifimap.android.ui.components.WeatherModal
+import dev.valorous.bolognawifimap.android.ui.components.exportAndroidTimelapse
 import dev.valorous.bolognawifimap.android.ui.components.renderEnhancedSnapshot
 import dev.valorous.bolognawifimap.android.ui.map.BolognaMapView
+import dev.valorous.bolognawifimap.android.ui.theme.BolognaColors
+import dev.valorous.bolognawifimap.shared.math.GeoMath
 import dev.valorous.bolognawifimap.shared.math.SnapshotMeta
+import dev.valorous.bolognawifimap.shared.model.TimelapseRangeMode
 import dev.valorous.bolognawifimap.shared.state.BolognaMapStore
 import dev.valorous.bolognawifimap.shared.state.BolognaUiState
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -51,7 +60,9 @@ fun BolognaWiFiMapApp(
     state: BolognaUiState,
     isDark: Boolean,
 ) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val captureController = remember { AndroidMapCaptureController() }
     var mapBearing by remember { mutableDoubleStateOf(0.0) }
     var resetNorthToken by remember { mutableIntStateOf(0) }
     var requestedBearing by remember { mutableStateOf<Double?>(null) }
@@ -63,14 +74,53 @@ fun BolognaWiFiMapApp(
     var shareSnapshotMeta by remember { mutableStateOf<SnapshotMeta?>(null) }
     var shareSnapshotBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var isRenderingSnapshot by remember { mutableStateOf(false) }
+    var isExportingTimelapse by remember { mutableStateOf(false) }
+    var timelapseFinalizing by remember { mutableStateOf(false) }
+    var timelapseProgress by remember { mutableFloatStateOf(0f) }
+    var timelapseClockLabel by remember { mutableStateOf("") }
+    var timelapseJob by remember { mutableStateOf<Job?>(null) }
 
     fun shareCurrentState() {
+        if (isExportingTimelapse) return
         shareSnapshotMeta = store.buildSnapshotMeta()
         shareShowPlaceLabels = state.settings.showPlaceLabels
         shareSnapshotBitmap = null
         isRenderingSnapshot = true
         store.openShareModal()
         snapshotRequestToken += 1
+    }
+
+    fun startTimelapseExport(mode: TimelapseRangeMode, startHour: Int, endHour: Int) {
+        if (isExportingTimelapse) return
+        store.closeShareModal()
+        shareSnapshotBitmap = null
+        isRenderingSnapshot = false
+        isExportingTimelapse = true
+        timelapseFinalizing = false
+        timelapseProgress = 0f
+        timelapseClockLabel = GeoMath.formatTimeAmPm(startHour, 0, state.use24HourTime)
+        timelapseJob = scope.launch {
+            try {
+                exportAndroidTimelapse(
+                    context = context,
+                    store = store,
+                    captureController = captureController,
+                    mode = mode,
+                    startHour = startHour,
+                    endHour = endHour,
+                    showPlaceLabels = shareShowPlaceLabels,
+                    onProgress = { p, clock, finalizing ->
+                        timelapseProgress = p
+                        timelapseClockLabel = clock
+                        timelapseFinalizing = finalizing
+                    },
+                )
+            } finally {
+                isExportingTimelapse = false
+                timelapseFinalizing = false
+                timelapseJob = null
+            }
+        }
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -88,6 +138,7 @@ fun BolognaWiFiMapApp(
             zoomOutToken = zoomOutToken,
             snapshotRequestToken = snapshotRequestToken,
             snapshotShowPlaceLabels = shareShowPlaceLabels,
+            captureController = captureController,
             onSnapshotCaptured = { rawBmp ->
                 val activeMeta = shareSnapshotMeta ?: store.buildSnapshotMeta()
                 val activeView = state.view
@@ -238,12 +289,29 @@ fun BolognaWiFiMapApp(
                     isRenderingSnapshot = true
                     snapshotRequestToken += 1
                 },
+                onStartTimelapse = { mode, startH, endH ->
+                    startTimelapseExport(mode, startH, endH)
+                },
                 isDark = isDark,
                 onDismiss = {
                     store.closeShareModal()
                     shareSnapshotBitmap = null
                     isRenderingSnapshot = false
                 },
+            )
+        }
+        if (isExportingTimelapse) {
+            TimelapseRecordingHud(
+                label = if (timelapseFinalizing) state.strings.shareEncodingTimelapse else state.strings.shareRecordingTimelapse,
+                clockLabel = timelapseClockLabel,
+                cancelLabel = state.strings.shareTimelapseCancel,
+                progress = timelapseProgress,
+                accent = BolognaColors.accentFor(state.view, isDark),
+                onCancel = { timelapseJob?.cancel() },
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(top = 14.dp, start = 14.dp, end = 14.dp),
             )
         }
         if (state.showLegal) {

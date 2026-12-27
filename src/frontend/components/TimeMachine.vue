@@ -11,6 +11,7 @@ import {
 } from "@/utils/utils";
 import { intlLocale, t } from "@/i18n";
 import DateTimePickerModal, { type PickerTab } from "./DateTimePickerModal.vue";
+import type { LoadedDateBounds, NotableMoment } from "@/utils/notableMoments";
 
 type TimeMachineMode = "Day" | "Year";
 
@@ -32,6 +33,7 @@ const props = defineProps<{
   yearlyActivity: { epochMs: number; value: number }[];
   /** Synced Day/Year ribbon mode */
   range?: TimeMachineMode;
+  loadedBounds?: LoadedDateBounds;
 }>();
 
 const emit = defineEmits<{
@@ -39,6 +41,7 @@ const emit = defineEmits<{
   "update:hour": [newHour: number];
   "update:minute": [newMinute: number];
   "update:range": [newRange: TimeMachineMode];
+  "select-moment": [moment: NotableMoment];
   reset: [];
 }>();
 
@@ -971,10 +974,12 @@ onBeforeUnmount(() => {
       :latest-date="latestDate"
       :accent-hex="accentHex"
       :hourly-activity="activeDayHourlyActivity"
+      :loaded-bounds="loadedBounds"
       @close="isPickerOpen = false"
       @update:date="handlePickerDateChange"
       @update:hour="handlePickerHourChange"
       @update:minute="handlePickerMinuteChange"
+      @select-moment="stopPlayback(); emit('select-moment', $event)"
     />
   </div>
 </template>

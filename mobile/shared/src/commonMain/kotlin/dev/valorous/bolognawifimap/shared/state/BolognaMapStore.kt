@@ -29,6 +29,8 @@ import dev.valorous.bolognawifimap.shared.model.MapStyleType
 import dev.valorous.bolognawifimap.shared.model.MediansMap
 import dev.valorous.bolognawifimap.shared.model.MovementPathMode
 import dev.valorous.bolognawifimap.shared.model.MovementsMap
+import dev.valorous.bolognawifimap.shared.model.NotableMoment
+import dev.valorous.bolognawifimap.shared.model.NotableMoments
 import dev.valorous.bolognawifimap.shared.model.PickerTab
 import dev.valorous.bolognawifimap.shared.model.SavedMapCamera
 import dev.valorous.bolognawifimap.shared.model.SelectedMovement
@@ -659,6 +661,71 @@ class BolognaMapStore(
             if (s.view == ViewType.Movements || s.view == ViewType.Medians) zoneNetFlow(id) else null
         }
         return DeepLink.buildSnapshotMeta(s, netFlow)
+    }
+
+    /** Check whether a curated Bologna moment's date is currently loaded in D1 (or locally cached). */
+    fun isMomentAvailable(moment: NotableMoment): Boolean {
+        val s = _state.value
+        if (NotableMoments.isAvailable(moment, s.metadata)) return true
+        return when (moment.view) {
+            ViewType.Movements, ViewType.Medians -> s.movementsByDate.containsKey(moment.date)
+            else -> s.crowdingByDate.containsKey(moment.date) || s.attendanceByDate.containsKey(moment.date)
+        }
+    }
+
+    /** Jump directly to a curated Notable Bologna Moment (view, date, hour) and close the date picker. */
+    fun jumpToMoment(moment: NotableMoment) {
+        if (!isMomentAvailable(moment)) return
+        stopPlay()
+        val s = _state.value
+        val cleanHour = moment.hour.coerceIn(0, 23)
+        val nextSlot = if (s.yearlySlotMode == YearlySlotMode.Hour) GeoMath.pad2(cleanHour) else "max"
+        _state.update { cur ->
+            cur.copy(
+                view = moment.view,
+                date = moment.date,
+                hour = cleanHour,
+                minute = 0,
+                selectedAreaId = null,
+                selectedMovement = null,
+                yearlySlot = nextSlot,
+                showDateTimePicker = false,
+                fetchErrorDate = null,
+            )
+        }
+        rebuildMapData()
+        scope.launch {
+            ensureCurrentDataLoaded()
+            ensureWeatherYearLoaded(_state.value.currentYear)
+            ensureWeekdayZoneProfilesLoaded()
+            if (_state.value.chartRange == ChartRange.Year) {
+                ensureYearlyLoaded()
+            }
+        }
+    }
+
+    /**
+     * Step to a specific `(hour, minute)` on the active date during native MP4 timelapse export,
+     * rebuilding GeoJSON synchronously without triggering network requests or persistence.
+     */
+    fun setTimelapseFrame(hour: Int, minute: Int): SnapshotMeta {
+        stopPlay()
+        val s = _state.value
+        val cleanHour = hour.coerceIn(0, 23)
+        val cleanMin = if (s.interpolated) minute.coerceIn(0, 59) else 0
+        _state.update {
+            it.copy(
+                hour = cleanHour,
+                minute = cleanMin,
+            )
+        }
+        rebuildMapData()
+        return buildSnapshotMeta()
+    }
+
+    /** Restore original `(hour, minute)` after timelapse export finishes or is cancelled. */
+    fun restoreAfterTimelapse(hour: Int, minute: Int) {
+        applyDateTime(_state.value.date, hour, minute)
     }
 
     /** Swift-friendly StateFlow observer returning a cancellation handle. */

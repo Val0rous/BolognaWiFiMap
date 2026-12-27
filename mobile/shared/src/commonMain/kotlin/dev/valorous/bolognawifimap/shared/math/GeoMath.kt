@@ -49,6 +49,34 @@ object GeoMath {
     private const val MS_PER_HOUR = 3_600_000L
     private const val MS_PER_DAY = 86_400_000L
 
+    val SYNC_WINDOWS_MAIN: List<Pair<Int, Int>> = listOf(6 to 15, 9 to 45)
+    val SYNC_WINDOWS_WEATHER: List<Pair<Int, Int>> = listOf(6 to 15)
+
+    /**
+     * Returns milliseconds until the next scheduled UTC Worker sync window finishes
+     * (e.g. 06:15 UTC and 09:45 UTC), matching Web's `msUntilNextSyncUtc()`.
+     * Guards empty/invalid window lists with a safe 30-minute fallback and 5-minute floor.
+     */
+    fun msUntilNextSyncUtc(
+        nowEpochMs: Long,
+        windowsUtc: List<Pair<Int, Int>> = SYNC_WINDOWS_MAIN,
+    ): Long {
+        if (windowsUtc.isEmpty()) return 30L * MS_PER_MINUTE
+        val msIntoUtcDay = ((nowEpochMs % MS_PER_DAY) + MS_PER_DAY) % MS_PER_DAY
+        val utcDayStartMs = nowEpochMs - msIntoUtcDay
+        var soonest = Long.MAX_VALUE
+
+        for ((h, m) in windowsUtc) {
+            if (h !in 0..23 || m !in 0..59) continue
+            val target = utcDayStartMs + h * MS_PER_HOUR + m * MS_PER_MINUTE
+            val candidate = if (target > nowEpochMs) target else target + MS_PER_DAY
+            if (candidate < soonest) soonest = candidate
+        }
+
+        if (soonest == Long.MAX_VALUE) return 30L * MS_PER_MINUTE
+        return maxOf(5L * MS_PER_MINUTE, soonest - nowEpochMs)
+    }
+
     /**
      * Sample an hourly 24-element series either raw (exact integer hour) or linearly interpolated
      * between `hour` and `hour + 1` (or `nextDayHour0` when crossing 23:xx -> 00:00).

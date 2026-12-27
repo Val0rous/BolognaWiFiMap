@@ -44,6 +44,12 @@ import {
   renderEnhancedSnapshot,
   type SnapshotMeta,
 } from "@/utils/snapshot";
+import {
+  isTimelapseRecordingSupported,
+  recordMapTimelapse,
+  type TimelapseRangeMode,
+} from "@/utils/timelapse";
+import type { LoadedDateBounds, NotableMoment } from "@/utils/notableMoments";
 import { isBottomSheetSurfaceActive, isDark } from "@/utils/theme";
 import { isInstallModalOpen } from "@/utils/pwa";
 import {
@@ -198,8 +204,17 @@ const handleCloseGuide = () => {
 // - Crowding / Attendance: 2 days ago (3 between Rome midnight and publish)
 // - Movements / Medians:   3 days ago (4 between Rome midnight and publish)
 const minDate = ref<string>("2021-01-01");
+const loadedCrowdingMin = ref<string | null>(null);
+const loadedMovementsMin = ref<string | null>(null);
 const maxCrowdingDate = ref<string | null>(null);
 const maxMovementsDate = ref<string | null>(null);
+
+const loadedDateBounds = computed<LoadedDateBounds>(() => ({
+  crowdingMin: loadedCrowdingMin.value,
+  crowdingMax: maxCrowdingDate.value,
+  movementsMin: loadedMovementsMin.value,
+  movementsMax: maxMovementsDate.value,
+}));
 const hasInitialDeepLinkDate = Boolean(initialDeepLink?.date);
 const date = ref<string>(
   initialDeepLink?.date ??
@@ -678,6 +693,28 @@ const canCopyImage = computed(
     typeof ClipboardItem !== "undefined"
 );
 
+const canExportTimelapse = computed(() => isTimelapseRecordingSupported());
+
+const timelapseState = ref<{
+  active: boolean;
+  progress: number;
+  clockLabel: string;
+}>({
+  active: false,
+  progress: 0,
+  clockLabel: "",
+});
+let timelapseAbort: AbortController | null = null;
+
+function handleSelectMoment(moment: NotableMoment) {
+  selectedAreaId.value = null;
+  selectedMovement.value = null;
+  view.value = moment.view;
+  date.value = moment.date;
+  hour.value = moment.hour;
+  minute.value = 0;
+}
+
 function buildSnapshotMeta(url: string, shareTitle: string): SnapshotMeta {
   const viewLabel = (() => {
     switch (view.value) {
@@ -998,6 +1035,107 @@ async function handleCopySnapshotImage() {
     // Fall back to direct file save if browser blocks image clipboard
   }
   handleSaveSnapshotImage();
+}
+
+function cancelTimelapseExport() {
+  timelapseAbort?.abort();
+  timelapseAbort = null;
+}
+
+async function handleExportTimelapse(payload: {
+  mode: TimelapseRangeMode;
+  startHour: number;
+  endHour: number;
+}) {
+  if (timelapseState.value.active || view.value === View.Areas) return;
+  const mapRef = mapViewRef.value;
+  if (!mapRef) return;
+
+  const savedHour = hour.value;
+  const savedMinute = minute.value;
+  const interp = settings.dataMode === "interpolated";
+
+  isShareOpen.value = false;
+  const controller = new AbortController();
+  timelapseAbort = controller;
+  timelapseState.value = {
+    active: true,
+    progress: 0,
+    clockLabel: formatClockTimeAmPm(payload.startHour, 0, settings.use24HourTime),
+  };
+
+  try {
+    const result = await recordMapTimelapse({
+      view: view.value,
+      date: date.value,
+      mode: payload.mode,
+      startHour: payload.startHour,
+      endHour: payload.endHour,
+      interpolated: interp,
+      showPlaceLabels: shareShowPlaceLabels.value,
+      signal: controller.signal,
+      getMapCanvas: () => mapRef.getRawMapCanvas(),
+      setPoiOverride: (show) => mapRef.setPoiVisibilityOverride(show),
+      subscribeRender: (cb) => mapRef.subscribeMapRender(cb),
+      triggerRepaint: () => mapRef.triggerMapRepaint(),
+      stepTime: (h, m) => {
+        hour.value = h;
+        minute.value = interp ? m : 0;
+      },
+      getMeta: () => buildSnapshotMeta(shareModalUrl.value, shareModalTitle.value),
+      onProgress: (p, h, m) => {
+        timelapseState.value = {
+          active: true,
+          progress: p,
+          clockLabel: formatClockTimeAmPm(h, interp ? m : 0, settings.use24HourTime),
+        };
+      },
+    });
+
+    // Restore original timestamp immediately before sharing/downloading
+    hour.value = savedHour;
+    minute.value = savedMinute;
+    timelapseState.value.active = false;
+    timelapseAbort = null;
+
+    const file = new File([result.blob], result.filename, { type: result.mimeType });
+    if (
+      canNativeShareLink.value &&
+      typeof navigator !== "undefined" &&
+      typeof navigator.share === "function" &&
+      typeof navigator.canShare === "function" &&
+      navigator.canShare({ files: [file] })
+    ) {
+      try {
+        await navigator.share({
+          title: shareModalTitle.value,
+          text: shareModalUrl.value,
+          files: [file],
+        });
+        return;
+      } catch (err) {
+        if ((err as DOMException)?.name === "AbortError") return;
+      }
+    }
+
+    const objectUrl = URL.createObjectURL(result.blob);
+    const a = document.createElement("a");
+    a.href = objectUrl;
+    a.download = result.filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 2500);
+    showShareToast(t("share.timelapseSaved"));
+  } catch (err) {
+    hour.value = savedHour;
+    minute.value = savedMinute;
+    timelapseState.value.active = false;
+    timelapseAbort = null;
+    if ((err as DOMException)?.name !== "AbortError") {
+      showShareToast(t("share.timelapseFailed"), true);
+    }
+  }
 }
 
 // Detect if the active date failed to load or has no data for the active view (or hasn't been published yet)
@@ -1437,6 +1575,8 @@ onMounted(async () => {
       const dbMaxCrowd = metadata.crowding_attendance.max_date;
       const dbMaxMov = metadata.movements.max_date;
 
+      loadedCrowdingMin.value = metadata.crowding_attendance.min_date;
+      loadedMovementsMin.value = metadata.movements.min_date;
       maxCrowdingDate.value = dbMaxCrowd;
       maxMovementsDate.value = dbMaxMov;
 
@@ -1577,11 +1717,13 @@ onBeforeUnmount(() => {
       :yearly-activity="yearlyActivity"
       :weather="activeWeather"
       :snackbar="dockSnackbar"
+      :loaded-bounds="loadedDateBounds"
       @update:date="date = $event"
       @update:hour="hour = $event"
       @update:minute="minute = $event"
       @update:view="view = $event"
       @update:range="timeMachineRange = $event"
+      @select-moment="handleSelectMoment"
       @reset="handleResetToLatest"
       @jump-date="handleJumpToDate"
       @retry="loadDateData(date)"
@@ -1628,6 +1770,8 @@ onBeforeUnmount(() => {
       :can-native-share-image="canNativeShareImage"
       :can-native-share-link="canNativeShareLink"
       :can-copy-image="canCopyImage"
+      :can-export-timelapse="canExportTimelapse"
+      :is-areas-view="view === View.Areas"
       @close="isShareOpen = false"
       @share-image="handleShareSnapshotImage"
       @save-image="handleSaveSnapshotImage"
@@ -1635,7 +1779,30 @@ onBeforeUnmount(() => {
       @share-link="handleNativeShareLink"
       @copy-link="handleCopyShareLink"
       @update:show-place-labels="handleToggleSharePlaceLabels"
+      @export-timelapse="handleExportTimelapse"
     />
+
+    <!-- Floating timelapse recording progress pill -->
+    <Teleport to="body">
+      <div v-if="timelapseState.active" class="timelapse-hud" role="status" aria-live="polite">
+        <span class="tl-rec-dot" aria-hidden="true" />
+        <div class="tl-rec-body">
+          <div class="tl-rec-row">
+            <span class="tl-rec-label">{{ t("share.recordingTimelapse") }}</span>
+            <span class="tl-rec-clock">{{ timelapseState.clockLabel }}</span>
+          </div>
+          <div class="tl-rec-track">
+            <div
+              class="tl-rec-fill"
+              :style="{ width: `${Math.round(timelapseState.progress * 100)}%` }"
+            />
+          </div>
+        </div>
+        <button type="button" class="tl-rec-cancel" @click="cancelTimelapseExport">
+          {{ t("share.timelapseCancel") }}
+        </button>
+      </div>
+    </Teleport>
     <GuideModal
       :open="isGuideOpen"
       :initial-tab="guideInitialTab"
@@ -1651,3 +1818,105 @@ onBeforeUnmount(() => {
     <InstallModal />
   </main>
 </template>
+
+<style lang="scss">
+.timelapse-hud {
+  position: fixed;
+  top: max(18px, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 270px;
+  max-width: calc(100vw - 24px);
+  padding: 10px 12px 10px 14px;
+  border-radius: 999px;
+  background: var(--md-surface-container-low);
+  backdrop-filter: blur(22px) saturate(1.45);
+  -webkit-backdrop-filter: blur(22px) saturate(1.45);
+  border: 1px solid var(--md-outline-variant);
+  box-shadow: var(--md-shadow-dock);
+  color: var(--md-on-surface);
+
+  .tl-rec-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: #ef4444;
+    flex-shrink: 0;
+    animation: tl-rec-pulse 1.1s ease-in-out infinite;
+  }
+
+  .tl-rec-body {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+
+  .tl-rec-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 12.5px;
+    font-weight: 700;
+  }
+
+  .tl-rec-label {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .tl-rec-clock {
+    font-variant-numeric: tabular-nums;
+    color: var(--md-primary);
+    flex-shrink: 0;
+  }
+
+  .tl-rec-track {
+    width: 100%;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--md-surface-container-highest);
+    overflow: hidden;
+  }
+
+  .tl-rec-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: var(--md-primary);
+    transition: width 90ms linear;
+  }
+
+  .tl-rec-cancel {
+    height: 30px;
+    padding: 0 12px;
+    border-radius: 999px;
+    border: 1px solid var(--md-outline-variant);
+    background: var(--md-surface-container-high);
+    color: var(--md-on-surface);
+    font-family: var(--font-sans);
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+}
+
+@keyframes tl-rec-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.4;
+    transform: scale(0.84);
+  }
+}
+</style>

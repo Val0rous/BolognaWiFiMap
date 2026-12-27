@@ -149,48 +149,61 @@ function drawBrandMark(
   ctx.restore();
 }
 
-/**
- * Composite a clean map canvas into an editorial, social-ready PNG snapshot card
- * with floating Two Towers brand pill, active view chip, selected KPI / date-time bar,
- * optional weather/AQI badge, and subtle watermark.
- */
-export async function renderEnhancedSnapshot(
-  mapCanvas: HTMLCanvasElement,
-  meta: SnapshotMeta
-): Promise<RenderedSnapshot> {
-  const srcW = mapCanvas.width;
-  const srcH = mapCanvas.height;
-  const srcRatio = srcW / Math.max(1, srcH);
+export interface CardDimensions {
+  cropX: number;
+  cropY: number;
+  cropW: number;
+  cropH: number;
+  outW: number;
+  outH: number;
+}
 
-  // Gently frame extreme ultrawide or ultra-tall viewports so shared cards look balanced everywhere
+/**
+ * Compute balanced crop & even-pixel output dimensions (H.264/MP4 friendly) for snapshots and timelapses.
+ */
+export function computeCardDimensions(
+  srcW: number,
+  srcH: number,
+  maxEdge = 1520,
+  minLongEdge = 1040
+): CardDimensions {
+  const safeW = Math.max(1, srcW);
+  const safeH = Math.max(1, srcH);
+  const srcRatio = safeW / safeH;
+
   let cropX = 0;
   let cropY = 0;
-  let cropW = srcW;
-  let cropH = srcH;
+  let cropW = safeW;
+  let cropH = safeH;
   if (srcRatio > 1.82) {
-    cropW = Math.round(srcH * 1.778);
-    cropX = Math.round((srcW - cropW) / 2);
+    cropW = Math.round(safeH * 1.778);
+    cropX = Math.round((safeW - cropW) / 2);
   } else if (srcRatio < 0.72) {
-    cropH = Math.round(srcW / 0.78);
-    cropY = Math.round((srcH - cropH) / 2);
+    cropH = Math.round(safeW / 0.78);
+    cropY = Math.round((safeH - cropH) / 2);
   }
 
-  const maxEdge = 1520;
-  const minLongEdge = 1040;
   const rawLong = Math.max(cropW, cropH);
   const scaleFactor =
     rawLong > maxEdge ? maxEdge / rawLong : rawLong < minLongEdge ? minLongEdge / rawLong : 1;
 
-  const outW = Math.max(640, Math.round(cropW * scaleFactor));
-  const outH = Math.max(540, Math.round(cropH * scaleFactor));
+  // Enforce even dimensions so hardware H.264 / MP4 encoders never reject frames
+  const outW = Math.max(640, Math.round((cropW * scaleFactor) / 2) * 2);
+  const outH = Math.max(540, Math.round((cropH * scaleFactor) / 2) * 2);
+  return { cropX, cropY, cropW, cropH, outW, outH };
+}
 
-  const canvas = document.createElement("canvas");
-  canvas.width = outW;
-  canvas.height = outH;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) {
-    throw new Error("Could not initialize 2D canvas context");
-  }
+/**
+ * Draw a single full editorial card frame (map canvas + brand pill + headline/KPI/date-time + weather/AQI + watermark)
+ * onto an existing 2D canvas context. Shared by PNG snapshots and live Web timelapse video recording.
+ */
+export function drawSnapshotCard(
+  ctx: CanvasRenderingContext2D,
+  mapCanvas: HTMLCanvasElement,
+  dims: CardDimensions,
+  meta: SnapshotMeta
+): void {
+  const { cropX, cropY, cropW, cropH, outW, outH } = dims;
 
   // 1. Full-bleed crisp map base
   ctx.imageSmoothingEnabled = true;
@@ -431,6 +444,27 @@ export async function renderEnhancedSnapshot(
   ctx.strokeStyle = "rgba(255, 255, 255, 0.14)";
   ctx.lineWidth = Math.max(1, unit * 0.0015);
   ctx.strokeRect(0.5, 0.5, outW - 1, outH - 1);
+}
+
+/**
+ * Composite a clean map canvas into an editorial, social-ready PNG snapshot card
+ * with floating Two Towers brand pill, active view chip, selected KPI / date-time bar,
+ * optional weather/AQI badge, and subtle watermark.
+ */
+export async function renderEnhancedSnapshot(
+  mapCanvas: HTMLCanvasElement,
+  meta: SnapshotMeta
+): Promise<RenderedSnapshot> {
+  const dims = computeCardDimensions(mapCanvas.width, mapCanvas.height, 1520, 1040);
+  const canvas = document.createElement("canvas");
+  canvas.width = dims.outW;
+  canvas.height = dims.outH;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) {
+    throw new Error("Could not initialize 2D canvas context");
+  }
+
+  drawSnapshotCard(ctx, mapCanvas, dims, meta);
 
   const blob = await new Promise<Blob>((resolve, reject) => {
     canvas.toBlob(
@@ -442,8 +476,8 @@ export async function renderEnhancedSnapshot(
   return {
     dataUrl: canvas.toDataURL("image/png"),
     blob,
-    width: outW,
-    height: outH,
+    width: dims.outW,
+    height: dims.outH,
   };
 }
 
@@ -451,4 +485,10 @@ export function buildSnapshotFilename(view: ViewType, date: string): string {
   const cleanView = view.toLowerCase();
   const cleanDate = date.replace(/[^0-9-]/g, "") || "bologna";
   return `bologna-wifi-map-${cleanView}-${cleanDate}.png`;
+}
+
+export function buildTimelapseFilename(view: ViewType, date: string, ext: "mp4" | "webm"): string {
+  const cleanView = view.toLowerCase();
+  const cleanDate = date.replace(/[^0-9-]/g, "") || "bologna";
+  return `bologna-wifi-map-timelapse-${cleanView}-${cleanDate}.${ext}`;
 }

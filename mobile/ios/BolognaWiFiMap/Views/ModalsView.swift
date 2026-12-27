@@ -1,4 +1,5 @@
 import SwiftUI
+import AVFoundation
 import UniformTypeIdentifiers
 import BolognaShared
 
@@ -10,6 +11,7 @@ struct DateTimePickerSheet: View {
     let isDark: Bool
 
     @State private var activeTab = 0
+    @State private var dateSubTab = 0 // 0 = Calendar, 1 = Moments
     @State private var viewYear = 2026
     @State private var viewMonth = 1
     @State private var showYearMonthGrid = false
@@ -65,6 +67,105 @@ struct DateTimePickerSheet: View {
                     }
 
                     if !hourOnly && activeTab == 0 {
+                        Picker("", selection: $dateSubTab) {
+                            Label(s.pickerCalendarTab, systemImage: "calendar").tag(0)
+                            Label(s.pickerMomentsTab, systemImage: "sparkles").tag(1)
+                        }
+                        .pickerStyle(.segmented)
+                        .onChange(of: dateSubTab) { _, _ in showYearMonthGrid = false }
+
+                        if dateSubTab == 1 {
+                            Text(s.pickerMomentsSubtitle)
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.center)
+
+                            let moments = NotableMoments.shared.all
+                            let hasUnavailable = moments.contains { !store.isMomentAvailable(moment: $0) }
+
+                            VStack(spacing: 8) {
+                                ForEach(moments, id: \.id) { m in
+                                    let available = store.isMomentAvailable(moment: m)
+                                    let mAccent = ViewTheme.accent(for: m.view, dark: isDark)
+                                    let mBg = ViewTheme.container(for: m.view, dark: isDark)
+                                    let dp = GeoMath.shared.parseIsoDate(isoDate: m.date)
+                                    let dateText: String = {
+                                        if let p = dp {
+                                            let mo = max(1, min(12, p.second?.intValue ?? 1))
+                                            return "\(p.third?.intValue ?? 1) \(s.monthShort[mo - 1]) \(p.first?.intValue ?? 2026)"
+                                        }
+                                        return m.date
+                                    }()
+                                    let hourText = GeoMath.shared.formatHourClockAmPm(hour: Int32(m.hour), use24Hour: state.use24HourTime)
+
+                                    Button {
+                                        if available {
+                                            store.jumpToMoment(moment: m)
+                                        }
+                                    } label: {
+                                        HStack(alignment: .top, spacing: 12) {
+                                            Image(systemName: momentSymbol(m.category))
+                                                .font(.system(size: 16, weight: .semibold))
+                                                .foregroundStyle(mAccent)
+                                                .frame(width: 36, height: 36)
+                                                .background(mBg, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+
+                                            VStack(alignment: .leading, spacing: 3) {
+                                                HStack(spacing: 6) {
+                                                    Text(m.title(locale: state.effectiveLocale))
+                                                        .font(.system(size: 13.5, weight: .bold))
+                                                        .foregroundStyle(.primary)
+                                                        .lineLimit(1)
+                                                    Spacer(minLength: 4)
+                                                    if !available {
+                                                        Text(s.pickerMomentUnavailable)
+                                                            .font(.system(size: 10, weight: .bold))
+                                                            .foregroundStyle(.secondary)
+                                                            .padding(.horizontal, 7)
+                                                            .padding(.vertical, 2)
+                                                            .background(Color.primary.opacity(0.09), in: Capsule())
+                                                    }
+                                                }
+                                                Text(m.summary(locale: state.effectiveLocale))
+                                                    .font(.system(size: 12))
+                                                    .foregroundStyle(.secondary)
+                                                    .multilineTextAlignment(.leading)
+                                                HStack {
+                                                    Text("\(dateText) · \(hourText)")
+                                                        .font(.system(size: 11, weight: .semibold))
+                                                        .monospacedDigit()
+                                                        .foregroundStyle(.secondary)
+                                                    Spacer()
+                                                    Text(s.viewName(view: m.view))
+                                                        .font(.system(size: 10.5, weight: .bold))
+                                                        .foregroundStyle(mAccent)
+                                                        .padding(.horizontal, 8)
+                                                        .padding(.vertical, 2)
+                                                        .background(mBg, in: Capsule())
+                                                }
+                                                .padding(.top, 2)
+                                            }
+                                        }
+                                        .padding(.horizontal, 12)
+                                        .padding(.vertical, 11)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .background(Color.primary.opacity(isDark ? 0.07 : 0.045), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                                        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.primary.opacity(0.11), lineWidth: 1))
+                                        .opacity(available ? 1.0 : 0.45)
+                                    }
+                                    .buttonStyle(.plain)
+                                    .disabled(!available)
+                                }
+                            }
+
+                            if hasUnavailable {
+                                Text(s.pickerMomentBackfillHint)
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(.secondary)
+                                    .multilineTextAlignment(.center)
+                                    .padding(.horizontal, 6)
+                            }
+                        } else {
                         HStack {
                             Button {
                                 if viewMonth == 1 { viewMonth = 12; viewYear -= 1 } else { viewMonth -= 1 }
@@ -189,6 +290,7 @@ struct DateTimePickerSheet: View {
                                 }
                             }
                         }
+                        }
                     } else {
                         let effectiveMinute: Int32 = allowMinutes ? pickedMinute : 0
 
@@ -234,7 +336,8 @@ struct DateTimePickerSheet: View {
                                     Text(s.pickerMinutes.uppercased())
                                         .font(.system(size: 10.5, weight: .bold))
                                         .tracking(0.6)
-                                        .foregroundStyle(allowMinutes ? .secondary : .secondary.opacity(0.45))
+                                        .foregroundStyle(.secondary)
+                                        .opacity(allowMinutes ? 1.0 : 0.45)
                                         .frame(width: 104)
                                 }
 
@@ -321,6 +424,7 @@ struct DateTimePickerSheet: View {
                         }
                     }
 
+                    if !(!hourOnly && activeTab == 0 && dateSubTab == 1) {
                     HStack(spacing: 10) {
                         Button((!hourOnly && activeTab == 0) ? s.pickerLatest : s.pickerNow) {
                             let hm = PlatformContext.shared.currentLocalHourMinute()
@@ -351,6 +455,7 @@ struct DateTimePickerSheet: View {
                         .tint(accent)
                         .clipShape(Capsule())
                     }
+                    }
                 }
                 .padding()
             }
@@ -364,6 +469,7 @@ struct DateTimePickerSheet: View {
         }
         .onAppear {
             activeTab = (state.pickerHourOnly || state.pickerInitialTab == .time) ? 1 : 0
+            dateSubTab = 0
             pickedDate = state.date
             pickedHour = state.hour
             pickedMinute = (!state.pickerHourOnly && state.isContinuousTime) ? state.minute : 0
@@ -371,6 +477,18 @@ struct DateTimePickerSheet: View {
                 viewYear = p.first?.intValue ?? 2026
                 viewMonth = p.second?.intValue ?? 1
             }
+        }
+    }
+
+    private func momentSymbol(_ cat: MomentCategory) -> String {
+        switch cat {
+        case .trophy: return "trophy.fill"
+        case .rain: return "cloud.heavyrain.fill"
+        case .sun: return "sun.max.fill"
+        case .film: return "film.fill"
+        case .festive: return "sparkles"
+        case .lockdown: return "lock.fill"
+        default: return "sparkles"
         }
     }
 }
@@ -1495,7 +1613,13 @@ private func drawSnapshotBrandMark(ctx: CGContext, x: CGFloat, y: CGFloat, size:
 
 /// Composite a pure-map `MLNMapView` capture into an editorial, social-ready PNG card
 /// matching Web (`src/frontend/utils/snapshot.ts`) and Android (`ShareSnapshot.kt`).
-func renderEnhancedSnapshot(base: UIImage, meta: SnapshotMeta, view: ViewType) -> UIImage {
+func renderEnhancedSnapshot(
+    base: UIImage,
+    meta: SnapshotMeta,
+    view: ViewType,
+    maxEdge: CGFloat = 1520,
+    alignMultiple: Int = 2
+) -> UIImage {
     let pxW = max(1.0, base.size.width * base.scale)
     let pxH = max(1.0, base.size.height * base.scale)
     let srcRatio = pxW / pxH
@@ -1512,13 +1636,15 @@ func renderEnhancedSnapshot(base: UIImage, meta: SnapshotMeta, view: ViewType) -
         cropY = (pxH - cropH) / 2.0
     }
 
-    let maxEdge: CGFloat = 1520
-    let minLongEdge: CGFloat = 1040
+    let minLongEdge: CGFloat = min(1040, maxEdge)
     let rawLong = max(cropW, cropH)
     let scaleFactor: CGFloat = rawLong > maxEdge ? (maxEdge / rawLong) : (rawLong < minLongEdge ? (minLongEdge / rawLong) : 1.0)
 
-    let outW = max(640, round(cropW * scaleFactor))
-    let outH = max(540, round(cropH * scaleFactor))
+    let align = CGFloat(max(2, alignMultiple))
+    let rawOutW = max(640, round(cropW * scaleFactor))
+    let rawOutH = max(540, round(cropH * scaleFactor))
+    let outW = round(rawOutW / align) * align
+    let outH = round(rawOutH / align) * align
     let outSize = CGSize(width: outW, height: outH)
 
     let fmt = UIGraphicsImageRendererFormat()
@@ -1801,13 +1927,17 @@ struct ShareModalSheet: View {
     let isRendering: Bool
     let showPlaceLabels: Bool
     let onTogglePlaceLabels: (Bool) -> Void
+    let onStartTimelapse: (TimelapseRangeMode, Int, Int) -> Void
     let isDark: Bool
     let isDesktopLayout: Bool
     let onDismiss: () -> Void
 
     @State private var copiedLink = false
-    @State private var measuredHeight: CGFloat = 520
-    @State private var selectedDetent: PresentationDetent = .height(520)
+    @State private var timelapseMode: TimelapseRangeMode = .fullday
+    @State private var startHour: Int = 8
+    @State private var endHour: Int = 22
+    @State private var measuredHeight: CGFloat = 640
+    @State private var selectedDetent: PresentationDetent = .height(640)
 
     var body: some View {
         let s = state.strings
@@ -1816,6 +1946,7 @@ struct ShareModalSheet: View {
         let primaryText = isDark ? Color(hex: 0xF5F7FC) : Color(hex: 0x141820)
         let secondaryText = isDark ? Color(hex: 0xC8D0DF) : Color(hex: 0x3D4656)
         let shareUrl = URL(string: meta.url) ?? URL(string: DeepLink.shared.CANONICAL_ORIGIN)!
+        let isAreasView = state.view == .areas
 
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
@@ -1971,6 +2102,107 @@ struct ShareModalSheet: View {
                     .buttonStyle(.plain)
                 }
 
+                // Timelapse video exporter card
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        HStack(spacing: 7) {
+                            Image(systemName: "film")
+                                .font(.system(size: 14, weight: .bold))
+                                .foregroundStyle(accent)
+                            Text(s.shareTimelapseTitle)
+                                .font(.system(size: 13.5, weight: .bold))
+                                .foregroundStyle(primaryText)
+                        }
+                        Spacer()
+                        if !isAreasView {
+                            let fromLabel = GeoMath.shared.formatHourClockAmPm(
+                                hour: Int32(timelapseMode == .fullday ? 0 : startHour),
+                                use24Hour: state.use24HourTime
+                            )
+                            let toLabel = GeoMath.shared.formatHourClockAmPm(
+                                hour: Int32(timelapseMode == .fullday ? 23 : endHour),
+                                use24Hour: state.use24HourTime
+                            )
+                            Text("\(fromLabel) - \(toLabel)")
+                                .font(.system(size: 11, weight: .bold))
+                                .monospacedDigit()
+                                .foregroundStyle(accent)
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 3)
+                                .background(accentBg.opacity(isDark ? 0.85 : 0.95), in: Capsule())
+                        }
+                    }
+
+                    if isAreasView {
+                        Text(s.shareTimelapseAreasHint)
+                            .font(.system(size: 12))
+                            .foregroundStyle(secondaryText)
+                    } else {
+                        Picker("", selection: $timelapseMode) {
+                            Text(s.shareTimelapseFullDay).tag(TimelapseRangeMode.fullday)
+                            Text(s.shareTimelapseInterval).tag(TimelapseRangeMode.interval)
+                        }
+                        .pickerStyle(.segmented)
+
+                        if timelapseMode == .interval {
+                            HStack(spacing: 8) {
+                                timelapseHourStepper(
+                                    label: s.shareTimelapseFrom,
+                                    valueLabel: GeoMath.shared.formatHourClockAmPm(hour: Int32(startHour), use24Hour: state.use24HourTime),
+                                    canDecrement: startHour > 0,
+                                    canIncrement: startHour < 22,
+                                    primaryText: primaryText,
+                                    secondaryText: secondaryText,
+                                    onDecrement: { startHour = max(0, startHour - 1) },
+                                    onIncrement: {
+                                        startHour = min(22, startHour + 1)
+                                        if endHour <= startHour { endHour = min(23, startHour + 1) }
+                                    }
+                                )
+                                timelapseHourStepper(
+                                    label: s.shareTimelapseTo,
+                                    valueLabel: GeoMath.shared.formatHourClockAmPm(hour: Int32(endHour), use24Hour: state.use24HourTime),
+                                    canDecrement: endHour > 1,
+                                    canIncrement: endHour < 23,
+                                    primaryText: primaryText,
+                                    secondaryText: secondaryText,
+                                    onDecrement: {
+                                        endHour = max(1, endHour - 1)
+                                        if startHour >= endHour { startHour = max(0, endHour - 1) }
+                                    },
+                                    onIncrement: { endHour = min(23, endHour + 1) }
+                                )
+                            }
+                        }
+
+                        Button {
+                            onStartTimelapse(
+                                timelapseMode,
+                                timelapseMode == .fullday ? 0 : startHour,
+                                timelapseMode == .fullday ? 23 : endHour
+                            )
+                        } label: {
+                            HStack(spacing: 7) {
+                                Image(systemName: "play.fill")
+                                    .font(.system(size: 13, weight: .bold))
+                                Text(s.shareShareTimelapse)
+                                    .font(.system(size: 13.5, weight: .bold))
+                            }
+                            .foregroundStyle(accent)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 44)
+                            .background(accentBg.opacity(isDark ? 0.85 : 0.95), in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(isRendering)
+                        .opacity(isRendering ? 0.45 : 1.0)
+                    }
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 12)
+                .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.primary.opacity(0.1), lineWidth: 1))
+
                 // Compact canonical URL readout
                 Text(meta.url.replacingOccurrences(of: "https://", with: "").replacingOccurrences(of: "http://", with: ""))
                     .font(.system(size: 11.5, weight: .semibold))
@@ -2011,11 +2243,362 @@ struct ShareModalSheet: View {
             )
         )
     }
+    private func timelapseHourStepper(
+        label: String,
+        valueLabel: String,
+        canDecrement: Bool,
+        canIncrement: Bool,
+        primaryText: Color,
+        secondaryText: Color,
+        onDecrement: @escaping () -> Void,
+        onIncrement: @escaping () -> Void
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(label.uppercased())
+                .font(.system(size: 10, weight: .bold))
+                .tracking(0.4)
+                .foregroundStyle(secondaryText)
+            HStack {
+                Button(action: onDecrement) {
+                    Image(systemName: "minus")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(primaryText)
+                        .frame(width: 28, height: 28)
+                        .background(Color.primary.opacity(0.08), in: Circle())
+                }
+                .buttonStyle(.plain)
+                .disabled(!canDecrement)
+                .opacity(canDecrement ? 1.0 : 0.35)
+
+                Spacer(minLength: 2)
+
+                Text(valueLabel)
+                    .font(.system(size: 13, weight: .bold))
+                    .monospacedDigit()
+                    .foregroundStyle(primaryText)
+
+                Spacer(minLength: 2)
+
+                Button(action: onIncrement) {
+                    Image(systemName: "plus")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(primaryText)
+                        .frame(width: 28, height: 28)
+                        .background(Color.primary.opacity(0.08), in: Circle())
+                }
+                .buttonStyle(.plain)
+                .disabled(!canIncrement)
+                .opacity(canIncrement ? 1.0 : 0.35)
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity)
+        .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.primary.opacity(0.1), lineWidth: 1))
+    }
 }
 
 private struct ShareModalHeightKey: PreferenceKey {
-    static var defaultValue: CGFloat = 520
+    static var defaultValue: CGFloat = 640
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
         value = max(value, nextValue())
+    }
+}
+
+// --- Native iOS / macOS H.264 MP4 Timelapse Exporter & Recording HUD ---
+
+struct IdentifiableShareUrl: Identifiable {
+    let id = UUID()
+    let url: URL
+}
+
+struct ActivityShareSheet: UIViewControllerRepresentable {
+    let items: [Any]
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: items, applicationActivities: nil)
+    }
+
+    func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
+}
+
+private final class IosMp4TimelapseWriter {
+    let outputURL: URL
+    let width: Int
+    let height: Int
+    let fps: Int32
+    private let writer: AVAssetWriter
+    private let input: AVAssetWriterInput
+    private let adaptor: AVAssetWriterInputPixelBufferAdaptor
+    private var frameIndex: Int64 = 0
+
+    init(outputURL: URL, width: Int, height: Int, fps: Int32) throws {
+        self.outputURL = outputURL
+        self.width = width
+        self.height = height
+        self.fps = max(1, fps)
+        try? FileManager.default.removeItem(at: outputURL)
+
+        let writer = try AVAssetWriter(outputURL: outputURL, fileType: .mp4)
+        let settings: [String: Any] = [
+            AVVideoCodecKey: AVVideoCodecType.h264,
+            AVVideoWidthKey: width,
+            AVVideoHeightKey: height,
+            AVVideoCompressionPropertiesKey: [
+                AVVideoAverageBitRateKey: 4_000_000,
+                AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel,
+            ],
+        ]
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
+        input.expectsMediaDataInRealTime = false
+
+        let sourceAttrs: [String: Any] = [
+            kCVPixelBufferPixelFormatTypeKey as String: Int(kCVPixelFormatType_32BGRA),
+            kCVPixelBufferWidthKey as String: width,
+            kCVPixelBufferHeightKey as String: height,
+            kCVPixelBufferCGImageCompatibilityKey as String: true,
+            kCVPixelBufferCGBitmapContextCompatibilityKey as String: true,
+        ]
+        let adaptor = AVAssetWriterInputPixelBufferAdaptor(
+            assetWriterInput: input,
+            sourcePixelBufferAttributes: sourceAttrs
+        )
+
+        guard writer.canAdd(input) else {
+            throw NSError(domain: "BolognaTimelapse", code: 1, userInfo: [NSLocalizedDescriptionKey: "Cannot add video input"])
+        }
+        writer.add(input)
+        guard writer.startWriting() else {
+            throw writer.error ?? NSError(domain: "BolognaTimelapse", code: 2)
+        }
+        writer.startSession(atSourceTime: .zero)
+
+        self.writer = writer
+        self.input = input
+        self.adaptor = adaptor
+    }
+
+    private func makePixelBuffer(from image: UIImage) -> CVPixelBuffer? {
+        guard let cgImage = image.cgImage, let pool = adaptor.pixelBufferPool else { return nil }
+        var pbOut: CVPixelBuffer?
+        let status = CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool, &pbOut)
+        guard status == kCVReturnSuccess, let pixelBuffer = pbOut else { return nil }
+
+        CVPixelBufferLockBaseAddress(pixelBuffer, [])
+        defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, []) }
+        guard let baseAddr = CVPixelBufferGetBaseAddress(pixelBuffer) else { return nil }
+
+        let bitmapInfo = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
+        guard let ctx = CGContext(
+            data: baseAddr,
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: CVPixelBufferGetBytesPerRow(pixelBuffer),
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: bitmapInfo
+        ) else { return nil }
+
+        ctx.interpolationQuality = .high
+        ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
+        return pixelBuffer
+    }
+
+    func append(image: UIImage, repeatCount: Int) async throws {
+        guard let pixelBuffer = makePixelBuffer(from: image) else {
+            throw NSError(domain: "BolognaTimelapse", code: 3)
+        }
+        let count = max(1, repeatCount)
+        for _ in 0..<count {
+            try Task.checkCancellation()
+            while !input.isReadyForMoreMediaData {
+                try Task.checkCancellation()
+                try await Task.sleep(nanoseconds: 5_000_000)
+            }
+            let pts = CMTime(value: frameIndex, timescale: CMTimeScale(fps))
+            if !adaptor.append(pixelBuffer, withPresentationTime: pts) {
+                throw writer.error ?? NSError(domain: "BolognaTimelapse", code: 4)
+            }
+            frameIndex += 1
+        }
+    }
+
+    func finish() async throws -> URL {
+        input.markAsFinished()
+        await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
+            writer.finishWriting {
+                cont.resume()
+            }
+        }
+        if writer.status != .completed {
+            throw writer.error ?? NSError(domain: "BolognaTimelapse", code: 5)
+        }
+        return outputURL
+    }
+
+    func abort() {
+        writer.cancelWriting()
+        try? FileManager.default.removeItem(at: outputURL)
+    }
+}
+
+@MainActor
+func exportIosTimelapse(
+    store: BolognaMapStore,
+    state: BolognaUiState,
+    captureController: IosMapCaptureController,
+    mode: TimelapseRangeMode,
+    startHour: Int,
+    endHour: Int,
+    showPlaceLabels: Bool,
+    onProgress: @escaping (Double, String, Bool) -> Void
+) async -> URL? {
+    if state.view == .areas { return nil }
+
+    let savedHour = state.hour
+    let savedMinute = state.minute
+    let defaultPoiVisible = state.settings.showPlaceLabels
+    let activeView = state.view
+    let use24Hour = state.use24HourTime
+    let isInterp = state.interpolated
+
+    let plan = TimelapsePlan.companion.build(
+        mode: mode,
+        customStartHour: Int32(startHour),
+        customEndHour: Int32(endHour),
+        interpolated: isInterp
+    )
+
+    let cleanView = activeView.name.lowercased()
+    let cleanDate = state.date.filter { $0.isNumber || $0 == "-" }
+    let fileName = "bologna-wifi-map-timelapse-\(cleanView)-\(cleanDate.isEmpty ? "bologna" : cleanDate).mp4"
+    let outURL = FileManager.default.temporaryDirectory.appendingPathComponent(fileName)
+
+    var writer: IosMp4TimelapseWriter? = nil
+    defer {
+        captureController.restorePoi(defaultPoiVisible)
+        store.restoreAfterTimelapse(hour: savedHour, minute: savedMinute)
+    }
+
+    do {
+        await captureController.applyPoiOverride(showPlaceLabels)
+        let steps = plan.steps
+        let total = max(1, steps.count)
+
+        for (index, step) in steps.enumerated() {
+            try Task.checkCancellation()
+
+            let frameMeta = store.setTimelapseFrame(hour: step.hour, minute: step.minute)
+            if let nextState = store.state.value as? BolognaUiState {
+                captureController.pushGeoJson(nextState)
+            }
+            let clock = GeoMath.shared.formatTimeAmPm(
+                hour: step.hour,
+                minute: isInterp ? step.minute : 0,
+                use24Hour: use24Hour
+            )
+            onProgress(Double(index) / Double(total), clock, false)
+
+            // Let Metal render the newly pushed GeoJSON frame
+            try await Task.sleep(nanoseconds: 55_000_000)
+            try Task.checkCancellation()
+
+            guard let rawImg = captureController.captureRawImage() else {
+                throw NSError(domain: "BolognaTimelapse", code: 6)
+            }
+
+            let cardImg: UIImage = await withCheckedContinuation { cont in
+                DispatchQueue.global(qos: .userInitiated).async {
+                    let rendered = renderEnhancedSnapshot(
+                        base: rawImg,
+                        meta: frameMeta,
+                        view: activeView,
+                        maxEdge: 1088,
+                        alignMultiple: 16
+                    )
+                    cont.resume(returning: rendered)
+                }
+            }
+
+            if writer == nil {
+                let w = Int(round(cardImg.size.width * cardImg.scale))
+                let h = Int(round(cardImg.size.height * cardImg.scale))
+                writer = try IosMp4TimelapseWriter(outputURL: outURL, width: w, height: h, fps: plan.fps)
+            }
+            try await writer?.append(image: cardImg, repeatCount: Int(step.repeatFrames))
+            onProgress(Double(index + 1) / Double(total), clock, false)
+        }
+
+        let endClock = GeoMath.shared.formatTimeAmPm(hour: plan.endHour, minute: 0, use24Hour: use24Hour)
+        onProgress(1.0, endClock, true)
+        return try await writer?.finish()
+    } catch {
+        writer?.abort()
+        return nil
+    }
+}
+
+struct TimelapseRecordingHud: View {
+    let label: String
+    let clockLabel: String
+    let cancelLabel: String
+    let progress: Double
+    let accent: Color
+    let onCancel: () -> Void
+
+    @State private var pulse = false
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Circle()
+                .fill(Color(hex: 0xEF4444))
+                .frame(width: 10, height: 10)
+                .opacity(pulse ? 0.35 : 1.0)
+                .animation(.easeInOut(duration: 0.65).repeatForever(autoreverses: true), value: pulse)
+
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 8) {
+                    Text(label)
+                        .font(.system(size: 12.5, weight: .bold))
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
+                    Text(clockLabel)
+                        .font(.system(size: 12.5, weight: .bold))
+                        .monospacedDigit()
+                        .foregroundStyle(accent)
+                }
+
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule()
+                            .fill(Color.primary.opacity(0.14))
+                        Capsule()
+                            .fill(accent)
+                            .frame(width: max(0, geo.size.width * min(1, max(0, progress))))
+                    }
+                }
+                .frame(height: 4)
+            }
+
+            Button(action: onCancel) {
+                Text(cancelLabel)
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(.primary)
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 6)
+                    .background(Color.primary.opacity(0.09), in: Capsule())
+                    .overlay(Capsule().strokeBorder(Color.primary.opacity(0.16), lineWidth: 1))
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.leading, 14)
+        .padding(.trailing, 10)
+        .padding(.vertical, 9)
+        .frame(minWidth: 268, maxWidth: 380)
+        .background(.ultraThinMaterial, in: Capsule())
+        .overlay(Capsule().strokeBorder(Color.primary.opacity(0.14), lineWidth: 1))
+        .shadow(color: .black.opacity(0.2), radius: 14, y: 6)
+        .onAppear { pulse = true }
     }
 }

@@ -45,7 +45,10 @@ async function handleMovements(c: Context<{ Bindings: WorkerEnv }>) {
   try {
     const db = DatabaseHelper.fromD1(c.env.DB);
     const results = await db.getMovements(date);
-    const isHistorical = date < addDays(todayIsoDate(), -3);
+    const hasData =
+      Object.keys(results.tot_pass).length > 0 || Object.keys(results.percentile_50).length > 0;
+    // Movements publish 3-4 days behind; only long-cache non-empty dates strictly older than 4 days
+    const isHistorical = hasData && date < addDays(todayIsoDate(), -4);
     c.header(
       "Cache-Control",
       isHistorical

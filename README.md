@@ -224,8 +224,8 @@ To protect `/api/*` from bots and scrapers (mirroring Helios's WAF rule), add a 
 ```
 Also enable **Bot Fight Mode** (`Security → Bots`) and optionally add Cloudflare Free tier's 1 free **Rate Limiting Rule** on `/api/*` (e.g. max 60 requests / 10s per IP). `public/robots.txt` already blocks crawlers from `/api/`.
 
-### 6. Self-Hosted Bologna Map Tiles on Cloudflare R2 (`tiles.valorous.dev`)
-Vector streets + 3D buildings (`streets.pmtiles`, ~21 MB), 3D terrain DEM (`terrain.pmtiles`, ~4.1 MB), and official **Regione Emilia-Romagna / AGEA 2023** 20 cm/px hybrid satellite orthophotos (`satellite.pmtiles` full metro + `satellite_hd.pmtiles` urban ultra-HD) are served from Cloudflare R2 at `https://tiles.valorous.dev/bologna/*` in production, and directly from local `data/tiles/` during `npm run dev` (offline, zero R2 reads).
+### 6. Self-Hosted Bologna Map Tiles on Cloudflare R2 (`bologna-tiles.valorous.dev`)
+Vector streets + 3D buildings (`streets.pmtiles`, ~21 MB), 3D terrain DEM (`terrain.pmtiles`, ~4.1 MB), and official **Regione Emilia-Romagna / AGEA 2023** 20 cm/px hybrid satellite orthophotos (`satellite.pmtiles` full metro + `satellite_hd.pmtiles` urban ultra-HD) are served from Cloudflare R2 at `https://bologna-tiles.valorous.dev/*` in production, and directly from local `data/tiles/` during `npm run dev` (offline, zero R2 reads).
 
 1. **Enable R2** in Cloudflare Dashboard → **R2 Object Storage** (Free tier: 10 GB storage, 10M reads/mo, 1M writes/mo, $0 egress).
 2. **Create bucket (Western Europe):**
@@ -244,17 +244,13 @@ Vector streets + 3D buildings (`streets.pmtiles`, ~21 MB), 3D terrain DEM (`terr
    pmtiles extract https://download.mapterhorn.com/planet.pmtiles data/tiles/terrain.pmtiles --bbox=11.12,44.36,11.58,44.64
    npm run tiles:build-satellite
    ```
-4. **Connect Custom Domain (`tiles.valorous.dev`):**
-   - Cloudflare Dashboard → **R2 → `bologna-tiles` → Settings → Custom Domains → Connect Domain** → enter `tiles.valorous.dev` (up to 100 custom domains per R2 bucket on Free tier).
+4. **Connect Custom Domain (`bologna-tiles.valorous.dev`):**
+   - Cloudflare Dashboard → **R2 → `bologna-tiles` → Settings → Custom Domains → Connect Domain** → enter `bologna-tiles.valorous.dev` (keep `r2.dev` Public Dev URL disabled).
 5. **Add CORS Policy** (**R2 → `bologna-tiles` → Settings → CORS Policy**):
    ```json
    [
      {
-       "AllowedOrigins": [
-         "https://bolognawifimap.valorous.dev",
-         "http://localhost:5173",
-         "http://localhost:5174"
-       ],
+       "AllowedOrigins": ["*"],
        "AllowedMethods": ["GET", "HEAD"],
        "AllowedHeaders": ["Range", "If-None-Match", "If-Modified-Since"],
        "ExposeHeaders": ["ETag", "Content-Length", "Content-Range", "Accept-Ranges"],
@@ -262,7 +258,7 @@ Vector streets + 3D buildings (`streets.pmtiles`, ~21 MB), 3D terrain DEM (`terr
      }
    ]
    ```
-6. **Optional Combined WAF Rule for API + `tiles.valorous.dev` (Web + Native Android & iOS — Action: Block):**
+6. **Combined WAF Rule for API + `bologna-tiles.valorous.dev` + `bologna-stats.valorous.dev` (Web + Native Android & iOS — Action: Block):**
    ```text
    (
      (http.host eq "bolognawifimap.valorous.dev" and starts_with(http.request.uri.path, "/api/")) and not (
@@ -271,7 +267,7 @@ Vector streets + 3D buildings (`streets.pmtiles`, ~21 MB), 3D terrain DEM (`terr
        (http.request.uri.path in {"/api/areas" "/api/metadata" "/api/crowding_attendance" "/api/movements" "/api/yearly"} and http.request.method eq "GET" and any(http.request.headers["x-bologna-client"][*] in {"web" "android" "ios"}))
      )
    ) or (
-     (http.host eq "tiles.valorous.dev") and not (
+     (http.host in {"bologna-tiles.valorous.dev" "bologna-stats.valorous.dev"}) and not (
        http.request.method in {"GET" "HEAD" "OPTIONS"} and (
          starts_with(http.referer, "https://bolognawifimap.valorous.dev/") or
          starts_with(http.referer, "http://localhost:") or
@@ -282,23 +278,25 @@ Vector streets + 3D buildings (`streets.pmtiles`, ~21 MB), 3D terrain DEM (`terr
    )
    ```
 
-### 7. Precompiled Yearly Charts on Private R2 (`bologna-stats`)
-Yearly daily-max & discrete per-hour summaries (`yearly/YYYY/{max,00..23}.json`, 25 tiny ~30–50 KB gzipped slices/year) live in a dedicated **private** R2 bucket (`bologna-stats`, Worker binding `STATS`) — no public domain or CORS needed, served cleanly via `GET /api/yearly?year=YYYY&slot=max|00..23` with 0 D1 reads and refreshed automatically for the current year by the daily Worker cron.
+### 7. Precompiled Analytics, Weekday Profiles & Weather on R2 (`bologna-stats.valorous.dev`)
+Yearly daily-max & discrete per-hour summaries (`yearly/YYYY/{max,00..23}.json`), weekday profiles (`profiles/weekday_zones.json`, `profiles/weekday_arcs_{0..6}.json`), and historical weather (`weather/YYYY.json`) live in `bologna-stats`, served directly via custom domain `https://bologna-stats.valorous.dev/...` (0 Worker calls, 0 D1 reads, cached at Cloudflare's edge via Cache Rule + Smart Tiered Cache) with `/api/yearly` kept as a backward-compatible fallback and automatic daily/weekly Worker cron refreshes.
 
-1. **Create the private bucket (Western Europe):**
+1. **Create the bucket (Western Europe) & connect `bologna-stats.valorous.dev`:**
    ```bash
    npx wrangler r2 bucket create bologna-stats --location=weur
    ```
-   *(Binding `STATS` is already configured in `wrangler.jsonc`; answer `n` if Wrangler asks to connect remote in local dev.)*
-2. **Build & upload all 150 yearly JSON slices (`6 years × 25 slices`) from your local SQLite DB:**
+   *(Binding `STATS` is already configured in `wrangler.jsonc`; set wildcard CORS `AllowedOrigins: ["*"]` and add a Cache Rule matching `http.host in {"bologna-stats.valorous.dev" "bologna-tiles.valorous.dev"}` with Edge TTL set to respect origin `Cache-Control`.)*
+2. **Build & upload yearly JSON slices, weekday profiles, and weather from local SQLite / Open-Meteo:**
    ```bash
    # Optional local-only build first:
    npm run stats:build
 
-   # Build & upload in parallel to private R2 bucket `bologna-stats`:
+   # Build & upload in parallel to R2 bucket `bologna-stats`:
    npm run stats:upload
+   npm run stats:upload-weekdays
+   npm run weather:upload
    ```
-3. **Add `"/api/yearly"` to your existing WAF Custom Rule** (shown in step 6 above) and run `npm run deploy`.
+3. **Deploy the Worker & frontend** (`npm run deploy`).
 
 ### 8. Hands-Free Historical D1 Backfill (GitHub Actions)
 To upload remaining historical days (2021–2025) automatically at `01:15 UTC` every night without leaving your computer on:
@@ -319,7 +317,7 @@ To upload remaining historical days (2021–2025) automatically at `01:15 UTC` e
 | `/api/areas` | `GET`, `POST` | All 81 zones with centroids & polygon coordinates | 1h browser / 24h edge (`GET`) |
 | `/api/crowding_attendance` | `GET ?date=`, `POST {date}` | Hourly crowding & attendance per zone for `YYYY-MM-DD` | 24h / 7d edge for historical dates (`>3d` old); 5m / 30m recent |
 | `/api/movements` | `GET ?date=`, `POST {date}` | Hourly `tot_pass` & `percentile_50` OD matrix for `YYYY-MM-DD` | 24h / 7d edge for historical dates (`>3d` old); 5m / 30m recent |
-| `/api/yearly` | `GET ?year=&slot=` | Precompiled yearly daily-max (`max`) or discrete hourly (`00`..`23`) rollups from private R2 `bologna-stats` | 1h / 7d edge for past years; 30m / 12h current year |
+| `/api/yearly` | `GET ?year=&slot=` | Fallback route for yearly rollups, weekday profiles & weather (prod clients read `bologna-stats.valorous.dev` directly) | 1h / 7d edge for past years; 30m / 12h current year |
 | `/api/sync` | `POST` | Manual incremental sync (requires `Authorization: Bearer <SYNC_API_TOKEN>`) | No cache |
 
 Frontend data is cached both in-memory per session **and** persistently across reloads in the browser's **Cache Storage API (`window.caches`, zero cookies)** — historical dates (`>4d` old) and past yearly rollups (`2021–2025`) are cached permanently locally, while recent days (`30m`), areas (`24h`), and current-year rollups (`6h`) refresh automatically. The app is also an installable **PWA** (`public/manifest.webmanifest` + `public/sw.js`) with an M3E install modal & delayed banner for Android, Desktop, and iOS Safari.
@@ -360,16 +358,16 @@ Standalone static HTML pages are generated automatically during `npm run build` 
 | `npm run d1:upload` | Yes (Remote D1) | Upload next daily batch (~84k D1 writes) to remote D1 |
 | `npm run d1:backfill-step` | Yes (Remote D1) | Automated nightly missing-date batch uploader (used by GitHub Actions) |
 | `npm run tiles:build-satellite` | No (Local) | Build `satellite.pmtiles` + `satellite_hd.pmtiles` from AGEA 2023 WMS |
-| `npm run tiles:upload` | Yes (Remote R2) | Upload local `data/tiles/*.pmtiles` to R2 (`bologna-tiles/bologna/`) |
+| `npm run tiles:upload` | Yes (Remote R2) | Upload local `data/tiles/*.pmtiles` to R2 (`bologna-tiles` root) |
 | `npm run stats:build` | No (Local) | Build precompiled `data/stats/yearly/YYYY.json` rollups from local SQLite |
-| `npm run stats:upload` | Yes (Remote R2) | Build & upload yearly JSON rollups to private R2 bucket `bologna-stats` |
+| `npm run stats:upload` | Yes (Remote R2) | Build & upload yearly JSON rollups to R2 bucket `bologna-stats` |
 | `npm run routes:build` | No (Local + OSM) | Precompute shortest Bologna OSM street routes (`public/data/street-routes.json`) for Street Arteries & Hybrid O-D modes |
 
 ---
 
 ## Native Mobile Apps (Kotlin Multiplatform + Android + iOS)
 
-The `mobile/` subfolder hosts native Android and iOS apps powered by a single shared **Kotlin Multiplatform (KMP)** core (`mobile/shared/`) talking to the same Cloudflare Worker & self-hosted `pmtiles://` tiles (`tiles.valorous.dev/bologna/*.pmtiles`):
+The `mobile/` subfolder hosts native Android and iOS apps powered by a single shared **Kotlin Multiplatform (KMP)** core (`mobile/shared/`) talking to the same Cloudflare Worker & self-hosted `pmtiles://` tiles (`bologna-tiles.valorous.dev/*.pmtiles`):
 
 - **`mobile/shared/`** — Shared KMP non-UI logic (`Models`, `GeoMath`, `ColorScale`, `StreetRouter`, `MapDataBuilder`, `MapStyleBuilder`, Ktor `BolognaApiClient` with persistent disk caching, bilingual EN/IT `Strings`, and reactive `BolognaMapStore`). Compiles to Android JVM and `BolognaShared.xcframework` (`iosArm64`, `iosSimulatorArm64`, `macosArm64`).
 - **`mobile/android/`** — Native **Jetpack Compose M3E** app (`AGP 9.5.3`, `Kotlin 2.4.21`, `Compose BOM 2026.11.01`, `Material3 1.5.0`, `MapLibre Android 13.8.0`) with true `enableEdgeToEdge()` transparent status & gesture navigation bars over the map.
@@ -401,7 +399,7 @@ The `mobile/` subfolder hosts native Android and iOS apps powered by a single sh
 ## Roadmap
 
 - **Phase 1 (Complete):** TypeScript + Vue 3 + SCSS + Hono + Cloudflare Workers/D1 + parallel backfill + daily cron + MapLibre GL JS + M3E UI + Helios-inspired TimeMachine & Bottom Dock + interactive Daily & Yearly charts.
-- **Phase 2A (Complete):** Self-hosted Bologna vector streets + 3D buildings (`streets.pmtiles`) and 3D terrain DEM (`terrain.pmtiles`) on Cloudflare R2 (`tiles.valorous.dev/bologna/`).
-- **Phase 2B (Complete):** Self-hosted Regione Emilia-Romagna / AGEA 2023 20 cm/px hybrid satellite orthophotos (`satellite.pmtiles` + `satellite_hd.pmtiles`) with 3D buildings & terrain relief (zero Esri dependencies), plus private `bologna-stats` R2 precompiled yearly rollups (`max` + discrete `00`..`23`) and automated GitHub Actions historical D1 backfill.
+- **Phase 2A (Complete):** Self-hosted Bologna vector streets + 3D buildings (`streets.pmtiles`) and 3D terrain DEM (`terrain.pmtiles`) on Cloudflare R2 (`bologna-tiles.valorous.dev`).
+- **Phase 2B (Complete):** Self-hosted Regione Emilia-Romagna / AGEA 2023 20 cm/px hybrid satellite orthophotos (`satellite.pmtiles` + `satellite_hd.pmtiles`) with 3D buildings & terrain relief (zero Esri dependencies), plus `bologna-stats.valorous.dev` R2 precompiled yearly rollups (`max` + discrete `00`..`23`), weekday profiles, historical weather/AQI, and automated GitHub Actions historical D1 backfill.
 - **Phase 3 (Complete):** English & Italian localization (`en.ts` / `it.ts`) with system-locale auto-detection, multiplatform M3E Date & Time Picker, OSM Street Arteries & Hybrid O-D routing, static legal pages, and removal of `./legacy`.
 - **Phase 4 (In Progress):** Native mobile apps in `mobile/` — KMP shared core (`mobile/shared/`) + Jetpack Compose M3E Android app (`mobile/android/`) + Native SwiftUI iOS app (`mobile/ios/`).

@@ -6,6 +6,7 @@ import TimeMachine from "./TimeMachine.vue";
 import Navbar from "./Navbar.vue";
 import WeatherBadge from "./WeatherBadge.vue";
 import type { ActiveWeatherSample } from "@/utils/weather";
+import type { LoadedDateBounds, NotableMoment } from "@/utils/notableMoments";
 import IconMap from "@/components/icons/IconMap.vue";
 import IconCrowding from "@/components/icons/IconCrowding.vue";
 import IconAttendance from "@/components/icons/IconAttendance.vue";
@@ -36,6 +37,7 @@ const props = defineProps<{
   yearlyActivity: { epochMs: number; value: number }[];
   weather?: ActiveWeatherSample | null;
   snackbar: DockSnackbar | null;
+  loadedBounds?: LoadedDateBounds;
 }>();
 
 const emit = defineEmits<{
@@ -44,6 +46,7 @@ const emit = defineEmits<{
   "update:minute": [newMinute: number];
   "update:view": [newView: ViewType];
   "update:range": [newRange: "Day" | "Year"];
+  "select-moment": [moment: NotableMoment];
   reset: [];
   "jump-date": [targetDate: string];
   retry: [];
@@ -193,10 +196,12 @@ const snackbarIconComponent = computed(() => {
           :hourly-activity="hourlyActivity"
           :weekday-baseline="weekdayBaseline"
           :yearly-activity="yearlyActivity"
+          :loaded-bounds="loadedBounds"
           @update:date="emit('update:date', $event)"
           @update:hour="emit('update:hour', $event)"
           @update:minute="emit('update:minute', $event)"
           @update:range="emit('update:range', $event)"
+          @select-moment="emit('select-moment', $event)"
           @reset="emit('reset')"
         />
         <Navbar

@@ -44,7 +44,10 @@ import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.rounded.AltRoute
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Celebration
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
@@ -52,6 +55,7 @@ import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Contrast
 import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Gesture
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Info
@@ -59,11 +63,15 @@ import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.LinearScale
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Map
+import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Percent
 import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.ShowChart
+import androidx.compose.material.icons.rounded.WaterDrop
+import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -125,7 +133,9 @@ import dev.valorous.bolognawifimap.shared.model.AppLocale
 import dev.valorous.bolognawifimap.shared.model.DataDisplayMode
 import dev.valorous.bolognawifimap.shared.model.GuideTab
 import dev.valorous.bolognawifimap.shared.model.LegalTab
+import dev.valorous.bolognawifimap.shared.model.MomentCategory
 import dev.valorous.bolognawifimap.shared.model.MovementPathMode
+import dev.valorous.bolognawifimap.shared.model.NotableMoments
 import dev.valorous.bolognawifimap.shared.model.ThemeMode
 import dev.valorous.bolognawifimap.shared.model.TimeScrubMode
 import dev.valorous.bolognawifimap.shared.model.ViewType
@@ -495,6 +505,7 @@ fun DateTimePickerModal(
     var activeTab by remember(state.pickerInitialTab, hourOnly) {
         mutableIntStateOf(if (hourOnly || state.pickerInitialTab == PickerTab.Time) 1 else 0)
     }
+    var dateSubTab by remember { mutableIntStateOf(0) } // 0 = Calendar, 1 = Moments
     var viewYear by remember { mutableIntStateOf(parsed.first) }
     var viewMonth by remember { mutableIntStateOf(parsed.second) }
     var showYearMonthGrid by remember { mutableStateOf(false) }
@@ -549,65 +560,214 @@ fun DateTimePickerModal(
                 }
             }
         },
-        footer = {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                if (activeTab == 1) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
-                            .clickable { keyboardMode = !keyboardMode },
-                    ) {
-                        Icon(
-                            imageVector = if (keyboardMode) Icons.Rounded.Schedule else Icons.Rounded.Keyboard,
-                            contentDescription = if (keyboardMode) s.pickerDialMode else s.pickerKeyboardMode,
-                            tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                }
-                OutlinedButton(
-                    onClick = {
-                        val (h, m) = PlatformContext.currentLocalHourMinute()
-                        pickedHour = h
-                        pickedMinute = if (allowMinutes) m else 0
-                        if (!hourOnly) {
-                            val latest = store.latestDateForActiveView()
-                            pickedDate = latest
-                            showYearMonthGrid = false
-                            GeoMath.parseIsoDate(latest)?.let { (y, mo, _) ->
-                                viewYear = y
-                                viewMonth = mo
-                            }
+        footer = if (activeTab == 0 && dateSubTab == 1) {
+            null
+        } else {
+            {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    if (activeTab == 1) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                                .clickable { keyboardMode = !keyboardMode },
+                        ) {
+                            Icon(
+                                imageVector = if (keyboardMode) Icons.Rounded.Schedule else Icons.Rounded.Keyboard,
+                                contentDescription = if (keyboardMode) s.pickerDialMode else s.pickerKeyboardMode,
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(20.dp),
+                            )
                         }
-                    },
-                    shape = RoundedCornerShape(999.dp),
-                    modifier = Modifier.weight(1f).height(44.dp),
-                ) {
-                    Text(if (activeTab == 0) s.pickerLatest else s.pickerNow, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
-                }
-                Button(
-                    onClick = {
-                        store.setDateTime(if (hourOnly) state.date else pickedDate, pickedHour, effectiveMinute)
-                        store.closeDateTimePicker()
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = accent),
-                    shape = RoundedCornerShape(999.dp),
-                    modifier = Modifier.weight(1f).height(44.dp),
-                ) {
-                    Text(s.pickerDone, fontWeight = FontWeight.Bold)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            val (h, m) = PlatformContext.currentLocalHourMinute()
+                            pickedHour = h
+                            pickedMinute = if (allowMinutes) m else 0
+                            if (!hourOnly) {
+                                val latest = store.latestDateForActiveView()
+                                pickedDate = latest
+                                showYearMonthGrid = false
+                                GeoMath.parseIsoDate(latest)?.let { (y, mo, _) ->
+                                    viewYear = y
+                                    viewMonth = mo
+                                }
+                            }
+                        },
+                        shape = RoundedCornerShape(999.dp),
+                        modifier = Modifier.weight(1f).height(44.dp),
+                    ) {
+                        Text(if (activeTab == 0) s.pickerLatest else s.pickerNow, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    Button(
+                        onClick = {
+                            store.setDateTime(if (hourOnly) state.date else pickedDate, pickedHour, effectiveMinute)
+                            store.closeDateTimePicker()
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = accent),
+                        shape = RoundedCornerShape(999.dp),
+                        modifier = Modifier.weight(1f).height(44.dp),
+                    ) {
+                        Text(s.pickerDone, fontWeight = FontWeight.Bold)
+                    }
                 }
             }
         },
     ) {
         if (activeTab == 0) {
+            // Calendar | Notable Moments switcher inside Date tab
+            SegmentedPillRow(
+                options = listOf(0 to s.pickerCalendarTab, 1 to s.pickerMomentsTab),
+                selected = dateSubTab,
+                accent = accent,
+                icons = mapOf(
+                    0 to Icons.Rounded.CalendarMonth,
+                    1 to Icons.Rounded.AutoAwesome,
+                ),
+                onSelect = { dateSubTab = it; showYearMonthGrid = false },
+            )
+            Spacer(Modifier.height(10.dp))
+
+            if (dateSubTab == 1) {
+                Text(
+                    text = s.pickerMomentsSubtitle,
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                )
+                val moments = NotableMoments.all
+                val hasUnavailable = moments.any { !store.isMomentAvailable(it) }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    moments.forEach { m ->
+                        val available = store.isMomentAvailable(m)
+                        val mContainer = BolognaColors.containerFor(m.view, isDark)
+                        val mOnContainer = BolognaColors.onContainerFor(m.view, isDark)
+                        val mIcon = when (m.category) {
+                            MomentCategory.Trophy -> Icons.Rounded.EmojiEvents
+                            MomentCategory.Rain -> Icons.Rounded.WaterDrop
+                            MomentCategory.Sun -> Icons.Rounded.WbSunny
+                            MomentCategory.Film -> Icons.Rounded.Movie
+                            MomentCategory.Festive -> Icons.Rounded.Celebration
+                            MomentCategory.Lockdown -> Icons.Rounded.Lock
+                        }
+                        val dp = GeoMath.parseIsoDate(m.date)
+                        val dateText = if (dp != null) {
+                            "${dp.third} ${s.monthShort.getOrElse(dp.second - 1) { "" }} ${dp.first}"
+                        } else m.date
+                        val hourText = GeoMath.formatHourClockAmPm(m.hour, state.use24HourTime)
+                        val cardShape = RoundedCornerShape(18.dp)
+
+                        Row(
+                            verticalAlignment = Alignment.Top,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .alpha(if (available) 1f else 0.45f)
+                                .clip(cardShape)
+                                .background(MaterialTheme.colorScheme.surfaceContainer)
+                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, cardShape)
+                                .clickable(enabled = available) { store.jumpToMoment(m) }
+                                .padding(horizontal = 12.dp, vertical = 11.dp),
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(mContainer),
+                            ) {
+                                Icon(
+                                    imageVector = mIcon,
+                                    contentDescription = null,
+                                    tint = mOnContainer,
+                                    modifier = Modifier.size(19.dp),
+                                )
+                            }
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(3.dp),
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Text(
+                                        text = m.title(state.effectiveLocale),
+                                        fontSize = 13.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    if (!available) {
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(
+                                            text = s.pickerMomentUnavailable,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(999.dp))
+                                                .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                                                .padding(horizontal = 7.dp, vertical = 2.dp),
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = m.summary(state.effectiveLocale),
+                                    fontSize = 12.sp,
+                                    lineHeight = 16.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                                ) {
+                                    Text(
+                                        text = "$dateText · $hourText",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    Text(
+                                        text = s.viewName(m.view),
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = mOnContainer,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .background(mContainer)
+                                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                if (hasUnavailable) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = s.pickerMomentBackfillHint,
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp),
+                    )
+                }
+            } else {
             // Month & Year header with tappable quick Year/Month jump trigger
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -813,6 +973,7 @@ fun DateTimePickerModal(
                         }
                     }
                 }
+            }
             }
         } else {
             // Material 3 Expressive 24-Hour Clock Dial + Keyboard Input Time Picker

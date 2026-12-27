@@ -2,12 +2,12 @@ import type { LayerSpecification, StyleSpecification } from "maplibre-gl";
 import { layers as protomapsLayers, namedFlavor } from "@protomaps/basemaps";
 import Maps, { type MapsType } from "@/utils/maps";
 
-const PROD_TILES_BASE_URL = "https://tiles.valorous.dev/bologna";
+const PROD_TILES_BASE_URL = "https://bologna-tiles.valorous.dev";
 
 /**
  * Resolve base URL for Bologna PMTiles:
  * - Local dev (`npm run dev`): served from `data/tiles/` via Vite's Range-enabled dev middleware
- * - Production build (`npm run deploy`): served from your Cloudflare R2 custom domain `tiles.valorous.dev/bologna`
+ * - Production build (`npm run deploy`): served from your Cloudflare R2 custom domain `bologna-tiles.valorous.dev`
  */
 function getTilesBaseUrl(): string {
   const override = import.meta.env.VITE_TILES_BASE_URL as string | undefined;

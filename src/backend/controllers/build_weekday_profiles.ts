@@ -41,24 +41,23 @@ async function main() {
   const jobs: { filePath: string; remoteKey: string }[] = [];
 
   const t0 = Date.now();
-  const zonesPayload = await db.getWeekdayZoneProfiles();
+  const { zones: zonesPayload, arcs: arcsPayloads } = await db.getAllWeekdayProfiles();
   const zonesJson = JSON.stringify(zonesPayload);
   const zonesFile = resolve(OUT_DIR, "weekday_zones.json");
   writeFileSync(zonesFile, zonesJson, "utf-8");
   jobs.push({ filePath: zonesFile, remoteKey: `${BUCKET_NAME}/${weekdayZonesR2Key()}` });
   console.log(
-    `Built weekday_zones.json — ${Object.keys(zonesPayload.zones).length} zones, ${(Buffer.byteLength(zonesJson) / 1024).toFixed(1)} KB raw / ${(gzipSync(zonesJson).length / 1024).toFixed(1)} KB gzip (${Date.now() - t0} ms)`
+    `Built weekday_zones.json — ${Object.keys(zonesPayload.zones).length} zones, ${(Buffer.byteLength(zonesJson) / 1024).toFixed(1)} KB raw / ${(gzipSync(zonesJson).length / 1024).toFixed(1)} KB gzip (${Date.now() - t0} ms total single-pass)`
   );
 
-  for (let dow = 0; dow < 7; dow++) {
-    const td = Date.now();
-    const arcsPayload = await db.getWeekdayArcProfiles(dow);
+  for (const arcsPayload of arcsPayloads) {
+    const dow = arcsPayload.dow;
     const arcsJson = JSON.stringify(arcsPayload);
     const arcsFile = resolve(OUT_DIR, `weekday_arcs_${dow}.json`);
     writeFileSync(arcsFile, arcsJson, "utf-8");
     jobs.push({ filePath: arcsFile, remoteKey: `${BUCKET_NAME}/${weekdayArcsR2Key(dow)}` });
     console.log(
-      `Built weekday_arcs_${dow}.json — ${Object.keys(arcsPayload.pairs).length} pairs (${arcsPayload.dayCount} days), ${(Buffer.byteLength(arcsJson) / 1024).toFixed(1)} KB raw / ${(gzipSync(arcsJson).length / 1024).toFixed(1)} KB gzip (${Date.now() - td} ms)`
+      `Built weekday_arcs_${dow}.json — ${Object.keys(arcsPayload.pairs).length} pairs (${arcsPayload.dayCount} days), ${(Buffer.byteLength(arcsJson) / 1024).toFixed(1)} KB raw / ${(gzipSync(arcsJson).length / 1024).toFixed(1)} KB gzip`
     );
   }
 

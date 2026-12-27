@@ -246,4 +246,12 @@ export class DatabaseHelper {
   async getWeekdayArcProfiles(dow: number): Promise<WeekdayArcsPayload> {
     return this.weekdayProfiles.computeArcProfiles(dow);
   }
+
+  async getAllWeekdayProfiles(): Promise<{
+    zones: WeekdayZonesPayload;
+    arcs: WeekdayArcsPayload[];
+  }> {
+    return this.weekdayProfiles.computeAllProfiles();
+  }
+
 }

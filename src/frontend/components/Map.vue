@@ -1335,7 +1335,49 @@ function captureMapCanvas(options?: { showPlaceLabels?: boolean }): Promise<HTML
   });
 }
 
-defineExpose({ restorePreviousCamera, getCamera, captureMapCanvas });
+function getRawMapCanvas(): HTMLCanvasElement | null {
+  return map.value?.getCanvas() ?? null;
+}
+
+function setPoiVisibilityOverride(show: boolean | null): Promise<void> {
+  const m = map.value;
+  if (!m || !m.getLayer("pois")) return Promise.resolve();
+  const target = show === null ? settings.showPlaceLabels : show;
+  const currentVis = m.getLayoutProperty("pois", "visibility");
+  const currentShown = currentVis !== "none";
+  syncPlaceLabelsVisibility(target);
+  m.triggerRepaint();
+  if (target === currentShown) return Promise.resolve();
+  const settleMs = target ? 340 : 40;
+  return new Promise((resolve) => window.setTimeout(resolve, settleMs));
+}
+
+function subscribeMapRender(cb: (canvas: HTMLCanvasElement) => void): () => void {
+  const m = map.value;
+  if (!m) return () => {};
+  const handler = () => {
+    const c = m.getCanvas();
+    if (c && c.width > 0 && c.height > 0) cb(c);
+  };
+  m.on("render", handler);
+  return () => {
+    m.off("render", handler);
+  };
+}
+
+function triggerMapRepaint() {
+  map.value?.triggerRepaint();
+}
+
+defineExpose({
+  restorePreviousCamera,
+  getCamera,
+  captureMapCanvas,
+  getRawMapCanvas,
+  setPoiVisibilityOverride,
+  subscribeMapRender,
+  triggerMapRepaint,
+});
 
 function scheduleFitArea(zoneId: string) {
   captureCameraBeforeFocus();

@@ -45,8 +45,10 @@ async function handleCrowdingAttendance(c: Context<{ Bindings: WorkerEnv }>) {
   try {
     const db = DatabaseHelper.fromD1(c.env.DB);
     const results = await db.getCrowdingAttendance(date);
-    // Historical dates older than 3 days are immutable — cache aggressively at the edge
-    const isHistorical = date < addDays(todayIsoDate(), -3);
+    const hasData =
+      Object.keys(results.crowding).length > 0 || Object.keys(results.attendance).length > 0;
+    // Historical dates strictly older than 4 days with data are immutable; never long-cache empty responses
+    const isHistorical = hasData && date < addDays(todayIsoDate(), -4);
     c.header(
       "Cache-Control",
       isHistorical

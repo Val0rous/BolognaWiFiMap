@@ -17,6 +17,13 @@ struct ContentView: View {
     @State private var shareSnapshotMeta: SnapshotMeta? = nil
     @State private var shareSnapshotImage: UIImage? = nil
     @State private var isRenderingSnapshot: Bool = false
+    @State private var captureController = IosMapCaptureController()
+    @State private var isExportingTimelapse: Bool = false
+    @State private var timelapseFinalizing: Bool = false
+    @State private var timelapseProgress: Double = 0
+    @State private var timelapseClockLabel: String = ""
+    @State private var timelapseTask: Task<Void, Never>? = nil
+    @State private var exportedTimelapseUrl: IdentifiableShareUrl? = nil
 
     private var isDark: Bool {
         switch bridge.state.settings.theme {
@@ -32,12 +39,55 @@ struct ContentView: View {
     }
 
     private func openShareSheet() {
+        guard !isExportingTimelapse else { return }
         shareSnapshotMeta = bridge.store.buildSnapshotMeta()
         shareShowPlaceLabels = bridge.state.settings.showPlaceLabels
         shareSnapshotImage = nil
         isRenderingSnapshot = true
         bridge.store.openShareModal()
         snapshotRequestToken += 1
+    }
+
+    private func startTimelapseExport(mode: TimelapseRangeMode, startHour: Int, endHour: Int) {
+        guard !isExportingTimelapse else { return }
+        let store = bridge.store
+        let currentState = bridge.state
+        let usePois = shareShowPlaceLabels
+
+        store.closeShareModal()
+        shareSnapshotImage = nil
+        isRenderingSnapshot = false
+        isExportingTimelapse = true
+        timelapseFinalizing = false
+        timelapseProgress = 0
+        timelapseClockLabel = GeoMath.shared.formatTimeAmPm(
+            hour: Int32(startHour),
+            minute: 0,
+            use24Hour: currentState.use24HourTime
+        )
+
+        timelapseTask = Task { @MainActor in
+            let url = await exportIosTimelapse(
+                store: store,
+                state: currentState,
+                captureController: captureController,
+                mode: mode,
+                startHour: startHour,
+                endHour: endHour,
+                showPlaceLabels: usePois,
+                onProgress: { p, clock, finalizing in
+                    timelapseProgress = p
+                    timelapseClockLabel = clock
+                    timelapseFinalizing = finalizing
+                }
+            )
+            isExportingTimelapse = false
+            timelapseFinalizing = false
+            timelapseTask = nil
+            if let url {
+                exportedTimelapseUrl = IdentifiableShareUrl(url: url)
+            }
+        }
     }
 
     var body: some View {
@@ -58,6 +108,7 @@ struct ContentView: View {
                 requestedBearingToken: requestedBearingToken,
                 snapshotRequestToken: snapshotRequestToken,
                 snapshotShowPlaceLabels: shareShowPlaceLabels,
+                captureController: captureController,
                 onSnapshotCaptured: { rawImage in
                     let activeMeta = shareSnapshotMeta ?? store.buildSnapshotMeta()
                     let activeView = state.view
@@ -198,6 +249,27 @@ struct ContentView: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
+
+            // Floating timelapse recording progress pill
+            if isExportingTimelapse {
+                VStack {
+                    TimelapseRecordingHud(
+                        label: timelapseFinalizing ? state.strings.shareEncodingTimelapse : state.strings.shareRecordingTimelapse,
+                        clockLabel: timelapseClockLabel,
+                        cancelLabel: state.strings.shareTimelapseCancel,
+                        progress: timelapseProgress,
+                        accent: accent,
+                        onCancel: {
+                            timelapseTask?.cancel()
+                            timelapseTask = nil
+                        }
+                    )
+                    .padding(.top, isDesktopLayout ? 18 : 12)
+                    .padding(.horizontal, 14)
+                    Spacer()
+                }
+                .transition(.move(edge: .top).combined(with: .opacity))
+            }
         }
         .animation(.spring(response: 0.32, dampingFraction: 0.86), value: state.hasSelection)
         .sheet(isPresented: Binding(get: { state.showDateTimePicker }, set: { if !$0 { store.closeDateTimePicker() } })) {
@@ -240,6 +312,9 @@ struct ContentView: View {
                     isRenderingSnapshot = true
                     snapshotRequestToken += 1
                 },
+                onStartTimelapse: { mode, startH, endH in
+                    startTimelapseExport(mode: mode, startHour: startH, endHour: endH)
+                },
                 isDark: isDark,
                 isDesktopLayout: isDesktopLayout,
                 onDismiss: {
@@ -252,6 +327,10 @@ struct ContentView: View {
         .sheet(isPresented: Binding(get: { state.showLegal }, set: { if !$0 { store.closeLegal() } })) {
             LegalSheet(store: store, state: state, isDark: isDark)
                 .presentationDetents([.large])
+        }
+        .sheet(item: $exportedTimelapseUrl) { item in
+            ActivityShareSheet(items: [item.url])
+                .ignoresSafeArea()
         }
     }
 }

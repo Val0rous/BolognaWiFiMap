@@ -14,7 +14,7 @@ import type { ApiResponse, DateRangeMetadata } from "@shared/types";
 
 export interface WorkerEnv {
   DB: D1Database;
-  /** Private R2 bucket `bologna-stats` storing precompiled `yearly/YYYY.json` rollups */
+  /** R2 bucket `bologna-stats` (served directly at `bologna-stats.valorous.dev` and bound for cron updates & `/api/yearly` fallback) */
   STATS?: R2Bucket;
   /** Optional secret token for manual POST /api/sync triggers (set via `wrangler secret put SYNC_API_TOKEN`) */
   SYNC_API_TOKEN?: string;
@@ -41,16 +41,17 @@ async function refreshCurrentYearStats(db: DatabaseHelper, statsBucket?: R2Bucke
 
 async function refreshWeekdayProfiles(db: DatabaseHelper, statsBucket?: R2Bucket): Promise<boolean> {
   if (!statsBucket) return false;
-  const zones = await db.getWeekdayZoneProfiles();
+  const { zones, arcs } = await db.getAllWeekdayProfiles();
+  const uploads: Promise<void>[] = [];
   if (Object.keys(zones.zones).length > 0) {
-    await putWeekdayZonesToR2(statsBucket, zones);
+    uploads.push(putWeekdayZonesToR2(statsBucket, zones));
   }
-  for (let dow = 0; dow < 7; dow++) {
-    const arcs = await db.getWeekdayArcProfiles(dow);
-    if (arcs.dayCount > 0) {
-      await putWeekdayArcsToR2(statsBucket, arcs);
+  for (const arc of arcs) {
+    if (arc.dayCount > 0) {
+      uploads.push(putWeekdayArcsToR2(statsBucket, arc));
     }
   }
+  await Promise.all(uploads);
   return true;
 }
 
@@ -100,6 +101,7 @@ for (const path of [
   "/api/areas",
   "/api/crowding_attendance",
   "/api/movements",
+  "/api/yearly",
 ]) {
   app.get(path, edgeCache);
 }
@@ -179,33 +181,51 @@ export default {
    * Cloudflare Cron Trigger handler (configured in wrangler.jsonc: 06:00 & 09:30 UTC).
    */
   async scheduled(
-    _controller: ScheduledController,
-    env: WorkerEnv,
-    ctx: ExecutionContext
+      _controller: ScheduledController,
+      env: WorkerEnv,
+      ctx: ExecutionContext
   ): Promise<void> {
     const db = DatabaseHelper.fromD1(env.DB);
     ctx.waitUntil(
-      runIncrementalSync(db).then(async (summary) => {
-        const refreshedYears = await refreshCurrentYearStats(db, env.STATS);
-        // Refresh multi-year weekday histograms once per week (Sunday 09:30 UTC cron)
-        const now = new Date();
-        const isWeeklyWindow = now.getUTCDay() === 0 && now.getUTCHours() >= 9;
-        const refreshedWeekdays = isWeeklyWindow
-          ? await refreshWeekdayProfiles(db, env.STATS)
-          : false;
-        // Refresh current year's hourly weather in R2 once per day (06:00 UTC cron)
-        const refreshedWeather =
-          now.getUTCHours() < 9 ? await refreshCurrentYearWeather(env.STATS) : [];
-        console.log(
-          "Daily scheduled sync finished:",
-          JSON.stringify({
-            ...summary,
-            refreshedYearlyStats: refreshedYears,
-            refreshedWeekdays,
-            refreshedWeather,
-          })
-        );
-      })
+        (async () => {
+          const now = new Date();
+          const isSecondRun = now.getUTCHours() >= 9;
+          const isWeeklyWindow = now.getUTCDay() === 0 && isSecondRun;
+
+          const beforeRanges = await db.getDateRanges();
+          const summary = await runIncrementalSync(db, { syncAreas: isWeeklyWindow });
+          const afterRanges = await db.getDateRanges();
+
+          const hasNewDate =
+              afterRanges.crowding_attendance.max_date !== beforeRanges.crowding_attendance.max_date ||
+              afterRanges.movements.max_date !== beforeRanges.movements.max_date;
+
+          // Refresh yearly R2 stats when a new date arrives, or once daily on the 09:30 UTC run
+          // to capture any late 1-day-overlap partial fills without scanning twice unnecessarily.
+          const refreshedYears =
+              hasNewDate || isSecondRun ? await refreshCurrentYearStats(db, env.STATS) : [];
+
+          // Refresh multi-year weekday histograms once per week (Sunday 09:30 UTC cron)
+          const refreshedWeekdays = isWeeklyWindow
+              ? await refreshWeekdayProfiles(db, env.STATS)
+              : false;
+
+          // Refresh current year's hourly weather in R2 once per day (06:00 UTC cron)
+          const refreshedWeather = !isSecondRun
+              ? await refreshCurrentYearWeather(env.STATS)
+              : [];
+
+          console.log(
+              "Daily scheduled sync finished:",
+              JSON.stringify({
+                ...summary,
+                hasNewDate,
+                refreshedYearlyStats: refreshedYears,
+                refreshedWeekdays,
+                refreshedWeather,
+              })
+          );
+        })()
     );
   },
 } satisfies ExportedHandler<WorkerEnv>;

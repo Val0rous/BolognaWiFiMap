@@ -20,7 +20,10 @@ import { addObjectToKey } from "@/utils/utils";
 import {
   CACHE_TTL,
   isHistoricalDate,
+  msUntilNextSyncUtc,
   readCachedJson,
+  SYNC_WINDOWS_MAIN,
+  SYNC_WINDOWS_WEATHER,
   writeCachedJson,
 } from "@/utils/persistentCache";
 
@@ -28,16 +31,82 @@ const API_HEADERS: HeadersInit = {
   "X-Bologna-Client": "web",
 };
 
-let metadataInFlight: Promise<DateRangeMetadata | null> | null = null;
+const PROD_STATS_BASE_URL = "https://bologna-stats.valorous.dev";
 
 /**
- * Fetch available date ranges from the backend (30-min persistent Cache Storage).
+ * Resolve base URL for precomputed R2 analytics JSON:
+ * - Explicit `VITE_STATS_BASE_URL` env override (set to `""` or `"none"` to force Worker `/api/yearly`)
+ * - Production builds (`import.meta.env.PROD`): `https://bologna-stats.valorous.dev` (direct R2 CDN, 0 Worker calls)
+ * - Local dev (`npm run dev`): `null` (uses local Worker `/api/yearly` + local SQLite fallback)
+ */
+function getStatsBaseUrl(): string | null {
+  const override = import.meta.env.VITE_STATS_BASE_URL;
+  if (override !== undefined) {
+    const trimmed = override.trim().replace(/\/+$/, "");
+    return trimmed.length > 0 && trimmed.toLowerCase() !== "none" ? trimmed : null;
+  }
+  return import.meta.env.PROD ? PROD_STATS_BASE_URL : null;
+}
+
+/**
+ * Fetch raw unwrapped analytics JSON directly from `bologna-stats.valorous.dev` without custom headers
+ * (zero CORS `OPTIONS` preflights, zero Worker CPU, zero D1 reads), transparently falling back to
+ * Worker `/api/yearly?...` on 404 (e.g., Jan 1 before first cron populates R2), outdated schema, or network failure.
+ */
+async function fetchStatsWithFallback<T>(
+  r2Path: string,
+  fallbackUrl: string,
+  isValidDirect: (payload: T) => boolean,
+  isValidFallback: (payload: T) => boolean = isValidDirect
+): Promise<T | null> {
+  const statsBase = getStatsBaseUrl();
+  if (statsBase) {
+    try {
+      // Simple CORS GET (no custom headers) -> browser sends Origin/Referer automatically, 0 preflights
+      const directRes = await fetch(`${statsBase}/${r2Path}`);
+      if (directRes.ok) {
+        const directData = (await directRes.json()) as T;
+        if (directData && isValidDirect(directData)) {
+          return directData;
+        }
+      }
+    } catch {
+      // Fall through to Worker `/api/yearly` fallback below
+    }
+  }
+
+  const response = await fetch(fallbackUrl, { headers: API_HEADERS });
+  if (!response.ok) return null;
+  const data = (await response.json()) as ApiResponse<T>;
+  if (data.success) {
+    if (!data.results || !isValidFallback(data.results)) return null;
+    return data.results;
+  }
+  console.error(`Failed to fetch ${fallbackUrl}:`, data.message);
+  return null;
+}
+
+const inFlightRequests = new Map<string, Promise<unknown>>();
+
+function deduplicateInFlight<T>(key: string, task: () => Promise<T>): Promise<T> {
+  const existing = inFlightRequests.get(key);
+  if (existing) return existing as Promise<T>;
+
+  const promise = task().finally(() => {
+    if (inFlightRequests.get(key) === promise) {
+      inFlightRequests.delete(key);
+    }
+  });
+  inFlightRequests.set(key, promise);
+  return promise;
+}
+
+/**
+ * Fetch available date ranges from the backend (persistent Cache Storage aligned to 06:15 / 09:45 UTC crons).
  */
 export function fetchMetadata(): Promise<DateRangeMetadata | null> {
-  if (metadataInFlight) return metadataInFlight;
-
   const url = "/api/metadata";
-  metadataInFlight = (async () => {
+  return deduplicateInFlight<DateRangeMetadata | null>(url, async () => {
     try {
       const cached = await readCachedJson<DateRangeMetadata>(url);
       if (cached) return cached;
@@ -46,19 +115,16 @@ export function fetchMetadata(): Promise<DateRangeMetadata | null> {
       if (!response.ok) return null;
       const data = (await response.json()) as ApiResponse<DateRangeMetadata>;
       if (data.success) {
-        void writeCachedJson(url, data.results, CACHE_TTL.METADATA);
+        if (!data.results) return null;
+        void writeCachedJson(url, data.results, msUntilNextSyncUtc(SYNC_WINDOWS_MAIN));
         return data.results;
       }
       console.error("Failed to fetch metadata:", data.message);
     } catch (error) {
       console.error("Failed to fetch metadata: an error occurred.", error);
-    } finally {
-      metadataInFlight = null;
     }
     return null;
-  })();
-
-  return metadataInFlight;
+  });
 }
 
 /**
@@ -66,26 +132,31 @@ export function fetchMetadata(): Promise<DateRangeMetadata | null> {
  */
 export async function fetchAreas(areas: Ref<Area[]>): Promise<boolean> {
   const url = "/api/areas";
-  const cached = await readCachedJson<Area[]>(url);
-  if (cached && cached.length > 0) {
-    areas.value = cached;
-    return true;
-  }
+  const result = await deduplicateInFlight<Area[] | null>(url, async () => {
+    const cached = await readCachedJson<Area[]>(url);
+    if (cached && cached.length > 0) return cached;
 
-  try {
-    const response = await fetch(url, { headers: API_HEADERS });
-    if (!response.ok) return false;
-    const data = (await response.json()) as ApiResponse<Area[]>;
-    if (data.success) {
-      areas.value = data.results;
-      if (data.results.length > 0) {
-        void writeCachedJson(url, data.results, CACHE_TTL.AREAS);
+    try {
+      const response = await fetch(url, { headers: API_HEADERS });
+      if (!response.ok) return null;
+      const data = (await response.json()) as ApiResponse<Area[]>;
+      if (data.success) {
+        if (!Array.isArray(data.results)) return null;
+        if (data.results.length > 0) {
+          void writeCachedJson(url, data.results, CACHE_TTL.AREAS);
+        }
+        return data.results;
       }
-      return true;
+      console.error("Failed to fetch areas:", data.message);
+    } catch (error) {
+      console.error("Failed to fetch areas: an error occurred.", error);
     }
-    console.error("Failed to fetch areas:", data.message);
-  } catch (error) {
-    console.error("Failed to fetch areas: an error occurred.", error);
+    return null;
+  });
+
+  if (result) {
+    areas.value = result;
+    return true;
   }
   return false;
 }
@@ -93,7 +164,7 @@ export async function fetchAreas(areas: Ref<Area[]>): Promise<boolean> {
 /**
  * Fetch crowding & attendance for a specific day:
  *   1. Session memory cache (instant, 0 I/O)
- *   2. Persistent browser Cache Storage (immutable for historical dates >4d old, 30m recent)
+ *   2. Persistent browser Cache Storage (365d immutable historical dates >4d old, sync-window aligned for recent)
  *   3. Cloudflare Edge-cached GET /api/crowding_attendance
  */
 export async function fetchCrowdingAttendance(
@@ -106,35 +177,41 @@ export async function fetchCrowdingAttendance(
   }
 
   const url = `/api/crowding_attendance?date=${encodeURIComponent(date)}`;
-  const cached = await readCachedJson<CrowdingAttendance>(url);
-  if (cached) {
-    addObjectToKey(crowding, date, cached.crowding);
-    addObjectToKey(attendance, date, cached.attendance);
-    return true;
-  }
+  const payload = await deduplicateInFlight<CrowdingAttendance | null>(url, async () => {
+    const cached = await readCachedJson<CrowdingAttendance>(url);
+    if (cached) return cached;
 
-  try {
-    const response = await fetch(url, { headers: API_HEADERS });
-    if (!response.ok) return false;
-    const data = (await response.json()) as ApiResponse<CrowdingAttendance>;
-    if (data.success) {
-      addObjectToKey(crowding, date, data.results.crowding);
-      addObjectToKey(attendance, date, data.results.attendance);
-
-      const hasData =
-        Object.keys(data.results.crowding).length > 0 ||
-        Object.keys(data.results.attendance).length > 0;
-      const historical = isHistoricalDate(date);
-      // Never lock empty recent dates in long-term cache so newly published days appear promptly
-      if (hasData || historical) {
-        const ttl = historical ? CACHE_TTL.HISTORICAL_DAY : CACHE_TTL.RECENT_DAY;
-        void writeCachedJson(url, data.results, ttl);
+    try {
+      const response = await fetch(url, { headers: API_HEADERS });
+      if (!response.ok) return null;
+      const data = (await response.json()) as ApiResponse<CrowdingAttendance>;
+      if (data.success) {
+        if (!data.results) return null;
+        const hasData =
+          Object.keys(data.results.crowding ?? {}).length > 0 ||
+          Object.keys(data.results.attendance ?? {}).length > 0;
+        const historical = isHistoricalDate(date);
+        // Long-cache non-empty historical dates for 365d; align recent (and empty historical pre-backfill)
+        // dates to the next UTC sync window so newly published/backfilled days unlock promptly.
+        if (hasData) {
+          const ttl = historical ? CACHE_TTL.HISTORICAL_DAY : msUntilNextSyncUtc(SYNC_WINDOWS_MAIN);
+          void writeCachedJson(url, data.results, ttl);
+        } else if (historical) {
+          void writeCachedJson(url, data.results, msUntilNextSyncUtc(SYNC_WINDOWS_MAIN));
+        }
+        return data.results;
       }
-      return true;
+      console.error("Failed to fetch crowding and attendance:", data.message);
+    } catch (error) {
+      console.error("Failed to fetch crowding and attendance: an error occurred.", error);
     }
-    console.error("Failed to fetch crowding and attendance:", data.message);
-  } catch (error) {
-    console.error("Failed to fetch crowding and attendance: an error occurred.", error);
+    return null;
+  });
+
+  if (payload) {
+    addObjectToKey(crowding, date, payload.crowding);
+    addObjectToKey(attendance, date, payload.attendance);
+    return true;
   }
   return false;
 }
@@ -152,41 +229,47 @@ export async function fetchMovements(
   }
 
   const url = `/api/movements?date=${encodeURIComponent(date)}`;
-  const cached = await readCachedJson<MovementsMedians>(url);
-  if (cached) {
-    addObjectToKey(movements, date, cached.tot_pass);
-    addObjectToKey(medians, date, cached.percentile_50);
-    return true;
-  }
+  const payload = await deduplicateInFlight<MovementsMedians | null>(url, async () => {
+    const cached = await readCachedJson<MovementsMedians>(url);
+    if (cached) return cached;
 
-  try {
-    const response = await fetch(url, { headers: API_HEADERS });
-    if (!response.ok) return false;
-    const data = (await response.json()) as ApiResponse<MovementsMedians>;
-    if (data.success) {
-      addObjectToKey(movements, date, data.results.tot_pass);
-      addObjectToKey(medians, date, data.results.percentile_50);
-
-      const hasData =
-        Object.keys(data.results.tot_pass).length > 0 ||
-        Object.keys(data.results.percentile_50).length > 0;
-      const historical = isHistoricalDate(date);
-      if (hasData || historical) {
-        const ttl = historical ? CACHE_TTL.HISTORICAL_DAY : CACHE_TTL.RECENT_DAY;
-        void writeCachedJson(url, data.results, ttl);
+    try {
+      const response = await fetch(url, { headers: API_HEADERS });
+      if (!response.ok) return null;
+      const data = (await response.json()) as ApiResponse<MovementsMedians>;
+      if (data.success) {
+        if (!data.results) return null;
+        const hasData =
+          Object.keys(data.results.tot_pass ?? {}).length > 0 ||
+          Object.keys(data.results.percentile_50 ?? {}).length > 0;
+        const historical = isHistoricalDate(date);
+        if (hasData) {
+          const ttl = historical ? CACHE_TTL.HISTORICAL_DAY : msUntilNextSyncUtc(SYNC_WINDOWS_MAIN);
+          void writeCachedJson(url, data.results, ttl);
+        } else if (historical) {
+          void writeCachedJson(url, data.results, msUntilNextSyncUtc(SYNC_WINDOWS_MAIN));
+        }
+        return data.results;
       }
-      return true;
+      console.error("Failed to fetch movements:", data.message);
+    } catch (error) {
+      console.error("Failed to fetch movements: an error occurred.", error);
     }
-    console.error("Failed to fetch movements:", data.message);
-  } catch (error) {
-    console.error("Failed to fetch movements: an error occurred.", error);
+    return null;
+  });
+
+  if (payload) {
+    addObjectToKey(movements, date, payload.tot_pass);
+    addObjectToKey(medians, date, payload.percentile_50);
+    return true;
   }
   return false;
 }
 
 /**
- * Fetch a precompiled yearly rollup slice (`max` or discrete hour `00`..`23`)
- * with persistent browser Cache Storage (365d for past years, 6h for current year).
+ * Fetch a precompiled yearly rollup slice (`max` or discrete hour `00`..`23`) directly from R2 CDN
+ * (`bologna-stats.valorous.dev/yearly/{year}/{slot}.json`, falling back to `/api/yearly`)
+ * with persistent browser Cache Storage (365d for past years, sync-window aligned for current year).
  */
 export async function fetchYearlyStats(
   year: number,
@@ -197,110 +280,136 @@ export async function fetchYearlyStats(
   const existing = cache.value[key];
   if (existing) return existing;
 
-  const url = `/api/yearly?year=${year}&slot=${encodeURIComponent(slot)}`;
-  const cached = await readCachedJson<YearlyStatsPayload>(url);
-  if (cached && cached.pairs !== undefined) {
+  const fallbackUrl = `/api/yearly?year=${year}&slot=${encodeURIComponent(slot)}`;
+  const r2Path = `yearly/${year}/${encodeURIComponent(slot)}.json`;
+  const payload = await deduplicateInFlight<YearlyStatsPayload | null>(fallbackUrl, async () => {
+    const cached = await readCachedJson<YearlyStatsPayload>(fallbackUrl);
+    if (cached && cached.pairs !== undefined) return cached;
+
+    try {
+      const result = await fetchStatsWithFallback<YearlyStatsPayload>(
+        r2Path,
+        fallbackUrl,
+        (d) => Array.isArray(d.dates) && d.pairs !== undefined,
+        (d) => Array.isArray(d.dates)
+      );
+      if (result) {
+        if (result.dates.length > 0) {
+          const isPastYear = year < new Date().getUTCFullYear();
+          const ttl = isPastYear
+            ? CACHE_TTL.HISTORICAL_YEAR_STATS
+            : msUntilNextSyncUtc(SYNC_WINDOWS_MAIN);
+          void writeCachedJson(fallbackUrl, result, ttl);
+        }
+        return result;
+      }
+    } catch (error) {
+      console.error("Failed to fetch yearly stats: an error occurred.", error);
+    }
+    return null;
+  });
+
+  if (payload) {
     cache.value = {
       ...cache.value,
-      [key]: cached,
+      [key]: payload,
     };
-    return cached;
   }
-
-  try {
-    const response = await fetch(url, { headers: API_HEADERS });
-    const data = (await response.json()) as ApiResponse<YearlyStatsPayload>;
-    if (data.success) {
-      cache.value = {
-        ...cache.value,
-        [key]: data.results,
-      };
-      if (data.results.dates.length > 0) {
-        const isPastYear = year < new Date().getUTCFullYear();
-        const ttl = isPastYear ? CACHE_TTL.HISTORICAL_YEAR_STATS : CACHE_TTL.CURRENT_YEAR_STATS;
-        void writeCachedJson(url, data.results, ttl);
-      }
-      return data.results;
-    }
-    console.error("Failed to fetch yearly stats:", data.message);
-  } catch (error) {
-    console.error("Failed to fetch yearly stats: an error occurred.", error);
-  }
-  return null;
+  return payload;
 }
 
 /**
  * Fetch precomputed discrete 24-hour weekday averages for all 81 Wi-Fi zones (7-day Cache Storage).
  */
-export async function fetchWeekdayZoneProfiles(): Promise<WeekdayZonesPayload | null> {
-  const url = "/api/yearly?weekday=zones";
-  const cached = await readCachedJson<WeekdayZonesPayload>(url);
-  if (cached && Object.keys(cached.zones ?? {}).length > 0) return cached;
+export function fetchWeekdayZoneProfiles(): Promise<WeekdayZonesPayload | null> {
+  const fallbackUrl = "/api/yearly?weekday=zones";
+  return deduplicateInFlight<WeekdayZonesPayload | null>(fallbackUrl, async () => {
+    const cached = await readCachedJson<WeekdayZonesPayload>(fallbackUrl);
+    if (cached && Object.keys(cached.zones ?? {}).length > 0) return cached;
 
-  try {
-    const response = await fetch(url, { headers: API_HEADERS });
-    if (!response.ok) return null;
-    const data = (await response.json()) as ApiResponse<WeekdayZonesPayload>;
-    if (data.success && data.results && Object.keys(data.results.zones ?? {}).length > 0) {
-      void writeCachedJson(url, data.results, CACHE_TTL.WEEKDAY_PROFILES);
-      return data.results;
+    try {
+      const result = await fetchStatsWithFallback<WeekdayZonesPayload>(
+        "profiles/weekday_zones.json",
+        fallbackUrl,
+        (d) => d.city !== undefined && Object.keys(d.zones ?? {}).length > 0,
+        (d) => Object.keys(d.zones ?? {}).length > 0
+      );
+      if (result) {
+        void writeCachedJson(fallbackUrl, result, CACHE_TTL.WEEKDAY_PROFILES);
+        return result;
+      }
+    } catch (error) {
+      console.error("Failed to fetch weekday zone profiles:", error);
     }
-  } catch (error) {
-    console.error("Failed to fetch weekday zone profiles:", error);
-  }
-  return null;
+    return null;
+  });
 }
 
 /**
  * Fetch precomputed discrete 24-hour weekday averages for directed O-D arcs on a specific weekday (0=Mon..6=Sun).
  */
-export async function fetchWeekdayArcProfiles(dow: number): Promise<WeekdayArcsPayload | null> {
+export function fetchWeekdayArcProfiles(dow: number): Promise<WeekdayArcsPayload | null> {
   const cleanDow = Math.max(0, Math.min(6, Math.trunc(dow)));
-  const url = `/api/yearly?weekday=arcs&dow=${cleanDow}`;
-  const cached = await readCachedJson<WeekdayArcsPayload>(url);
-  if (cached && cached.dayCount > 0) return cached;
+  const fallbackUrl = `/api/yearly?weekday=arcs&dow=${cleanDow}`;
+  return deduplicateInFlight<WeekdayArcsPayload | null>(fallbackUrl, async () => {
+    const cached = await readCachedJson<WeekdayArcsPayload>(fallbackUrl);
+    if (cached && cached.dayCount > 0) return cached;
 
-  try {
-    const response = await fetch(url, { headers: API_HEADERS });
-    if (!response.ok) return null;
-    const data = (await response.json()) as ApiResponse<WeekdayArcsPayload>;
-    if (data.success && data.results && data.results.dayCount > 0) {
-      void writeCachedJson(url, data.results, CACHE_TTL.WEEKDAY_PROFILES);
-      return data.results;
+    try {
+      const result = await fetchStatsWithFallback<WeekdayArcsPayload>(
+        `profiles/weekday_arcs_${cleanDow}.json`,
+        fallbackUrl,
+        (d) => typeof d.dayCount === "number" && d.dayCount > 0 && d.pairs !== undefined,
+        (d) => typeof d.dayCount === "number" && d.dayCount > 0
+      );
+      if (result) {
+        void writeCachedJson(fallbackUrl, result, CACHE_TTL.WEEKDAY_PROFILES);
+        return result;
+      }
+    } catch (error) {
+      console.error("Failed to fetch weekday arc profiles:", error);
     }
-  } catch (error) {
-    console.error("Failed to fetch weekday arc profiles:", error);
-  }
-  return null;
+    return null;
+  });
 }
 
 /**
- * Fetch compact historical hourly weather for Bologna for a full calendar year from R2 edge cache
- * (`GET /api/yearly?weather=YYYY`, cached 365d for past years and 6h for current year).
+ * Fetch compact historical hourly weather + AQI for Bologna for a full calendar year directly from R2 CDN
+ * (`bologna-stats.valorous.dev/weather/{year}.json`, falling back to `/api/yearly?weather=YYYY`,
+ * cached 365d for past years and aligned to 06:15 UTC cron for current year).
  */
-export async function fetchYearlyWeather(year: number): Promise<YearlyWeatherPayload | null> {
-  const url = `/api/yearly?weather=${year}`;
-  const cached = await readCachedJson<YearlyWeatherPayload>(url);
-  if (
-    cached &&
-    Object.keys(cached.days ?? {}).length > 0 &&
-    (year < 2023 || Object.values(cached.days).some((d) => Array.isArray(d.q)))
-  ) {
-    return cached;
-  }
-
-  try {
-    const response = await fetch(url, { headers: API_HEADERS });
-    if (!response.ok) return null;
-    const data = (await response.json()) as ApiResponse<YearlyWeatherPayload>;
-    if (data.success && data.results && Object.keys(data.results.days ?? {}).length > 0) {
-      const isPastYear = year < new Date().getUTCFullYear();
-      const ttl = isPastYear ? CACHE_TTL.HISTORICAL_YEAR_STATS : CACHE_TTL.CURRENT_YEAR_STATS;
-      void writeCachedJson(url, data.results, ttl);
-      return data.results;
+export function fetchYearlyWeather(year: number): Promise<YearlyWeatherPayload | null> {
+  const fallbackUrl = `/api/yearly?weather=${year}`;
+  return deduplicateInFlight<YearlyWeatherPayload | null>(fallbackUrl, async () => {
+    const cached = await readCachedJson<YearlyWeatherPayload>(fallbackUrl);
+    if (
+      cached &&
+      Object.keys(cached.days ?? {}).length > 0 &&
+      (year < 2023 || Object.values(cached.days).some((d) => Array.isArray(d.q)))
+    ) {
+      return cached;
     }
-  } catch (error) {
-    console.error(`Failed to fetch yearly weather (${year}):`, error);
-  }
-  return null;
+
+    try {
+      const result = await fetchStatsWithFallback<YearlyWeatherPayload>(
+        `weather/${year}.json`,
+        fallbackUrl,
+        (d) =>
+          Object.keys(d.days ?? {}).length > 0 &&
+          (year < 2023 || Object.values(d.days).some((day) => Array.isArray(day.q))),
+        (d) => Object.keys(d.days ?? {}).length > 0
+      );
+      if (result) {
+        const isPastYear = year < new Date().getUTCFullYear();
+        const ttl = isPastYear
+          ? CACHE_TTL.HISTORICAL_YEAR_STATS
+          : msUntilNextSyncUtc(SYNC_WINDOWS_WEATHER);
+        void writeCachedJson(fallbackUrl, result, ttl);
+        return result;
+      }
+    } catch (error) {
+      console.error(`Failed to fetch yearly weather (${year}):`, error);
+    }
+    return null;
+  });
 }

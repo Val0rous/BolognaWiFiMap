@@ -1,8 +1,11 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted } from "vue";
+import { onBeforeUnmount, onMounted, ref, watch } from "vue";
 import IconClose from "@/components/icons/IconClose.vue";
 import { t } from "@/i18n";
+import { settings } from "@/utils/settings";
+import { formatHourAmPm } from "@/utils/utils";
 import { useSwipeDismiss } from "@/utils/useSwipeDismiss";
+import type { TimelapseRangeMode } from "@/utils/timelapse";
 
 const props = defineProps<{
   open: boolean;
@@ -14,6 +17,8 @@ const props = defineProps<{
   canNativeShareImage: boolean;
   canNativeShareLink: boolean;
   canCopyImage: boolean;
+  canExportTimelapse: boolean;
+  isAreasView: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -24,7 +29,48 @@ const emit = defineEmits<{
   "share-link": [];
   "copy-link": [];
   "update:showPlaceLabels": [value: boolean];
+  "export-timelapse": [payload: { mode: TimelapseRangeMode; startHour: number; endHour: number }];
 }>();
+
+const timelapseMode = ref<TimelapseRangeMode>("fullDay");
+const startHour = ref<number>(8);
+const endHour = ref<number>(22);
+
+watch(
+  () => props.open,
+  (isOpen) => {
+    if (isOpen) {
+      timelapseMode.value = "fullDay";
+    }
+  }
+);
+
+const stepStartHour = (delta: number) => {
+  const next = Math.max(0, Math.min(22, startHour.value + delta));
+  startHour.value = next;
+  if (endHour.value <= next) {
+    endHour.value = Math.min(23, next + 1);
+  }
+};
+
+const stepEndHour = (delta: number) => {
+  const next = Math.max(1, Math.min(23, endHour.value + delta));
+  endHour.value = next;
+  if (startHour.value >= next) {
+    startHour.value = Math.max(0, next - 1);
+  }
+};
+
+const formatHour = (h: number) =>
+  settings.use24HourTime ? `${String(h).padStart(2, "0")}:00` : formatHourAmPm(h, false);
+
+const startTimelapseExport = () => {
+  emit("export-timelapse", {
+    mode: timelapseMode.value,
+    startHour: timelapseMode.value === "fullDay" ? 0 : startHour.value,
+    endHour: timelapseMode.value === "fullDay" ? 23 : endHour.value,
+  });
+};
 
 const { swipeStyle, swipeListeners } = useSwipeDismiss(() => emit("close"), ".sm-body", 640);
 
@@ -196,6 +242,117 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
                   </svg>
                 </button>
               </div>
+            </div>
+
+            <!-- Timelapse Video Exporter card -->
+            <div class="timelapse-card">
+              <div class="tl-header">
+                <span class="tl-title">
+                  <svg viewBox="0 -960 960 960" width="17" height="17" fill="currentColor" aria-hidden="true">
+                    <path d="m160-800 80 160h120l-80-160h80l80 160h120l-80-160h80l80 160h120l-80-160h120q33 0 56.5 23.5T880-720v480q0 33-23.5 56.5T800-160H160q-33 0-56.5-23.5T80-240v-480q0-33 23.5-56.5T160-800Zm0 240v320h640v-320H160Z" />
+                  </svg>
+                  <span>{{ t("share.timelapseTitle") }}</span>
+                </span>
+                <span v-if="!isAreasView" class="tl-range-badge">
+                  {{ formatHour(timelapseMode === "fullDay" ? 0 : startHour) }} -
+                  {{ formatHour(timelapseMode === "fullDay" ? 23 : endHour) }}
+                </span>
+              </div>
+
+              <p v-if="isAreasView" class="tl-hint">
+                {{ t("share.timelapseAreasHint") }}
+              </p>
+              <p v-else-if="!canExportTimelapse" class="tl-hint">
+                {{ t("share.timelapseUnsupported") }}
+              </p>
+              <template v-else>
+                <div class="tl-mode-switch" role="tablist">
+                  <button
+                    type="button"
+                    role="tab"
+                    :aria-selected="timelapseMode === 'fullDay'"
+                    class="tl-mode-btn"
+                    :class="{ active: timelapseMode === 'fullDay' }"
+                    @click="timelapseMode = 'fullDay'"
+                  >
+                    {{ t("share.timelapseFullDay") }}
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    :aria-selected="timelapseMode === 'interval'"
+                    class="tl-mode-btn"
+                    :class="{ active: timelapseMode === 'interval' }"
+                    @click="timelapseMode = 'interval'"
+                  >
+                    {{ t("share.timelapseInterval") }}
+                  </button>
+                </div>
+
+                <div v-if="timelapseMode === 'interval'" class="tl-interval-row">
+                  <div class="tl-hour-stepper">
+                    <span class="tl-step-label">{{ t("share.timelapseFrom") }}</span>
+                    <div class="tl-step-controls">
+                      <button
+                        type="button"
+                        class="tl-step-btn"
+                        :disabled="startHour <= 0"
+                        aria-label="-1h"
+                        @click="stepStartHour(-1)"
+                      >
+                        -
+                      </button>
+                      <span class="tl-step-val">{{ formatHour(startHour) }}</span>
+                      <button
+                        type="button"
+                        class="tl-step-btn"
+                        :disabled="startHour >= 22"
+                        aria-label="+1h"
+                        @click="stepStartHour(1)"
+                      >
+                        +
+                      </button>
+                    </div>
+                  </div>
+
+                  <div class="tl-hour-stepper">
+                    <span class="tl-step-label">{{ t("share.timelapseTo") }}</span>
+                    <div class="tl-step-controls">
+                      <button
+                        type="button"
+                        class="tl-step-btn"
+                        :disabled="endHour <= 1"
+                        aria-label="-1h"
+                        @click="stepEndHour(-1)"
+                      >
+                        -
+                      </button>
+                      <span class="tl-step-val">{{ formatHour(endHour) }}</span>
+                      <button
+                        type="button"
+                        class="tl-step-btn"
+                        :disabled="endHour >= 23"
+                        aria-label="+1h"
+                        @click="stepEndHour(1)"
+                      >
+                        +
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  class="action-btn tonal tl-export-btn"
+                  :disabled="isRendering"
+                  @click="startTimelapseExport"
+                >
+                  <svg viewBox="0 -960 960 960" width="17" height="17" fill="currentColor" aria-hidden="true">
+                    <path d="M320-200v-560l440 280-440 280Z" />
+                  </svg>
+                  <span>{{ canNativeShareImage ? t("share.shareTimelapse") : t("share.exportTimelapse") }}</span>
+                </button>
+              </template>
             </div>
 
             <!-- Compact canonical link readout -->
@@ -537,6 +694,146 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
   background: var(--md-surface-container);
   border: 1px solid var(--md-outline-variant);
   overflow: hidden;
+}
+
+.timelapse-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 18px;
+  background: var(--md-surface-container);
+  border: 1px solid var(--md-outline-variant);
+}
+
+.tl-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tl-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--md-on-surface);
+
+  svg {
+    color: var(--md-primary);
+    flex-shrink: 0;
+  }
+}
+
+.tl-range-badge {
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--md-on-primary-container);
+  background: var(--md-primary-container);
+  padding: 3px 9px;
+  border-radius: 999px;
+}
+
+.tl-hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--md-on-surface-variant);
+}
+
+.tl-mode-switch {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--md-surface-container-high);
+  border: 1px solid var(--md-outline-variant);
+}
+
+.tl-mode-btn {
+  height: 32px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--md-on-surface-variant);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.16s ease, color 0.16s ease;
+
+  &.active {
+    background: var(--md-primary);
+    color: var(--md-on-primary);
+    font-weight: 700;
+  }
+}
+
+.tl-interval-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.tl-hour-stepper {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border-radius: 14px;
+  background: var(--md-surface-container-high);
+  border: 1px solid var(--md-outline-variant);
+}
+
+.tl-step-label {
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--md-on-surface-variant);
+}
+
+.tl-step-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.tl-step-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 1px solid var(--md-outline-variant);
+  background: var(--md-surface-container-low);
+  color: var(--md-on-surface);
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+
+  &:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+  }
+}
+
+.tl-step-val {
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--md-on-surface);
+}
+
+.tl-export-btn {
+  width: 100%;
 }
 
 .url-text {

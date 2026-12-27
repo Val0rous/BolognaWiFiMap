@@ -2,8 +2,8 @@
  * Bologna WiFi Map — Lightweight PWA Service Worker
  *
  * Strategy:
- * - Never intercepts `/api/*` (managed by persistent Cache Storage in `persistentCache.ts` with exact per-endpoint TTLs)
- * - Never intercepts `Range` requests (`tiles.valorous.dev` PMTiles HTTP 206 Partial Content)
+ * - Never intercepts `/api/*` or `bologna-stats.valorous.dev` (managed by persistent Cache Storage in `persistentCache.ts` with exact per-endpoint TTLs)
+ * - Never intercepts `Range` requests (`bologna-tiles.valorous.dev` PMTiles HTTP 206 Partial Content)
  * - Navigation (`/`): Network-first with cached app-shell fallback for offline launch
  * - Hashed Vite assets (`/assets/*`), app icons, fonts, and Protomaps glyphs/sprites: Cache-first / stale-while-revalidate
  */
@@ -49,8 +49,9 @@ self.addEventListener("fetch", (event) => {
 
   const url = new URL(request.url);
 
-  // Never intercept API calls (handled directly by persistentCache.ts) or PMTiles files
+  // Never intercept API calls, direct R2 analytics/tiles hosts (handled by persistentCache.ts & CDN), or PMTiles files
   if (url.pathname.startsWith("/api/")) return;
+  if (url.hostname === "bologna-stats.valorous.dev" || url.hostname === "bologna-tiles.valorous.dev") return;
   if (url.pathname.endsWith(".pmtiles")) return;
 
   // Navigation requests (SPA shell & static legal pages): network-first, fallback to cached index

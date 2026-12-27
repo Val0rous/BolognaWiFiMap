@@ -16,12 +16,12 @@ import kotlinx.serialization.json.put
  * Shared MapLibre Style v8 JSON builder for Android (MapLibre Android 13.8+)
  * and iOS/macOS (MapLibre Native 6.10+).
  *
- * Uses native `pmtiles://` protocol directly against `tiles.valorous.dev/bologna/` PMTiles archives
+ * Uses native `pmtiles://` protocol directly against `bologna-tiles.valorous.dev` PMTiles archives
  * and pre-registers all Bologna Wi-Fi Map GeoJSON overlay sources & layers so Android and iOS
  * only have to push updated GeoJSON strings!
  */
 object MapStyleBuilder {
-    const val TILES_BASE_URL = "https://tiles.valorous.dev/bologna"
+    const val TILES_BASE_URL = "https://bologna-tiles.valorous.dev"
     const val AREAS_SOURCE = "bologna-areas"
     const val MOVEMENTS_SOURCE = "bologna-movements"
     const val PACKETS_SOURCE = "bologna-packets"

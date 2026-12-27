@@ -3,13 +3,13 @@ import { existsSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 
 /**
- * Upload extracted local Bologna PMTiles (`data/tiles/*.pmtiles`) to your Cloudflare R2 bucket
- * under the `bologna/` prefix (served at `https://tiles.valorous.dev/bologna/...`).
+ * Upload extracted local Bologna PMTiles (`data/tiles/*.pmtiles`) to the root of your
+ * Cloudflare R2 bucket `bologna-tiles` (served at `https://bologna-tiles.valorous.dev/...`).
  *
  * Usage:
- *   npm run tiles:upload                   -> Upload all present PMTiles to R2 bucket `bologna-tiles`
+ *   npm run tiles:upload                     -> Upload all present PMTiles to R2 bucket `bologna-tiles`
  *   npm run tiles:upload -- --only=satellite -> Upload only satellite*.pmtiles
- *   npm run tiles:upload -- --dry-run      -> Preview wrangler commands without uploading
+ *   npm run tiles:upload -- --dry-run        -> Preview wrangler commands without uploading
  */
 
 const BUCKET_NAME = "bologna-tiles";
@@ -38,7 +38,7 @@ function main() {
   for (const file of found) {
     const localPath = resolve(TILES_DIR, file);
     const sizeMb = (statSync(localPath).size / (1024 * 1024)).toFixed(2);
-    const remoteKey = `${BUCKET_NAME}/bologna/${file}`;
+    const remoteKey = `${BUCKET_NAME}/${file}`;
     const args = [
       "wrangler",
       "r2",
@@ -60,7 +60,7 @@ function main() {
     execFileSync("npx", args, { stdio: "inherit" });
   }
 
-  console.log("\nDone! Tiles are available at https://tiles.valorous.dev/bologna/<file>");
+  console.log("\nDone! Tiles are available at https://bologna-tiles.valorous.dev/<file>");
 }
 
 main();

@@ -12,6 +12,7 @@ final class StoreBridge {
     init() {
         let api = BolognaApiClient(
             baseUrl: BolognaApiClient.companion.PROD_BASE_URL,
+            statsBaseUrl: BolognaApiClient.companion.PROD_STATS_BASE_URL,
             http: PlatformContext.shared.createHttpClient(),
             cache: PlatformContext.shared.createDiskCache(),
             clientHeader: PlatformContext.shared.clientHeaderValue
