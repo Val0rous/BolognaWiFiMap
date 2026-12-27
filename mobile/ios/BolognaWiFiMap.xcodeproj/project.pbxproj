@@ -12,7 +12,6 @@
 		31C6FB73DD329A287A7C4171 /* MapLibre in Frameworks */ = {isa = PBXBuildFile; productRef = 2143171AC6BC0C2AD9DBEDE8 /* MapLibre */; };
 		34B60CDAA5B1B8C8A4C1A894 /* StoreBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = F4969D4430E6F3FC128A8515 /* StoreBridge.swift */; };
 		57B12BF0B52E8E45E16D6027 /* ModalsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 07DA6C022277F37D42A6298E /* ModalsView.swift */; };
-		6953CB044427138FB7041FAF /* BolognaShared.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = 707CB402B83909FD01AE1D97 /* BolognaShared.xcframework */; };
 		7497F2BFDAF644AA4D89528B /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B0FF777367A479733FECD063 /* Assets.xcassets */; };
 		7665BCBA58E2E3A9A7283BBD /* ViewTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F3CE55391C56ABB1510A0FC /* ViewTheme.swift */; };
 		7F62CF2FFB2AA0E34C304A16 /* LayerControlsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7BEACA9FB43F060D3E44EC49 /* LayerControlsView.swift */; };
@@ -29,7 +28,6 @@
 		07DA6C022277F37D42A6298E /* ModalsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModalsView.swift; sourceTree = "<group>"; };
 		2F3CE55391C56ABB1510A0FC /* ViewTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ViewTheme.swift; sourceTree = "<group>"; };
 		53EAEF57223717F64C9C490D /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
-		707CB402B83909FD01AE1D97 /* BolognaShared.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = BolognaShared.xcframework; path = ../shared/build/XCFrameworks/debug/BolognaShared.xcframework; sourceTree = "<group>"; };
 		7BEACA9FB43F060D3E44EC49 /* LayerControlsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LayerControlsView.swift; sourceTree = "<group>"; };
 		84C43E40CD16710781A94F61 /* DetailsSheetView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DetailsSheetView.swift; sourceTree = "<group>"; };
 		8F35B01A8A95EAF57AA6A2A6 /* TopBarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TopBarView.swift; sourceTree = "<group>"; };
@@ -49,21 +47,12 @@
 			buildActionMask = 2147483647;
 			files = (
 				31C6FB73DD329A287A7C4171 /* MapLibre in Frameworks */,
-				6953CB044427138FB7041FAF /* BolognaShared.xcframework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
-		7BE1B580508E8BB2EA605818 /* Frameworks */ = {
-			isa = PBXGroup;
-			children = (
-				707CB402B83909FD01AE1D97 /* BolognaShared.xcframework */,
-			);
-			name = Frameworks;
-			sourceTree = "<group>";
-		};
 		83EB15EAB1B59E5AC1DBFC17 /* BolognaWiFiMap */ = {
 			isa = PBXGroup;
 			children = (
@@ -105,7 +94,6 @@
 			isa = PBXGroup;
 			children = (
 				83EB15EAB1B59E5AC1DBFC17 /* BolognaWiFiMap */,
-				7BE1B580508E8BB2EA605818 /* Frameworks */,
 				D06BC9DE920932398CDFA118 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -133,6 +121,7 @@
 			isa = PBXNativeTarget;
 			buildConfigurationList = DC38AB4DCA824E8944F38FC1 /* Build configuration list for PBXNativeTarget "BolognaWiFiMap" */;
 			buildPhases = (
+				C31BB03330741780A5DF4C9D /* Compile Shared KMP Framework */,
 				0D1E9C3E96271A34BE19C831 /* Sources */,
 				43246834B748D0A8198B90E6 /* Resources */,
 				5B89C855246F1F779C6BCCE9 /* Frameworks */,
@@ -193,6 +182,28 @@
 		};
 /* End PBXResourcesBuildPhase section */
 
+/* Begin PBXShellScriptBuildPhase section */
+		C31BB03330741780A5DF4C9D /* Compile Shared KMP Framework */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Compile Shared KMP Framework";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "if [ \"YES\" = \"$OVERRIDE_KOTLIN_BUILD_IDE_SUPPORTED\" ]; then\n  echo \"Skipping Gradle build task invocation due to OVERRIDE_KOTLIN_BUILD_IDE_SUPPORTED=YES\"\n  exit 0\nfi\nexport PATH=\"/opt/homebrew/bin:/usr/local/bin:$PATH\"\nif [ -z \"${JAVA_HOME:-}\" ] || [ ! -x \"$JAVA_HOME/bin/java\" ]; then\n  for candidate in \\\n    \"/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home\" \\\n    \"/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home\" \\\n    \"/opt/homebrew/opt/openjdk/libexec/openjdk.jdk/Contents/Home\" \\\n    \"/Applications/Android Studio.app/Contents/jbr/Contents/Home\"; do\n    if [ -x \"$candidate/bin/java\" ]; then\n      export JAVA_HOME=\"$candidate\"\n      break\n    fi\n  done\nfi\nif [ -z \"${JAVA_HOME:-}\" ] && /usr/libexec/java_home >/dev/null 2>&1; then\n  export JAVA_HOME=\"$(/usr/libexec/java_home)\"\nfi\nif [ -n \"${JAVA_HOME:-}\" ]; then\n  export PATH=\"$JAVA_HOME/bin:$PATH\"\nfi\ncd \"$SRCROOT/..\"\n./gradlew :shared:embedAndSignAppleFrameworkForXcode\n";
+		};
+/* End PBXShellScriptBuildPhase section */
+
 /* Begin PBXSourcesBuildPhase section */
 		0D1E9C3E96271A34BE19C831 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
@@ -222,9 +233,11 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				"EXCLUDED_ARCHS[sdk=iphonesimulator*]" = x86_64;
 				FRAMEWORK_SEARCH_PATHS = (
 					"$(inherited)",
-					"\"../shared/build/XCFrameworks/debug\"",
+					"$(SRCROOT)/../shared/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)",
 				);
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = BolognaWiFiMap/Info.plist;
@@ -233,6 +246,11 @@
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 2.0.0;
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-framework",
+					BolognaShared,
+				);
 				PRODUCT_BUNDLE_IDENTIFIER = dev.valorous.bolognawifimap;
 				PRODUCT_NAME = "Bologna Wi-Fi Map";
 				SDKROOT = iphoneos;
@@ -248,9 +266,11 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				"EXCLUDED_ARCHS[sdk=iphonesimulator*]" = x86_64;
 				FRAMEWORK_SEARCH_PATHS = (
 					"$(inherited)",
-					"\"../shared/build/XCFrameworks/debug\"",
+					"$(SRCROOT)/../shared/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)",
 				);
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = BolognaWiFiMap/Info.plist;
@@ -259,6 +279,11 @@
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 2.0.0;
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-framework",
+					BolognaShared,
+				);
 				PRODUCT_BUNDLE_IDENTIFIER = dev.valorous.bolognawifimap;
 				PRODUCT_NAME = "Bologna Wi-Fi Map";
 				SDKROOT = iphoneos;

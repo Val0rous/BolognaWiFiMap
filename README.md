@@ -380,19 +380,9 @@ The `mobile/` subfolder hosts native Android and iOS apps powered by a single sh
 ### Building iOS, iPadOS & macOS (Xcode)
 `mobile/ios/` shares a single SwiftUI target supporting **iPhone**, **iPad**, and **Apple Silicon macOS (`My Mac (Designed for iPad)`)** with an automatic **Desktop layout** on macOS & iPad (floating left Details panel, centered 520pt Bottom Dock, and draggable bottom-right 3D compass).
 
-1. Build the shared KMP Apple framework from `mobile/`:
-   ```bash
-   cd mobile
-   ./gradlew :shared:assembleBolognaSharedDebugXCFramework
-   # Or for Release:
-   ./gradlew :shared:assembleBolognaSharedReleaseXCFramework
-   ```
-2. Generate the Xcode project with [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`):
-   ```bash
-   cd mobile/ios && xcodegen generate
-   open BolognaWiFiMap.xcodeproj
-   ```
-3. In Xcode, select your Apple ID under **Signing & Capabilities → Team**, pick **iPhone**, **iPad**, or **My Mac (Designed for iPad)** in the top destination selector, and press **Cmd + R**!
+1. Open `mobile/ios/BolognaWiFiMap.xcodeproj` in Xcode (or regenerate it anytime after editing `project.yml` via `cd mobile/ios && xcodegen generate`).
+2. Select your Apple ID under **Signing & Capabilities → Team**, pick **iPhone**, **iPad**, **iOS Simulator**, or **My Mac (Designed for iPad)** in the top destination selector, and press **Cmd + R**!
+   *(A pre-build Run Script automatically runs `./gradlew :shared:embedAndSignAppleFrameworkForXcode` for the active architecture and Debug/Release configuration — no manual Gradle step required.)*
 
 ---
 
