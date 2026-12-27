@@ -1,7 +1,7 @@
 import SwiftUI
 import AVFoundation
 import UniformTypeIdentifiers
-import BolognaShared
+@preconcurrency import BolognaShared
 
 // --- 1. Date & Time Picker Sheet (1:1 Circular Selected Date Cells) ---
 

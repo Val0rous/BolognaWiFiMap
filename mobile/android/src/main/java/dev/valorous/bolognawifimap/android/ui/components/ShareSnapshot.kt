@@ -358,7 +358,7 @@ fun renderEnhancedSnapshot(
     var weatherBadgeW = 0f
     if (hasWeatherBadge) {
         var innerW = 0f
-        if (hasTemp && weatherTemp != null) innerW += badgePaint.measureText(weatherTemp)
+        if (hasTemp) innerW += badgePaint.measureText(weatherTemp)
         if (hasTemp && hasAqi) innerW += badgeGap * 1.3f
         if (hasAqi) innerW += dotSize + badgeGap * 0.6f + badgePaint.measureText("AQI ${meta.aqiValue}")
         weatherBadgeW = innerW + weatherPadX * 2f
@@ -412,7 +412,7 @@ fun renderEnhancedSnapshot(
             val bFm = badgePaint.fontMetrics
             val bBaseline = rowCenterY - (bFm.ascent + bFm.descent) / 2f
 
-            if (hasTemp && weatherTemp != null) {
+            if (hasTemp) {
                 badgePaint.color = 0xFFFFFFFF.toInt()
                 canvas.drawText(weatherTemp, bx, bBaseline, badgePaint)
                 bx += badgePaint.measureText(weatherTemp)

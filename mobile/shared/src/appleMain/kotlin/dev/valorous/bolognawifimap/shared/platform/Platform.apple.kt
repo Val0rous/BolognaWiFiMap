@@ -1,4 +1,4 @@
-@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
+@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class, kotlinx.cinterop.BetaInteropApi::class)
 
 package dev.valorous.bolognawifimap.shared.platform
 
@@ -75,7 +75,7 @@ private class AppleDiskCache : DiskCache {
 
     override fun pruneIfNeeded(maxEntries: Int) {
         runCatching {
-            val items = fm.contentsOfDirectoryAtPath(cacheDir, null) as? List<*> ?: return
+            val items = fm.contentsOfDirectoryAtPath(cacheDir, null) ?: return
             if (items.size <= maxEntries) return
             val overflow = items.size - maxEntries
             for (i in 0 until overflow) {

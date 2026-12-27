@@ -38,15 +38,18 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.AltRoute
 import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.automirrored.rounded.ShowChart
 import androidx.compose.material.icons.outlined.Shield
-import androidx.compose.material.icons.rounded.AltRoute
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.CalendarMonth
@@ -73,7 +76,6 @@ import androidx.compose.material.icons.rounded.Percent
 import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.ShowChart
 import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.Button
@@ -95,6 +97,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -524,9 +527,62 @@ fun DateTimePickerModal(
     } else {
         (if (h % 12 == 0) 12 else h % 12).toString()
     }
-    var hourDraft by remember(pickedHour, use24Hour) { mutableStateOf(formatHourInputDraft(pickedHour)) }
-    var minuteDraft by remember(pickedMinute, allowMinutes) {
-        mutableStateOf(if (allowMinutes) GeoMath.pad2(pickedMinute) else "00")
+    val hourFieldState = rememberTextFieldState(initialText = formatHourInputDraft(pickedHour))
+    val minuteFieldState = rememberTextFieldState(initialText = if (allowMinutes) GeoMath.pad2(pickedMinute) else "00")
+    val twoDigitsInput = remember {
+        InputTransformation {
+            val filtered = asCharSequence().filter { it.isDigit() }.take(2).toString()
+            if (filtered != asCharSequence().toString()) {
+                replace(0, length, filtered)
+            }
+        }
+    }
+    LaunchedEffect(hourFieldState, use24Hour) {
+        snapshotFlow { hourFieldState.text.toString() }.collect { raw ->
+            val parsedHr = raw.toIntOrNull()
+            if (parsedHr != null) {
+                if (use24Hour && parsedHr in 0..23) {
+                    pickedHour = parsedHr
+                } else if (!use24Hour && parsedHr in 1..12) {
+                    val base = parsedHr % 12
+                    pickedHour = if (pickedHour >= 12) base + 12 else base
+                }
+            }
+        }
+    }
+    LaunchedEffect(minuteFieldState, allowMinutes) {
+        snapshotFlow { minuteFieldState.text.toString() }.collect { raw ->
+            if (allowMinutes) {
+                raw.toIntOrNull()?.takeIf { it in 0..59 }?.let { pickedMinute = it }
+            }
+        }
+    }
+    LaunchedEffect(pickedHour, use24Hour, keyboardMode) {
+        val expected = formatHourInputDraft(pickedHour)
+        val currentParsed = hourFieldState.text.toString().toIntOrNull()
+        val matchesCurrent = if (use24Hour) {
+            currentParsed == pickedHour
+        } else {
+            currentParsed == (if (pickedHour % 12 == 0) 12 else pickedHour % 12)
+        }
+        if (!keyboardMode) {
+            if (hourFieldState.text.toString() != expected) {
+                hourFieldState.setTextAndPlaceCursorAtEnd(expected)
+            }
+        } else if (!matchesCurrent) {
+            hourFieldState.setTextAndPlaceCursorAtEnd(expected)
+        }
+    }
+    LaunchedEffect(pickedMinute, allowMinutes, keyboardMode) {
+        val expected = if (allowMinutes) GeoMath.pad2(pickedMinute) else "00"
+        val currentParsed = minuteFieldState.text.toString().toIntOrNull()
+        if (!keyboardMode) {
+            if (minuteFieldState.text.toString() != expected) {
+                minuteFieldState.setTextAndPlaceCursorAtEnd(expected)
+            }
+        } else if (currentParsed != pickedMinute) {
+            minuteFieldState.setTextAndPlaceCursorAtEnd(expected)
+        }
     }
     val effectiveMinute = if (allowMinutes) pickedMinute else 0
     val focusMinuteActive = dialFocusMinute && allowMinutes
@@ -1016,21 +1072,9 @@ fun DateTimePickerModal(
                         ) {
                             if (keyboardMode) {
                                 BasicTextField(
-                                    value = hourDraft,
-                                    onValueChange = { raw ->
-                                        val digits = raw.filter { it.isDigit() }.take(2)
-                                        hourDraft = digits
-                                        val parsedHr = digits.toIntOrNull()
-                                        if (parsedHr != null) {
-                                            if (use24Hour && parsedHr in 0..23) {
-                                                pickedHour = parsedHr
-                                            } else if (!use24Hour && parsedHr in 1..12) {
-                                                val base = parsedHr % 12
-                                                pickedHour = if (pickedHour >= 12) base + 12 else base
-                                            }
-                                        }
-                                    },
-                                    singleLine = true,
+                                    state = hourFieldState,
+                                    inputTransformation = twoDigitsInput,
+                                    lineLimits = TextFieldLineLimits.SingleLine,
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                     cursorBrush = SolidColor(accent),
                                     textStyle = TextStyle(
@@ -1102,13 +1146,9 @@ fun DateTimePickerModal(
                         ) {
                             if (keyboardMode && allowMinutes) {
                                 BasicTextField(
-                                    value = minuteDraft,
-                                    onValueChange = { raw ->
-                                        val digits = raw.filter { it.isDigit() }.take(2)
-                                        minuteDraft = digits
-                                        digits.toIntOrNull()?.takeIf { it in 0..59 }?.let { pickedMinute = it }
-                                    },
-                                    singleLine = true,
+                                    state = minuteFieldState,
+                                    inputTransformation = twoDigitsInput,
+                                    lineLimits = TextFieldLineLimits.SingleLine,
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                     cursorBrush = SolidColor(accent),
                                     textStyle = TextStyle(
@@ -1557,7 +1597,7 @@ fun SettingsModal(
                     accent = accent,
                     icons = mapOf(
                         DataDisplayMode.Raw to Icons.Rounded.BarChart,
-                        DataDisplayMode.Interpolated to Icons.Rounded.ShowChart,
+                        DataDisplayMode.Interpolated to Icons.AutoMirrored.Rounded.ShowChart,
                     ),
                     onSelect = { store.setDataMode(it) },
                 )
@@ -1593,7 +1633,7 @@ fun SettingsModal(
                     accent = accent,
                     icons = mapOf(
                         MovementPathMode.Arteries to Icons.Rounded.Route,
-                        MovementPathMode.Hybrid to Icons.Rounded.AltRoute,
+                        MovementPathMode.Hybrid to Icons.AutoMirrored.Rounded.AltRoute,
                         MovementPathMode.Arcs to Icons.Rounded.Gesture,
                     ),
                     onSelect = { store.setMovementPathMode(it) },

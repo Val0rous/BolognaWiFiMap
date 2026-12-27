@@ -118,4 +118,20 @@ export default defineConfig({
       "@backend": fileURLToPath(new URL("./src/backend", import.meta.url)),
     },
   },
+  build: {
+    chunkSizeWarningLimit: 1200,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (
+            id.includes("node_modules/maplibre-gl") ||
+            id.includes("node_modules/pmtiles") ||
+            id.includes("node_modules/@protomaps/")
+          ) {
+            return "vendor-map";
+          }
+        },
+      },
+    },
+  },
 });
