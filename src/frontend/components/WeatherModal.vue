@@ -63,6 +63,14 @@ const activeCondition = computed(() =>
   props.detail ? t(`weather.${props.detail.active.labelKey}`) : ""
 );
 
+const complementaryTempText = computed(() => {
+  const act = props.detail?.active;
+  if (!act || !act.feelsLikeLabel) return "";
+  return act.isFeelsLike
+    ? `${t("weather.actualTemp")} ${act.actualTempLabel}`
+    : `${t("weather.feelsLike")} ${act.feelsLikeLabel}`;
+});
+
 const activeAqiRating = computed(() =>
   props.detail ? aqiRatingLabel(props.detail.active.aqiLevel) : ""
 );
@@ -146,8 +154,34 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
                 <WeatherIcon :category="detail.active.category" :size="40" />
                 <div class="hero-temp-block">
                   <span class="hero-temp">{{ detail.active.tempLabel }}</span>
-                  <span class="hero-cond">{{ activeCondition }}</span>
+                  <span class="hero-cond">
+                    {{ activeCondition }}<template v-if="complementaryTempText"> · {{ complementaryTempText }}</template>
+                  </span>
                 </div>
+              </div>
+
+              <!-- Actual | Feels like temperature toggle (persisted) -->
+              <div v-if="detail.hasFeelsLike" class="temp-mode-switch" role="radiogroup">
+                <button
+                  type="button"
+                  role="radio"
+                  :aria-checked="!settings.useFeelsLikeTemp"
+                  class="temp-mode-btn"
+                  :class="{ active: !settings.useFeelsLikeTemp }"
+                  @click="settings.useFeelsLikeTemp = false"
+                >
+                  {{ t("weather.actualTemp") }}
+                </button>
+                <button
+                  type="button"
+                  role="radio"
+                  :aria-checked="settings.useFeelsLikeTemp"
+                  class="temp-mode-btn"
+                  :class="{ active: settings.useFeelsLikeTemp }"
+                  @click="settings.useFeelsLikeTemp = true"
+                >
+                  {{ t("weather.feelsLike") }}
+                </button>
               </div>
 
               <div class="hero-stats">
@@ -170,6 +204,14 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
                       {{ t("weather.noRain") }}
                     </template>
                   </span>
+                </div>
+                <div v-if="detail.active.humidity !== null" class="stat-pill">
+                  <span class="stat-label">{{ t("weather.humidity") }}</span>
+                  <span class="stat-val">{{ detail.active.humidity }}%</span>
+                </div>
+                <div v-if="detail.active.windSpeedKmh !== null" class="stat-pill">
+                  <span class="stat-label">{{ t("weather.wind") }}</span>
+                  <span class="stat-val">{{ detail.active.windSpeedKmh }} km/h</span>
                 </div>
               </div>
             </div>
@@ -442,6 +484,35 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
   font-size: 13.5px;
   font-weight: 600;
   color: var(--md-on-surface-variant);
+}
+
+.temp-mode-switch {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 3px;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--md-surface-container-high);
+  border: 1px solid var(--md-outline-variant);
+}
+
+.temp-mode-btn {
+  height: 30px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--md-on-surface-variant);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease;
+
+  &.active {
+    background: var(--md-primary);
+    color: var(--md-on-primary);
+    font-weight: 700;
+  }
 }
 
 .hero-stats {

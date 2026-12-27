@@ -192,6 +192,12 @@ export interface DailyWeatherHours {
   w: number[];
   /** Optional European AQI (0..100+, Copernicus CAMS via Open-Meteo; available from Aug 2022+) */
   q?: number[];
+  /** Optional apparent ("feels like") temperature at 2m (°C, rounded to 0.5°C) */
+  f?: number[];
+  /** Optional relative humidity at 2m (0..100%) */
+  h?: number[];
+  /** Optional wind speed at 10m (km/h, rounded integer) */
+  s?: number[];
 }
 
 /** Compact per-year hourly weather archive stored in R2 (`weather/{year}.json`). */

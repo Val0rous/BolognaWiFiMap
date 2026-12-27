@@ -1508,6 +1508,25 @@ fun SettingsModal(
                 }
             }
 
+            // 1c. Mark feels-like temperature (~) toggle
+            M3eCard {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text(s.showFeelsLikeTildeLabel, fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                        Text(s.showFeelsLikeTildeDesc, fontSize = 12.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(
+                        checked = cfg.showFeelsLikeTilde,
+                        onCheckedChange = { store.setShowFeelsLikeTilde(it) },
+                        colors = SwitchDefaults.colors(checkedTrackColor = accent),
+                    )
+                }
+            }
+
             // 2. Appearance
             SettingCard(s.themeLabel, s.themeDesc) {
                 SegmentedPillRow(
@@ -2136,18 +2155,63 @@ fun WeatherModal(
                     contentDescription = detail.active.conditionLabel,
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    val complementaryTemp = detail.active.feelsLikeLabel?.let { fl ->
+                        if (detail.active.isFeelsLike) {
+                            "${s.weatherActualTemp} ${detail.active.actualTempLabel}"
+                        } else {
+                            "${s.weatherFeelsLike} $fl"
+                        }
+                    }
                     Text(
                         text = detail.active.tempLabel,
                         style = TextStyle(fontSize = 28.sp, lineHeight = 30.sp, fontWeight = FontWeight.ExtraBold, platformStyle = tightText),
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
-                        text = detail.active.conditionLabel,
+                        text = if (complementaryTemp != null) "${detail.active.conditionLabel} · $complementaryTemp" else detail.active.conditionLabel,
                         style = TextStyle(fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold, platformStyle = tightText),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
+
+            // Actual | Feels like segmented toggle (persisted)
+            if (detail.hasFeelsLike) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                        .padding(3.dp),
+                ) {
+                    listOf(false to s.weatherActualTemp, true to s.weatherFeelsLike).forEach { (useFeels, lbl) ->
+                        val active = state.settings.useFeelsLikeTemp == useFeels
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(28.dp)
+                                .clip(CircleShape)
+                                .background(if (active) accent else Color.Transparent)
+                                .clickable { store.setUseFeelsLikeTemp(useFeels) },
+                        ) {
+                            Text(
+                                text = lbl,
+                                style = TextStyle(
+                                    fontSize = 12.sp,
+                                    lineHeight = 14.sp,
+                                    fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold,
+                                    platformStyle = tightText,
+                                ),
+                                color = if (active) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxWidth(),
@@ -2204,6 +2268,56 @@ fun WeatherModal(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                }
+            }
+
+            if (detail.active.humidity >= 0 || detail.active.windSpeedKmh >= 0) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    if (detail.active.humidity >= 0) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                .padding(horizontal = 10.dp, vertical = 7.dp),
+                        ) {
+                            Text(
+                                text = s.weatherHumidity.uppercase(),
+                                style = TextStyle(fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.4.sp, platformStyle = tightText),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                text = "${detail.active.humidity}%",
+                                style = TextStyle(fontSize = 12.5.sp, lineHeight = 15.sp, fontWeight = FontWeight.Bold, platformStyle = tightText),
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                    }
+                    if (detail.active.windSpeedKmh >= 0) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                .padding(horizontal = 10.dp, vertical = 7.dp),
+                        ) {
+                            Text(
+                                text = s.weatherWind.uppercase(),
+                                style = TextStyle(fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.4.sp, platformStyle = tightText),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                text = "${detail.active.windSpeedKmh} km/h",
+                                style = TextStyle(fontSize = 12.5.sp, lineHeight = 15.sp, fontWeight = FontWeight.Bold, platformStyle = tightText),
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                    }
                 }
             }
         }

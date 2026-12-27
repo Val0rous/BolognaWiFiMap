@@ -32,8 +32,18 @@ export type AqiLevel =
   | "extremelyPoor";
 
 export interface ActiveWeatherSample {
-  /** Temperature (°C), smoothly interpolated when continuous mode is active */
+  /** Displayed temperature (°C): feels-like when active and available, otherwise actual air temp */
   tempC: number;
+  /** Actual air temperature at 2m (°C) */
+  actualTempC: number;
+  /** Apparent ("feels like") temperature (°C) when available, else null */
+  feelsLikeC: number | null;
+  /** True when `tempLabel` is displaying feels-like temperature */
+  isFeelsLike: boolean;
+  /** Relative humidity at 2m (0..100%) when available, else null */
+  humidity: number | null;
+  /** Wind speed at 10m (km/h) when available, else null */
+  windSpeedKmh: number | null;
   /** Hourly precipitation (mm) */
   precipMm: number;
   /** Raw WMO weather code */
@@ -42,8 +52,12 @@ export interface ActiveWeatherSample {
   category: WeatherCategory;
   /** i18n key under `weather.*` */
   labelKey: WeatherLabelKey;
-  /** Formatted compact temperature (e.g. "11°C") */
+  /** Formatted compact temperature (e.g. "11°C", or "~39°C" in feels-like mode when marked) */
   tempLabel: string;
+  /** Formatted actual air temperature (e.g. "33°C") */
+  actualTempLabel: string;
+  /** Formatted feels-like temperature (e.g. "39°C") when available, else null */
+  feelsLikeLabel: string | null;
   /** Formatted precipitation (e.g. "2.4 mm") when >= 0.2 mm, else null */
   precipLabel: string | null;
   /** Hourly European AQI (0..100+) when available (Aug 2022+), else null */
@@ -107,7 +121,9 @@ export function sampleActiveWeather(
   date: string,
   hour: number,
   minute: number,
-  interpolated: boolean
+  interpolated: boolean,
+  useFeelsLike = false,
+  showFeelsLikeTilde = true
 ): ActiveWeatherSample | null {
   const year = Number.parseInt(date.slice(0, 4), 10);
   if (!Number.isInteger(year)) return null;
@@ -121,7 +137,13 @@ export function sampleActiveWeather(
   const p0 = dayData.p[h]!;
   const w0 = dayData.w[h]!;
 
-  let tempC = t0;
+  let actualTempC = t0;
+  let feelsRaw: number | null =
+    dayData.f && dayData.f.length >= 24 ? (dayData.f[h] ?? null) : null;
+  let humidRaw: number | null =
+    dayData.h && dayData.h.length >= 24 ? (dayData.h[h] ?? null) : null;
+  let windRaw: number | null =
+    dayData.s && dayData.s.length >= 24 ? (dayData.s[h] ?? null) : null;
   let precipMm = p0;
   let wmoCode = w0;
   let aqiRaw: number | null =
@@ -130,6 +152,9 @@ export function sampleActiveWeather(
   if (interpolated && minute > 0) {
     const frac = Math.max(0, Math.min(1, minute / 60));
     let t1 = t0;
+    let f1 = feelsRaw;
+    let h1 = humidRaw;
+    let s1 = windRaw;
     let p1 = p0;
     let w1 = w0;
     let q1 = aqiRaw;
@@ -137,6 +162,9 @@ export function sampleActiveWeather(
       t1 = dayData.t[h + 1]!;
       p1 = dayData.p[h + 1]!;
       w1 = dayData.w[h + 1]!;
+      if (dayData.f && dayData.f.length >= 24) f1 = dayData.f[h + 1] ?? f1;
+      if (dayData.h && dayData.h.length >= 24) h1 = dayData.h[h + 1] ?? h1;
+      if (dayData.s && dayData.s.length >= 24) s1 = dayData.s[h + 1] ?? s1;
       if (dayData.q && dayData.q.length >= 24) q1 = dayData.q[h + 1] ?? q1;
     } else {
       const nextDate = calculateDate(date, 1);
@@ -146,10 +174,16 @@ export function sampleActiveWeather(
         t1 = nextDay.t[0]!;
         p1 = nextDay.p[0] ?? p0;
         w1 = nextDay.w[0] ?? w0;
+        if (nextDay.f && nextDay.f.length >= 1) f1 = nextDay.f[0] ?? f1;
+        if (nextDay.h && nextDay.h.length >= 1) h1 = nextDay.h[0] ?? h1;
+        if (nextDay.s && nextDay.s.length >= 1) s1 = nextDay.s[0] ?? s1;
         if (nextDay.q && nextDay.q.length >= 1) q1 = nextDay.q[0] ?? q1;
       }
     }
-    tempC = t0 + (t1 - t0) * frac;
+    actualTempC = t0 + (t1 - t0) * frac;
+    if (feelsRaw !== null && f1 !== null) feelsRaw = feelsRaw + (f1 - feelsRaw) * frac;
+    if (humidRaw !== null && h1 !== null) humidRaw = humidRaw + (h1 - humidRaw) * frac;
+    if (windRaw !== null && s1 !== null) windRaw = windRaw + (s1 - windRaw) * frac;
     precipMm = Math.max(0, p0 + (p1 - p0) * frac);
     wmoCode = frac >= 0.5 ? w1 : w0;
     if (aqiRaw !== null && q1 !== null) {
@@ -157,20 +191,48 @@ export function sampleActiveWeather(
     }
   }
 
+  const fmtDegC = (v: number): string => {
+    const r = Math.round(v);
+    return `${Object.is(r, -0) ? 0 : r}°C`;
+  };
+
+  const feelsLikeC = feelsRaw !== null && Number.isFinite(feelsRaw) ? feelsRaw : null;
+  const isFeelsLike = Boolean(useFeelsLike && feelsLikeC !== null);
+  const tempC = isFeelsLike ? feelsLikeC! : actualTempC;
+  const actualTempLabel = fmtDegC(actualTempC);
+  const feelsLikeLabel = feelsLikeC !== null ? fmtDegC(feelsLikeC) : null;
+  const tempLabel = isFeelsLike
+    ? `${showFeelsLikeTilde ? "~" : ""}${fmtDegC(tempC)}`
+    : actualTempLabel;
+
+  const humidity =
+    humidRaw !== null && Number.isFinite(humidRaw)
+      ? Math.max(0, Math.min(100, Math.round(humidRaw)))
+      : null;
+  const windSpeedKmh =
+    windRaw !== null && Number.isFinite(windRaw)
+      ? Math.max(0, Math.round(windRaw))
+      : null;
+
   const { category, labelKey } = classifyWmoCode(wmoCode, h);
-  const roundedTemp = Math.round(tempC);
-  const tempLabel = `${Object.is(roundedTemp, -0) ? 0 : roundedTemp}°C`;
   const precipLabel = precipMm >= 0.2 ? `${precipMm.toFixed(1)} mm` : null;
   const aqi = aqiRaw !== null && Number.isFinite(aqiRaw) ? Math.max(0, Math.round(aqiRaw)) : null;
   const aqiInfo = aqi !== null ? classifyEuropeanAqi(aqi) : null;
 
   return {
     tempC,
+    actualTempC,
+    feelsLikeC,
+    isFeelsLike,
+    humidity,
+    windSpeedKmh,
     precipMm,
     wmoCode,
     category,
     labelKey,
     tempLabel,
+    actualTempLabel,
+    feelsLikeLabel,
     precipLabel,
     aqi,
     aqiLevel: aqiInfo?.level ?? null,
@@ -217,6 +279,7 @@ export interface DailyWeatherDetail {
   minTempC: number;
   maxTempC: number;
   totalPrecipMm: number;
+  hasFeelsLike: boolean;
   hasAqi: boolean;
   hours: HourlyWeatherEntry[];
 }
@@ -229,15 +292,28 @@ export function buildDailyWeatherDetail(
   date: string,
   hour: number,
   minute: number,
-  interpolated: boolean
+  interpolated: boolean,
+  useFeelsLike = false,
+  showFeelsLikeTilde = true
 ): DailyWeatherDetail | null {
-  const active = sampleActiveWeather(weatherByYear, date, hour, minute, interpolated);
+  const active = sampleActiveWeather(
+    weatherByYear,
+    date,
+    hour,
+    minute,
+    interpolated,
+    useFeelsLike,
+    showFeelsLikeTilde
+  );
   if (!active) return null;
   const year = Number.parseInt(date.slice(0, 4), 10);
   const dayData = weatherByYear[year]?.days[date];
   if (!dayData || dayData.t.length < 24 || dayData.p.length < 24 || dayData.w.length < 24) {
     return null;
   }
+
+  const hasFeelsLike = Boolean(dayData.f && dayData.f.length >= 24);
+  const tempSeries = useFeelsLike && hasFeelsLike ? dayData.f! : dayData.t;
 
   let minTempC = Infinity;
   let maxTempC = -Infinity;
@@ -246,7 +322,7 @@ export function buildDailyWeatherDetail(
 
   const hours: HourlyWeatherEntry[] = [];
   for (let hr = 0; hr < 24; hr++) {
-    const tempC = dayData.t[hr]!;
+    const tempC = tempSeries[hr]!;
     const precipMm = Math.max(0, dayData.p[hr]!);
     const wmo = dayData.w[hr]!;
     if (tempC < minTempC) minTempC = tempC;
@@ -283,6 +359,7 @@ export function buildDailyWeatherDetail(
     minTempC: Number.isFinite(minTempC) ? minTempC : active.tempC,
     maxTempC: Number.isFinite(maxTempC) ? maxTempC : active.tempC,
     totalPrecipMm,
+    hasFeelsLike,
     hasAqi,
     hours,
   };

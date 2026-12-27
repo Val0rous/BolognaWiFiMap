@@ -13,6 +13,9 @@ interface OpenMeteoHourlyResponse {
   hourly?: {
     time?: string[];
     temperature_2m?: (number | null)[];
+    apparent_temperature?: (number | null)[];
+    relative_humidity_2m?: (number | null)[];
+    wind_speed_10m?: (number | null)[];
     precipitation?: (number | null)[];
     weather_code?: (number | null)[];
     european_aqi?: (number | null)[];
@@ -21,6 +24,9 @@ interface OpenMeteoHourlyResponse {
 
 interface DayAccumulator {
   t: (number | null)[];
+  f: (number | null)[];
+  h: (number | null)[];
+  s: (number | null)[];
   p: (number | null)[];
   w: (number | null)[];
   q: (number | null)[];
@@ -46,6 +52,9 @@ function mergeOpenMeteoHourly(
 
   const times = hourly.time;
   const temps = hourly.temperature_2m ?? [];
+  const apparents = hourly.apparent_temperature ?? [];
+  const humidities = hourly.relative_humidity_2m ?? [];
+  const winds = hourly.wind_speed_10m ?? [];
   const precips = hourly.precipitation ?? [];
   const codes = hourly.weather_code ?? [];
   const aqis = hourly.european_aqi ?? [];
@@ -61,6 +70,9 @@ function mergeOpenMeteoHourly(
     if (!acc) {
       acc = {
         t: new Array<number | null>(24).fill(null),
+        f: new Array<number | null>(24).fill(null),
+        h: new Array<number | null>(24).fill(null),
+        s: new Array<number | null>(24).fill(null),
         p: new Array<number | null>(24).fill(null),
         w: new Array<number | null>(24).fill(null),
         q: new Array<number | null>(24).fill(null),
@@ -69,12 +81,24 @@ function mergeOpenMeteoHourly(
     }
 
     const tVal = temps[i];
+    const fVal = apparents[i];
+    const hVal = humidities[i];
+    const sVal = winds[i];
     const pVal = precips[i];
     const wVal = codes[i];
     const qVal = aqis[i];
 
     if (typeof tVal === "number" && Number.isFinite(tVal) && (overwriteExisting || acc.t[hr] === null)) {
       acc.t[hr] = Math.round(tVal * 2) / 2;
+    }
+    if (typeof fVal === "number" && Number.isFinite(fVal) && (overwriteExisting || acc.f[hr] === null)) {
+      acc.f[hr] = Math.round(fVal * 2) / 2;
+    }
+    if (typeof hVal === "number" && Number.isFinite(hVal) && (overwriteExisting || acc.h[hr] === null)) {
+      acc.h[hr] = Math.max(0, Math.min(100, Math.round(hVal)));
+    }
+    if (typeof sVal === "number" && Number.isFinite(sVal) && (overwriteExisting || acc.s[hr] === null)) {
+      acc.s[hr] = Math.max(0, Math.round(sVal));
     }
     if (typeof pVal === "number" && Number.isFinite(pVal) && (overwriteExisting || acc.p[hr] === null)) {
       acc.p[hr] = Math.round(Math.max(0, pVal) * 10) / 10;
@@ -157,7 +181,7 @@ export async function fetchYearlyWeatherFromOpenMeteo(year: number): Promise<Yea
       `https://archive-api.open-meteo.com/v1/archive` +
       `?latitude=${BOLOGNA_WEATHER_LAT}&longitude=${BOLOGNA_WEATHER_LON}` +
       `&start_date=${startDate}&end_date=${maxArchiveEnd}` +
-      `&hourly=temperature_2m,precipitation,weather_code` +
+      `&hourly=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,precipitation,weather_code` +
       `&timezone=${encodeURIComponent(BOLOGNA_WEATHER_TZ)}`;
     const archiveData = await fetchJsonSafe(archiveUrl);
     if (archiveData) {
@@ -172,7 +196,7 @@ export async function fetchYearlyWeatherFromOpenMeteo(year: number): Promise<Yea
     const recentUrl =
       `https://api.open-meteo.com/v1/forecast` +
       `?latitude=${BOLOGNA_WEATHER_LAT}&longitude=${BOLOGNA_WEATHER_LON}` +
-      `&hourly=temperature_2m,precipitation,weather_code` +
+      `&hourly=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,precipitation,weather_code` +
       `&timezone=${encodeURIComponent(BOLOGNA_WEATHER_TZ)}` +
       `&past_days=10&forecast_days=1`;
     const recentData = await fetchJsonSafe(recentUrl);
@@ -212,6 +236,9 @@ export async function fetchYearlyWeatherFromOpenMeteo(year: number): Promise<Yea
     if (validTemps < 12) continue;
 
     const validAqis = acc.q.filter((v) => v !== null).length;
+    const validFeels = acc.f.filter((v) => v !== null).length;
+    const validHumid = acc.h.filter((v) => v !== null).length;
+    const validWinds = acc.s.filter((v) => v !== null).length;
     const entry: DailyWeatherHours = {
       t: fillMissingHour(acc.t, 0, true),
       p: fillMissingHour(acc.p, 0, false),
@@ -219,6 +246,15 @@ export async function fetchYearlyWeatherFromOpenMeteo(year: number): Promise<Yea
     };
     if (validAqis >= 12) {
       entry.q = fillMissingHour(acc.q, 0, true).map((v) => Math.max(0, Math.round(v)));
+    }
+    if (validFeels >= 12) {
+      entry.f = fillMissingHour(acc.f, 0, true);
+    }
+    if (validHumid >= 12) {
+      entry.h = fillMissingHour(acc.h, 0, true).map((v) => Math.max(0, Math.min(100, Math.round(v))));
+    }
+    if (validWinds >= 12) {
+      entry.s = fillMissingHour(acc.s, 0, true).map((v) => Math.max(0, Math.round(v)));
     }
     days[d] = entry;
   }

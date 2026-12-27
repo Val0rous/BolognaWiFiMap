@@ -118,6 +118,9 @@ data class DailyWeatherHours(
     val p: List<Double> = emptyList(),
     val w: List<Int> = emptyList(),
     val q: List<Int>? = null,
+    val f: List<Double>? = null,
+    val h: List<Int>? = null,
+    val s: List<Int>? = null,
 )
 
 @Serializable
@@ -142,11 +145,18 @@ enum class WeatherCategory {
 
 data class ActiveWeatherSample(
     val tempC: Double,
+    val actualTempC: Double = tempC,
+    val feelsLikeC: Double? = null,
+    val isFeelsLike: Boolean = false,
+    val humidity: Int = -1,
+    val windSpeedKmh: Int = -1,
     val precipMm: Double,
     val wmoCode: Int,
     val category: WeatherCategory,
     val conditionLabel: String,
     val tempLabel: String,
+    val actualTempLabel: String = tempLabel,
+    val feelsLikeLabel: String? = null,
     val precipLabel: String?,
     /** European AQI (0..100+), or -1 when unavailable (before Aug 2022) */
     val aqi: Int = -1,
@@ -176,6 +186,7 @@ data class DailyWeatherDetail(
     val minTempC: Double,
     val maxTempC: Double,
     val totalPrecipMm: Double,
+    val hasFeelsLike: Boolean = false,
     val hasAqi: Boolean,
     val aqiRatingLabel: String?,
     val hours: List<HourlyWeatherEntry>,
@@ -281,6 +292,8 @@ data class AppSettings(
     val theme: ThemeMode = ThemeMode.System,
     val locale: AppLocale? = null, // null = follow device language
     val use24HourTime: Boolean? = null, // null = follow device 12/24h setting
+    val useFeelsLikeTemp: Boolean = false,
+    val showFeelsLikeTilde: Boolean = true,
     val mapStyle: MapStyleType = MapStyleType.Default,
     val dataMode: DataDisplayMode = DataDisplayMode.Interpolated,
     val timeScrubMode: TimeScrubMode = TimeScrubMode.Continuous,

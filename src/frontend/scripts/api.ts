@@ -385,7 +385,8 @@ export function fetchYearlyWeather(year: number): Promise<YearlyWeatherPayload |
     if (
       cached &&
       Object.keys(cached.days ?? {}).length > 0 &&
-      (year < 2023 || Object.values(cached.days).some((d) => Array.isArray(d.q)))
+      (year < 2023 || Object.values(cached.days).some((d) => Array.isArray(d.q))) &&
+      Object.values(cached.days).some((d) => Array.isArray(d.f))
     ) {
       return cached;
     }
@@ -396,7 +397,8 @@ export function fetchYearlyWeather(year: number): Promise<YearlyWeatherPayload |
         fallbackUrl,
         (d) =>
           Object.keys(d.days ?? {}).length > 0 &&
-          (year < 2023 || Object.values(d.days).some((day) => Array.isArray(day.q))),
+          (year < 2023 || Object.values(d.days).some((day) => Array.isArray(day.q))) &&
+          Object.values(d.days).some((day) => Array.isArray(day.f)),
         (d) => Object.keys(d.days ?? {}).length > 0
       );
       if (result) {

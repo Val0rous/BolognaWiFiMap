@@ -550,6 +550,20 @@ struct SettingsSheet: View {
                         .tint(accent)
                     }
 
+                    // 1c. Mark feels-like temperature (~) toggle
+                    modalCard(heading: nil) {
+                        Toggle(isOn: Binding(
+                            get: { cfg.showFeelsLikeTilde },
+                            set: { store.setShowFeelsLikeTilde(enabled: $0) }
+                        )) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(s.showFeelsLikeTildeLabel).font(.system(size: 13.5, weight: .bold))
+                                Text(s.showFeelsLikeTildeDesc).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                        .tint(accent)
+                    }
+
                     // 2. Appearance
                     settingSquircleCard(title: s.themeLabel, desc: s.themeDesc) {
                         IconSegmentedControl(
@@ -1172,10 +1186,26 @@ struct WeatherModalSheet: View {
                                     .font(.system(size: 28, weight: .heavy, design: .rounded))
                                     .monospacedDigit()
                                     .foregroundStyle(primaryText)
-                                Text(detail.active.conditionLabel)
+                                let compTemp: String? = detail.active.feelsLikeLabel.map { fl in
+                                    detail.active.isFeelsLike
+                                        ? "\(s.weatherActualTemp) \(detail.active.actualTempLabel)"
+                                        : "\(s.weatherFeelsLike) \(fl)"
+                                }
+                                Text(compTemp.map { "\(detail.active.conditionLabel) · \($0)" } ?? detail.active.conditionLabel)
                                     .font(.system(size: 13, weight: .semibold))
                                     .foregroundStyle(secondaryText)
                             }
+                        }
+
+                        if detail.hasFeelsLike {
+                            Picker("", selection: Binding(
+                                get: { state.settings.useFeelsLikeTemp },
+                                set: { store.setUseFeelsLikeTemp(enabled: $0) }
+                            )) {
+                                Text(s.weatherActualTemp).tag(false)
+                                Text(s.weatherFeelsLike).tag(true)
+                            }
+                            .pickerStyle(.segmented)
                         }
 
                         let minT = Int(round(detail.minTempC))
@@ -1224,6 +1254,44 @@ struct WeatherModalSheet: View {
                             .padding(.horizontal, 10)
                             .padding(.vertical, 7)
                             .background(Color.primary.opacity(isDark ? 0.08 : 0.05), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        }
+
+                        if detail.active.humidity >= 0 || detail.active.windSpeedKmh >= 0 {
+                            HStack(spacing: 8) {
+                                if detail.active.humidity >= 0 {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(s.weatherHumidity.uppercased())
+                                            .font(.system(size: 10, weight: .bold))
+                                            .tracking(0.4)
+                                            .foregroundStyle(secondaryText)
+                                        Text("\(detail.active.humidity)%")
+                                            .font(.system(size: 12.5, weight: .bold))
+                                            .monospacedDigit()
+                                            .foregroundStyle(primaryText)
+                                    }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 7)
+                                    .background(Color.primary.opacity(isDark ? 0.08 : 0.05), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                }
+
+                                if detail.active.windSpeedKmh >= 0 {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(s.weatherWind.uppercased())
+                                            .font(.system(size: 10, weight: .bold))
+                                            .tracking(0.4)
+                                            .foregroundStyle(secondaryText)
+                                        Text("\(detail.active.windSpeedKmh) km/h")
+                                            .font(.system(size: 12.5, weight: .bold))
+                                            .monospacedDigit()
+                                            .foregroundStyle(primaryText)
+                                    }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 7)
+                                    .background(Color.primary.opacity(isDark ? 0.08 : 0.05), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                }
+                            }
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)

@@ -329,7 +329,9 @@ class BolognaApiClient(
         val key = "/api/yearly?weather=$year"
         return deduplicated(key) {
             readCache(key, YearlyWeatherPayload.serializer())?.takeIf { payload ->
-                payload.days.isNotEmpty() && (year < 2023 || payload.days.values.any { it.q != null })
+                payload.days.isNotEmpty() &&
+                    (year < 2023 || payload.days.values.any { it.q != null }) &&
+                    payload.days.values.any { it.f != null }
             }?.let { return@deduplicated it }
 
             val result = fetchStatsWithFallback(
@@ -337,7 +339,9 @@ class BolognaApiClient(
                 fallbackPath = key,
                 serializer = YearlyWeatherPayload.serializer(),
                 isValidDirect = { payload ->
-                    payload.days.isNotEmpty() && (year < 2023 || payload.days.values.any { it.q != null })
+                    payload.days.isNotEmpty() &&
+                        (year < 2023 || payload.days.values.any { it.q != null }) &&
+                        payload.days.values.any { it.f != null }
                 },
                 isValidFallback = { it.days.isNotEmpty() },
             ) ?: return@deduplicated null

@@ -15,6 +15,8 @@ export interface SavedMapCamera {
 export interface AppSettings {
   mapStyle: MapsType;
   use24HourTime: boolean;
+  useFeelsLikeTemp: boolean;
+  showFeelsLikeTilde: boolean;
   dataMode: DataDisplayMode;
   timeScrubMode: TimeScrubMode;
   movementPathMode: MovementPathMode;
@@ -86,6 +88,8 @@ function loadSettings(): AppSettings {
   const defaults: AppSettings = {
     mapStyle: Maps.Default,
     use24HourTime: local24h,
+    useFeelsLikeTemp: false,
+    showFeelsLikeTilde: true,
     dataMode: "interpolated",
     timeScrubMode: "continuous",
     movementPathMode: "arteries",
@@ -106,6 +110,8 @@ function loadSettings(): AppSettings {
           : Maps.Default,
       use24HourTime:
         typeof parsed.use24HourTime === "boolean" ? parsed.use24HourTime : local24h,
+      useFeelsLikeTemp: Boolean(parsed.useFeelsLikeTemp),
+      showFeelsLikeTilde: parsed.showFeelsLikeTilde !== false,
       dataMode: parsed.dataMode === "raw" ? "raw" : "interpolated",
       timeScrubMode: parsed.timeScrubMode === "discrete" ? "discrete" : "continuous",
       movementPathMode:

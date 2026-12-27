@@ -196,7 +196,10 @@ data class BolognaUiState(
         val p0 = dayData.p[h]
         val w0 = dayData.w[h]
 
-        var tempC = t0
+        var actualTempC = t0
+        var feelsRaw: Double? = dayData.f?.takeIf { it.size >= 24 }?.get(h)
+        var humidRaw: Double? = dayData.h?.takeIf { it.size >= 24 }?.get(h)?.toDouble()
+        var windRaw: Double? = dayData.s?.takeIf { it.size >= 24 }?.get(h)?.toDouble()
         var precipMm = p0
         var wmoCode = w0
         var aqiRaw: Double? = dayData.q?.takeIf { it.size >= 24 }?.get(h)?.toDouble()
@@ -204,6 +207,9 @@ data class BolognaUiState(
         if (interpolated && minute > 0) {
             val frac = (minute / 60.0).coerceIn(0.0, 1.0)
             var t1 = t0
+            var f1 = feelsRaw
+            var h1 = humidRaw
+            var s1 = windRaw
             var p1 = p0
             var w1 = w0
             var q1 = aqiRaw
@@ -211,6 +217,9 @@ data class BolognaUiState(
                 t1 = dayData.t[h + 1]
                 p1 = dayData.p[h + 1]
                 w1 = dayData.w[h + 1]
+                dayData.f?.takeIf { it.size >= 24 }?.let { f1 = it[h + 1] }
+                dayData.h?.takeIf { it.size >= 24 }?.let { h1 = it[h + 1].toDouble() }
+                dayData.s?.takeIf { it.size >= 24 }?.let { s1 = it[h + 1].toDouble() }
                 dayData.q?.takeIf { it.size >= 24 }?.let { q1 = it[h + 1].toDouble() }
             } else {
                 val nextDate = GeoMath.calculateDate(date, 1)
@@ -220,10 +229,16 @@ data class BolognaUiState(
                     t1 = nextDay.t[0]
                     p1 = nextDay.p.firstOrNull() ?: p0
                     w1 = nextDay.w.firstOrNull() ?: w0
+                    nextDay.f?.firstOrNull()?.let { f1 = it }
+                    nextDay.h?.firstOrNull()?.let { h1 = it.toDouble() }
+                    nextDay.s?.firstOrNull()?.let { s1 = it.toDouble() }
                     nextDay.q?.firstOrNull()?.let { q1 = it.toDouble() }
                 }
             }
-            tempC = t0 + (t1 - t0) * frac
+            actualTempC = t0 + (t1 - t0) * frac
+            if (feelsRaw != null && f1 != null) feelsRaw = feelsRaw + (f1 - feelsRaw) * frac
+            if (humidRaw != null && h1 != null) humidRaw = humidRaw + (h1 - humidRaw) * frac
+            if (windRaw != null && s1 != null) windRaw = windRaw + (s1 - windRaw) * frac
             precipMm = maxOf(0.0, p0 + (p1 - p0) * frac)
             wmoCode = if (frac >= 0.5) w1 else w0
             if (aqiRaw != null && q1 != null) {
@@ -243,8 +258,18 @@ data class BolognaUiState(
             wmoCode in 95..99 -> WeatherCategory.Storm
             else -> WeatherCategory.Cloudy
         }
-        val roundedTemp = tempC.roundToInt()
-        val tempLabel = "${roundedTemp}°C"
+        val feelsLikeC = feelsRaw?.takeIf { it.isFinite() }
+        val isFeelsLike = settings.useFeelsLikeTemp && feelsLikeC != null
+        val displayTempC = if (isFeelsLike) feelsLikeC else actualTempC
+        val actualTempLabel = "${actualTempC.roundToInt()}°C"
+        val feelsLikeLabel = feelsLikeC?.let { "${it.roundToInt()}°C" }
+        val tempLabel = if (isFeelsLike) {
+            "${if (settings.showFeelsLikeTilde) "~" else ""}${displayTempC.roundToInt()}°C"
+        } else {
+            actualTempLabel
+        }
+        val humidityVal = humidRaw?.takeIf { it.isFinite() }?.roundToInt()?.coerceIn(0, 100) ?: -1
+        val windVal = windRaw?.takeIf { it.isFinite() }?.roundToInt()?.coerceAtLeast(0) ?: -1
         val precipTenths = (precipMm * 10.0).roundToInt()
         val precipLabel = if (precipMm >= 0.2) "${precipTenths / 10}.${precipTenths % 10} mm" else null
         val aqiVal = aqiRaw?.takeIf { it.isFinite() }?.roundToInt()?.coerceAtLeast(0) ?: -1
@@ -259,12 +284,19 @@ data class BolognaUiState(
         }
 
         return ActiveWeatherSample(
-            tempC = tempC,
+            tempC = displayTempC,
+            actualTempC = actualTempC,
+            feelsLikeC = feelsLikeC,
+            isFeelsLike = isFeelsLike,
+            humidity = humidityVal,
+            windSpeedKmh = windVal,
             precipMm = precipMm,
             wmoCode = wmoCode,
             category = category,
             conditionLabel = strings.weatherLabel(category),
             tempLabel = tempLabel,
+            actualTempLabel = actualTempLabel,
+            feelsLikeLabel = feelsLikeLabel,
             precipLabel = precipLabel,
             aqi = aqiVal,
             aqiLabel = if (aqiVal >= 0) strings.formatAqiLabel(aqiVal) else null,
@@ -291,13 +323,16 @@ data class BolognaUiState(
         val dayData = weatherByYear[currentYear]?.days?.get(date) ?: return null
         if (dayData.t.size < 24 || dayData.p.size < 24 || dayData.w.size < 24) return null
 
+        val hasFeelsLike = dayData.f != null && dayData.f.size >= 24
+        val tempSeries = if (settings.useFeelsLikeTemp && hasFeelsLike) dayData.f else dayData.t
+
         var minT = Double.POSITIVE_INFINITY
         var maxT = Double.NEGATIVE_INFINITY
         var totalP = 0.0
         var hasAqi = false
 
         val hours = List(24) { hr ->
-            val tVal = dayData.t[hr]
+            val tVal = tempSeries[hr]
             val pVal = maxOf(0.0, dayData.p[hr])
             val wVal = dayData.w[hr]
             if (tVal < minT) minT = tVal
@@ -347,6 +382,7 @@ data class BolognaUiState(
             minTempC = if (minT.isFinite()) minT else active.tempC,
             maxTempC = if (maxT.isFinite()) maxT else active.tempC,
             totalPrecipMm = totalP,
+            hasFeelsLike = hasFeelsLike,
             hasAqi = hasAqi,
             aqiRatingLabel = if (active.aqi >= 0) strings.aqiRating(active.aqi) else null,
             hours = hours,
@@ -1069,6 +1105,8 @@ class BolognaMapStore(
     fun setTheme(mode: ThemeMode) = updateSettings { it.copy(theme = mode) }
     fun setLocale(locale: AppLocale?) = updateSettings { it.copy(locale = locale) }
     fun setUse24HourTime(enabled: Boolean) = updateSettings { it.copy(use24HourTime = enabled) }
+    fun setUseFeelsLikeTemp(enabled: Boolean) = updateSettings { it.copy(useFeelsLikeTemp = enabled) }
+    fun setShowFeelsLikeTilde(enabled: Boolean) = updateSettings { it.copy(showFeelsLikeTilde = enabled) }
     fun setDataMode(mode: DataDisplayMode) = updateSettings { it.copy(dataMode = mode) }
     fun setTimeScrubMode(mode: TimeScrubMode) = updateSettings { it.copy(timeScrubMode = mode) }
     fun setMovementPathMode(mode: MovementPathMode) = updateSettings { it.copy(movementPathMode = mode) }

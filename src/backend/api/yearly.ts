@@ -58,8 +58,10 @@ yearlyRoute.get("/", async (c) => {
         const obj = await c.env.STATS.get(yearlyWeatherR2Key(weatherYear));
         if (obj) {
           const rawJson = await obj.text();
-          // Auto-refresh 2023+ R2 weather objects once if they predate European AQI (`q`) inclusion
-          if (weatherYear < 2023 || rawJson.includes('"q":')) {
+          // Auto-refresh legacy R2 weather objects once if they predate European AQI (`q`) or feels-like (`f`) inclusion
+          const hasAqi = weatherYear < 2023 || rawJson.includes('"q":');
+          const hasFeelsLike = rawJson.includes('"f":');
+          if (hasAqi && hasFeelsLike) {
             return new Response(`{"success":true,"results":${rawJson}}`, {
               status: 200,
               headers: {
