@@ -24,6 +24,7 @@ export interface FetchCrowdingAttendanceOptions {
 
 export interface FetchCrowdingAttendanceResult {
   upsertedRows: number;
+  changedRows: number;
   crowdingRecordsProcessed: number;
   attendanceRecordsProcessed: number;
   skippedUnknownZones: number;
@@ -184,6 +185,7 @@ export async function fetchCrowdingAttendance(
 
   const knownZoneIds = new Set(await db.getAllZoneIds());
   let upsertedRows = 0;
+  let changedRows = 0;
   let crowdingRecordsProcessed = 0;
   let attendanceRecordsProcessed = 0;
   const allSkippedZones = new Set<string>();
@@ -215,7 +217,7 @@ export async function fetchCrowdingAttendance(
       knownZoneIds
     );
     if (agg.batch.length > 0) {
-      await db.addCrowdingAttendanceBatch(agg.batch);
+      changedRows += await db.addCrowdingAttendanceBatch(agg.batch);
     }
 
     upsertedRows += agg.batch.length;
@@ -313,6 +315,7 @@ export async function fetchCrowdingAttendance(
 
   return {
     upsertedRows,
+    changedRows,
     crowdingRecordsProcessed,
     attendanceRecordsProcessed,
     skippedUnknownZones: allSkippedZones.size,

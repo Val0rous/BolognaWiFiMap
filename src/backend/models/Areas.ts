@@ -32,7 +32,10 @@ export class AreasModel {
             ON CONFLICT(zone_id) DO UPDATE SET
               zone_name = excluded.zone_name,
               geo_point_2d_lat = excluded.geo_point_2d_lat,
-              geo_point_2d_lon = excluded.geo_point_2d_lon`,
+              geo_point_2d_lon = excluded.geo_point_2d_lon
+            WHERE areas.zone_name != excluded.zone_name
+               OR areas.geo_point_2d_lat != excluded.geo_point_2d_lat
+               OR areas.geo_point_2d_lon != excluded.geo_point_2d_lon`,
       params: [area.zoneId, area.zoneName, area.latitude, area.longitude],
     };
   }
@@ -47,8 +50,8 @@ export class AreasModel {
     await this.db.run(stmt.sql, stmt.params);
   }
 
-  async addAreasBatch(areas: AreaInput[]): Promise<void> {
-    await this.db.batch(areas.map((a) => this.buildInsertStatement(a)));
+  async addAreasBatch(areas: AreaInput[]): Promise<number> {
+    return this.db.batch(areas.map((a) => this.buildInsertStatement(a)));
   }
 
   /**

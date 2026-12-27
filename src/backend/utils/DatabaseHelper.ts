@@ -35,7 +35,7 @@ export interface SqlAdapter {
   all<T>(sql: string, params?: SqlValue[]): Promise<T[]>;
   first<T>(sql: string, params?: SqlValue[]): Promise<T | null>;
   run(sql: string, params?: SqlValue[]): Promise<void>;
-  batch(statements: SqlStatement[]): Promise<void>;
+  batch(statements: SqlStatement[]): Promise<number>;
 }
 
 /**
@@ -60,15 +60,20 @@ export class D1Adapter implements SqlAdapter {
     await this.db.prepare(sql).bind(...params).run();
   }
 
-  async batch(statements: SqlStatement[]): Promise<void> {
-    if (statements.length === 0) return;
+  async batch(statements: SqlStatement[]): Promise<number> {
+    if (statements.length === 0) return 0;
+    let totalChanges = 0;
     // Chunk D1 batches to stay comfortably under D1's per-batch limits
     const CHUNK_SIZE = 100;
     for (let i = 0; i < statements.length; i += CHUNK_SIZE) {
       const chunk = statements.slice(i, i + CHUNK_SIZE);
       const prepared = chunk.map((s) => this.db.prepare(s.sql).bind(...(s.params ?? [])));
-      await this.db.batch(prepared);
+      const results = await this.db.batch(prepared);
+      for (const res of results) {
+        totalChanges += Number(res.meta?.changes ?? 0);
+      }
     }
+    return totalChanges;
   }
 }
 
@@ -102,7 +107,7 @@ export class DatabaseHelper {
     return this.areas.addArea(zoneId, zoneName, latitude, longitude);
   }
 
-  addAreasBatch(areas: AreaInput[]): Promise<void> {
+  addAreasBatch(areas: AreaInput[]): Promise<number> {
     return this.areas.addAreasBatch(areas);
   }
 
@@ -119,7 +124,7 @@ export class DatabaseHelper {
     return this.coordinates.addCoordinate(latitude, longitude, order, zoneId);
   }
 
-  addCoordinatesBatch(coords: CoordinateInput[]): Promise<void> {
+  addCoordinatesBatch(coords: CoordinateInput[]): Promise<number> {
     return this.coordinates.addCoordinatesBatch(coords);
   }
 
@@ -138,7 +143,7 @@ export class DatabaseHelper {
     return this.crowdingAttendance.addCrowdingAttendance(date, day, avgCrowding, avgAttendance, zoneId);
   }
 
-  addCrowdingAttendanceBatch(rows: CrowdingAttendanceInput[]): Promise<void> {
+  addCrowdingAttendanceBatch(rows: CrowdingAttendanceInput[]): Promise<number> {
     return this.crowdingAttendance.addCrowdingAttendanceBatch(rows);
   }
 
@@ -162,7 +167,7 @@ export class DatabaseHelper {
     return this.movements.addMovement(date, day, fiftiethPercentile, totPass, zoneIdTo, zoneIdFrom);
   }
 
-  addMovementsBatch(rows: MovementInput[]): Promise<void> {
+  addMovementsBatch(rows: MovementInput[]): Promise<number> {
     return this.movements.addMovementsBatch(rows);
   }
 

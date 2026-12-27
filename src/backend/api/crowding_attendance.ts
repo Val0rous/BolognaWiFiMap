@@ -1,34 +1,16 @@
-import { Hono, type Context } from "hono";
+import { Hono } from "hono";
 import { DatabaseHelper } from "@backend/utils/DatabaseHelper";
 import { addDays, isValidIsoDate, todayIsoDate } from "@backend/utils/utils";
 import type { WorkerEnv } from "@backend/index";
 import type { ApiResponse, CrowdingAttendance } from "@shared/types";
 
 /**
- * Translated from legacy/src/backend/api/crowding_attendance.php
- * Supports GET (?date=YYYY-MM-DD) and POST ({ "date": "YYYY-MM-DD" }).
+ * Read-only GET endpoint for daily crowding & attendance (`?date=YYYY-MM-DD`).
  */
 export const crowdingAttendanceRoute = new Hono<{ Bindings: WorkerEnv }>();
 
-async function extractDate(c: Context<{ Bindings: WorkerEnv }>): Promise<string | null> {
-  const queryDate = c.req.query("date");
-  if (queryDate) return queryDate;
-
-  if (c.req.method === "POST") {
-    const contentType = c.req.header("content-type") ?? "";
-    if (contentType.includes("application/json")) {
-      const body = await c.req.json<{ date?: string }>().catch(() => null);
-      if (body?.date) return body.date;
-    } else if (contentType.includes("application/x-www-form-urlencoded")) {
-      const body = await c.req.parseBody();
-      if (typeof body["date"] === "string") return body["date"];
-    }
-  }
-  return null;
-}
-
-async function handleCrowdingAttendance(c: Context<{ Bindings: WorkerEnv }>) {
-  const date = await extractDate(c);
+crowdingAttendanceRoute.get("/", async (c) => {
+  const date = c.req.query("date");
   if (!date) {
     return c.json<ApiResponse<CrowdingAttendance>>(
       { success: false, message: "Date parameter is required." },
@@ -60,7 +42,4 @@ async function handleCrowdingAttendance(c: Context<{ Bindings: WorkerEnv }>) {
     const message = error instanceof Error ? error.message : "Unknown error";
     return c.json<ApiResponse<CrowdingAttendance>>({ success: false, message }, 500);
   }
-}
-
-crowdingAttendanceRoute.get("/", handleCrowdingAttendance);
-crowdingAttendanceRoute.post("/", handleCrowdingAttendance);
+});

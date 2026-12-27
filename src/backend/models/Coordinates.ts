@@ -26,7 +26,9 @@ export class CoordinatesModel {
             VALUES (?, ?, ?, ?)
             ON CONFLICT(zone_id, "order") DO UPDATE SET
               latitude = excluded.latitude,
-              longitude = excluded.longitude`,
+              longitude = excluded.longitude
+            WHERE coordinates.latitude != excluded.latitude
+               OR coordinates.longitude != excluded.longitude`,
       params: [coord.latitude, coord.longitude, coord.order, coord.zoneId],
     };
   }
@@ -41,8 +43,8 @@ export class CoordinatesModel {
     await this.db.run(stmt.sql, stmt.params);
   }
 
-  async addCoordinatesBatch(coords: CoordinateInput[]): Promise<void> {
-    await this.db.batch(coords.map((c) => this.buildInsertStatement(c)));
+  async addCoordinatesBatch(coords: CoordinateInput[]): Promise<number> {
+    return this.db.batch(coords.map((c) => this.buildInsertStatement(c)));
   }
 
   /** Get all coordinates from an area in the right order, as a list of [lat, lng] */

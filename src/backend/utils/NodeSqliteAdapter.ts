@@ -33,8 +33,9 @@ export class NodeSqliteAdapter implements SqlAdapter {
     stmt.run(...params);
   }
 
-  async batch(statements: SqlStatement[]): Promise<void> {
-    if (statements.length === 0) return;
+  async batch(statements: SqlStatement[]): Promise<number> {
+    if (statements.length === 0) return 0;
+    let totalChanges = 0;
     this.db.exec("BEGIN TRANSACTION;");
     try {
       const cache = new Map<string, ReturnType<DatabaseSync["prepare"]>>();
@@ -44,9 +45,11 @@ export class NodeSqliteAdapter implements SqlAdapter {
           prepared = this.db.prepare(s.sql);
           cache.set(s.sql, prepared);
         }
-        prepared.run(...(s.params ?? []));
+        const res = prepared.run(...(s.params ?? []));
+        totalChanges += Number(res.changes ?? 0);
       }
       this.db.exec("COMMIT;");
+      return totalChanges;
     } catch (error) {
       this.db.exec("ROLLBACK;");
       throw error;

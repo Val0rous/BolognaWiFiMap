@@ -106,23 +106,52 @@ for (const path of [
   app.get(path, edgeCache);
 }
 
+// Cache default /api/health responses at the edge, but bypass cache for authenticated `?counts=1`
+app.get("/api/health", async (c, next) => {
+  if (c.req.query("counts") === "1") return next();
+  return edgeCache(c, next);
+});
 
-// Core translated API routes (mirroring legacy PHP endpoints) + precomputed yearly stats
+// Core read-only API routes + precomputed yearly stats fallback
 app.route("/api/areas", areasRoute);
 app.route("/api/crowding_attendance", crowdingAttendanceRoute);
 app.route("/api/movements", movementsRoute);
 app.route("/api/yearly", yearlyRoute);
 
-// Health check & DB row count overview
+// Lightweight health check (~4 D1 reads, edge-cached 60s).
+// Full table row counts (`COUNT(*)`, ~344k D1 reads) require `?counts=1` + valid `SYNC_API_TOKEN`.
 app.get("/api/health", async (c) => {
+  const includeCounts = c.req.query("counts") === "1";
+  if (includeCounts) {
+    const expectedToken = c.env.SYNC_API_TOKEN;
+    const authHeader = c.req.header("authorization");
+    const provided = authHeader?.startsWith("Bearer ") ? authHeader.slice(7) : null;
+    if (!expectedToken || provided !== expectedToken) {
+      return c.json({ success: false, message: "Unauthorized" }, 401);
+    }
+  }
+
   try {
     const db = DatabaseHelper.fromD1(c.env.DB);
-    const [counts, ranges] = await Promise.all([db.getRowCounts(), db.getDateRanges()]);
+    if (includeCounts) {
+      const [counts, ranges] = await Promise.all([db.getRowCounts(), db.getDateRanges()]);
+      c.header("Cache-Control", "no-store");
+      return c.json({
+        success: true,
+        results: {
+          status: "ok",
+          counts,
+          ranges,
+        },
+      });
+    }
+
+    const ranges = await db.getDateRanges();
+    c.header("Cache-Control", "public, max-age=60, s-maxage=60");
     return c.json({
       success: true,
       results: {
         status: "ok",
-        counts,
         ranges,
       },
     });
@@ -199,11 +228,15 @@ export default {
           const hasNewDate =
               afterRanges.crowding_attendance.max_date !== beforeRanges.crowding_attendance.max_date ||
               afterRanges.movements.max_date !== beforeRanges.movements.max_date;
+          const hasDataChanges =
+              hasNewDate ||
+              summary.crowdingAttendance.changedRows > 0 ||
+              summary.movements.changedRows > 0;
 
-          // Refresh yearly R2 stats when a new date arrives, or once daily on the 09:30 UTC run
-          // to capture any late 1-day-overlap partial fills without scanning twice unnecessarily.
-          const refreshedYears =
-              hasNewDate || isSecondRun ? await refreshCurrentYearStats(db, env.STATS) : [];
+          // Refresh yearly R2 stats only when new dates or updated hourly values actually landed in D1
+          const refreshedYears = hasDataChanges
+              ? await refreshCurrentYearStats(db, env.STATS)
+              : [];
 
           // Refresh multi-year weekday histograms once per week (Sunday 09:30 UTC cron)
           const refreshedWeekdays = isWeeklyWindow
@@ -220,6 +253,7 @@ export default {
               JSON.stringify({
                 ...summary,
                 hasNewDate,
+                hasDataChanges,
                 refreshedYearlyStats: refreshedYears,
                 refreshedWeekdays,
                 refreshedWeather,

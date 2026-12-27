@@ -8,6 +8,42 @@ import type {
 } from "@shared/types";
 
 const DOW_EXPR = "((CAST(strftime('%w', date) AS INTEGER) + 6) % 7)";
+const DOW_EXPR_D = "((CAST(strftime('%w', d) AS INTEGER) + 6) % 7)";
+
+/**
+ * SQLite loose index scan (recursive skip-scan) over a table whose leading UNIQUE/PK column is `date`.
+ * Reads ~2k index boundary seeks instead of scanning 160k-180k rows with `COUNT(DISTINCT date)`.
+ */
+function distinctDateCountsByDowSql(table: "crowding_attendance" | "movements"): string {
+  return `
+    WITH RECURSIVE distinct_dates(d) AS (
+      SELECT MIN(date) FROM ${table}
+      UNION ALL
+      SELECT (SELECT MIN(date) FROM ${table} WHERE date > d)
+      FROM distinct_dates
+      WHERE d IS NOT NULL
+    )
+    SELECT ${DOW_EXPR_D} AS dow, COUNT(*) AS cnt
+    FROM distinct_dates
+    WHERE d IS NOT NULL
+    GROUP BY dow
+  `;
+}
+
+function distinctDateCountForSqliteDowSql(table: "crowding_attendance" | "movements"): string {
+  return `
+    WITH RECURSIVE distinct_dates(d) AS (
+      SELECT MIN(date) FROM ${table}
+      UNION ALL
+      SELECT (SELECT MIN(date) FROM ${table} WHERE date > d)
+      FROM distinct_dates
+      WHERE d IS NOT NULL
+    )
+    SELECT COUNT(*) AS cnt
+    FROM distinct_dates
+    WHERE d IS NOT NULL AND CAST(strftime('%w', d) AS INTEGER) = ?
+  `;
+}
 
 function emptySevenBy24(): number[][] {
   return Array.from({ length: 7 }, () => new Array<number>(24).fill(0));
@@ -47,16 +83,8 @@ export class WeekdayProfilesModel {
     const mCols = HOUR_SLOTS.map((h) => `AVG(NULLIF(percentile_50_${h}, 0)) AS m${h}`).join(", ");
 
     const [caDayRows, movDayRows, caRows, outRows, inRows, cityMedRows] = await Promise.all([
-      this.db.all<{ dow: number; cnt: number }>(
-        `SELECT ${DOW_EXPR} AS dow, COUNT(DISTINCT date) AS cnt
-         FROM crowding_attendance
-         GROUP BY dow`
-      ),
-      this.db.all<{ dow: number; cnt: number }>(
-        `SELECT ${DOW_EXPR} AS dow, COUNT(DISTINCT date) AS cnt
-         FROM movements
-         GROUP BY dow`
-      ),
+      this.db.all<{ dow: number; cnt: number }>(distinctDateCountsByDowSql("crowding_attendance")),
+      this.db.all<{ dow: number; cnt: number }>(distinctDateCountsByDowSql("movements")),
       this.db.all<Record<string, unknown>>(
         `SELECT zone_id, ${DOW_EXPR} AS dow, ${cCols}, ${aCols}
          FROM crowding_attendance
@@ -217,12 +245,7 @@ export class WeekdayProfilesModel {
     const mCols = HOUR_SLOTS.map((h) => `AVG(NULLIF(percentile_50_${h}, 0)) AS m${h}`).join(", ");
 
     const [dayRow, pairRows] = await Promise.all([
-      this.db.first<{ cnt: number }>(
-        `SELECT COUNT(DISTINCT date) AS cnt
-         FROM movements
-         WHERE CAST(strftime('%w', date) AS INTEGER) = ?`,
-        [sqliteW]
-      ),
+      this.db.first<{ cnt: number }>(distinctDateCountForSqliteDowSql("movements"), [sqliteW]),
       this.db.all<Record<string, unknown>>(
         `SELECT zone_id_from, zone_id_to, ${pCols}, ${mCols}
          FROM movements
@@ -288,16 +311,8 @@ export class WeekdayProfilesModel {
     ).join(", ");
 
     const [caDayRows, movDayRows, caRows, pairRows] = await Promise.all([
-      this.db.all<{ dow: number; cnt: number }>(
-          `SELECT ${DOW_EXPR} AS dow, COUNT(DISTINCT date) AS cnt
-         FROM crowding_attendance
-         GROUP BY dow`
-      ),
-      this.db.all<{ dow: number; cnt: number }>(
-          `SELECT ${DOW_EXPR} AS dow, COUNT(DISTINCT date) AS cnt
-         FROM movements
-         GROUP BY dow`
-      ),
+      this.db.all<{ dow: number; cnt: number }>(distinctDateCountsByDowSql("crowding_attendance")),
+      this.db.all<{ dow: number; cnt: number }>(distinctDateCountsByDowSql("movements")),
       this.db.all<Record<string, unknown>>(
           `SELECT zone_id, ${DOW_EXPR} AS dow, ${cCols}, ${aCols}
          FROM crowding_attendance

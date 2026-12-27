@@ -23,6 +23,7 @@ export interface FetchMovementsOptions {
 
 export interface FetchMovementsResult {
   upsertedRows: number;
+  changedRows: number;
   recordsProcessed: number;
   skippedUnknownZones: number;
   elapsedSeconds: number;
@@ -174,6 +175,7 @@ export async function fetchMovements(
 
   const knownZoneIds = new Set(await db.getAllZoneIds());
   let upsertedRows = 0;
+  let changedRows = 0;
   let recordsProcessed = 0;
   const allSkippedZones = new Set<string>();
 
@@ -192,7 +194,7 @@ export async function fetchMovements(
     const agg = aggregateMovements(rows, spec, knownZoneIds);
 
     if (agg.batch.length > 0) {
-      await db.addMovementsBatch(agg.batch);
+      changedRows += await db.addMovementsBatch(agg.batch);
     }
 
     upsertedRows += agg.batch.length;
@@ -248,6 +250,7 @@ export async function fetchMovements(
 
   return {
     upsertedRows,
+    changedRows,
     recordsProcessed,
     skippedUnknownZones: allSkippedZones.size,
     elapsedSeconds,

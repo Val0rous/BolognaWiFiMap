@@ -30,6 +30,8 @@ const INSERT_SQL = `
   ON CONFLICT(date, zone_id_from, zone_id_to) DO UPDATE SET
     day = CASE WHEN excluded.day != '' THEN excluded.day ELSE movements.day END,
     ${ALL_HOURLY_COLS.map((c) => `${c} = MAX(movements.${c}, excluded.${c})`).join(", ")}
+  WHERE (movements.day = '' AND excluded.day != '')
+     OR ${ALL_HOURLY_COLS.map((c) => `excluded.${c} > movements.${c}`).join(" OR ")}
 `;
 
 const SELECT_BY_DATE_SQL = `
@@ -85,8 +87,8 @@ export class MovementsModel {
     await this.db.run(stmt.sql, stmt.params);
   }
 
-  async addMovementsBatch(rows: MovementInput[]): Promise<void> {
-    await this.db.batch(rows.map((r) => this.buildInsertStatement(r)));
+  async addMovementsBatch(rows: MovementInput[]): Promise<number> {
+    return this.db.batch(rows.map((r) => this.buildInsertStatement(r)));
   }
 
   async getMovements(date: string): Promise<MovementsMedians> {

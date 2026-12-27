@@ -4,31 +4,16 @@ import type { WorkerEnv } from "@backend/index";
 import type { ApiResponse, Area } from "@shared/types";
 
 /**
- * Translated from legacy/src/backend/api/areas.php
- * Supports both GET and POST (for backward compatibility with legacy frontend).
+ * Read-only GET endpoint for Bologna's 81 Wi-Fi coverage areas and polygon coordinates.
  */
 export const areasRoute = new Hono<{ Bindings: WorkerEnv }>();
 
-async function handleAreas(dbBinding: D1Database): Promise<ApiResponse<Area[]>> {
-  const db = DatabaseHelper.fromD1(dbBinding);
-  const areas = await db.getAllAreas();
-  return { success: true, results: areas };
-}
-
 areasRoute.get("/", async (c) => {
   try {
+    const db = DatabaseHelper.fromD1(c.env.DB);
+    const areas = await db.getAllAreas();
     c.header("Cache-Control", "public, max-age=3600, s-maxage=86400");
-    return c.json(await handleAreas(c.env.DB));
-  } catch (error) {
-    const message = error instanceof Error ? error.message : "Unknown error";
-    return c.json<ApiResponse<Area[]>>({ success: false, message }, 500);
-  }
-});
-
-areasRoute.post("/", async (c) => {
-  try {
-    c.header("Cache-Control", "public, max-age=3600");
-    return c.json(await handleAreas(c.env.DB));
+    return c.json<ApiResponse<Area[]>>({ success: true, results: areas });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unknown error";
     return c.json<ApiResponse<Area[]>>({ success: false, message }, 500);

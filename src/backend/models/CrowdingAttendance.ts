@@ -29,6 +29,8 @@ const INSERT_SQL = `
   ON CONFLICT(date, zone_id) DO UPDATE SET
     day = CASE WHEN excluded.day != '' THEN excluded.day ELSE crowding_attendance.day END,
     ${ALL_HOURLY_COLS.map((c) => `${c} = MAX(crowding_attendance.${c}, excluded.${c})`).join(", ")}
+  WHERE (crowding_attendance.day = '' AND excluded.day != '')
+     OR ${ALL_HOURLY_COLS.map((c) => `excluded.${c} > crowding_attendance.${c}`).join(" OR ")}
 `;
 
 const SELECT_BY_DATE_SQL = `
@@ -67,8 +69,8 @@ export class CrowdingAttendanceModel {
     await this.db.run(stmt.sql, stmt.params);
   }
 
-  async addCrowdingAttendanceBatch(rows: CrowdingAttendanceInput[]): Promise<void> {
-    await this.db.batch(rows.map((r) => this.buildInsertStatement(r)));
+  async addCrowdingAttendanceBatch(rows: CrowdingAttendanceInput[]): Promise<number> {
+    return this.db.batch(rows.map((r) => this.buildInsertStatement(r)));
   }
 
   async getCrowdingAttendance(date: string): Promise<CrowdingAttendance> {
