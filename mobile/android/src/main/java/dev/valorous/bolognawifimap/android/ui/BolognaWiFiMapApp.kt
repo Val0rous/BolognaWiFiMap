@@ -40,6 +40,7 @@ import dev.valorous.bolognawifimap.android.ui.components.ShareModal
 import dev.valorous.bolognawifimap.android.ui.components.TimelapseRecordingHud
 import dev.valorous.bolognawifimap.android.ui.components.TopBar
 import dev.valorous.bolognawifimap.android.ui.components.WeatherModal
+import dev.valorous.bolognawifimap.android.ui.components.ZoneSearchModal
 import dev.valorous.bolognawifimap.android.ui.components.exportAndroidTimelapse
 import dev.valorous.bolognawifimap.android.ui.components.renderEnhancedSnapshot
 import dev.valorous.bolognawifimap.android.ui.map.BolognaMapView
@@ -165,6 +166,7 @@ fun BolognaWiFiMapApp(
             isDark = isDark,
             isDesktopLayout = isDesktopLayout,
             onOpenGuide = { store.openGuide() },
+            onOpenSearch = { store.openZoneSearch() },
             onShare = { shareCurrentState() },
             onOpenSettings = { store.openSettings() },
             onOpenOpenData = { store.openOpenData() },
@@ -273,6 +275,9 @@ fun BolognaWiFiMapApp(
         }
         if (state.showOpenData) {
             OpenDataModal(store = store, state = state, isDark = isDark)
+        }
+        if (state.showZoneSearch) {
+            ZoneSearchModal(store = store, state = state, isDark = isDark)
         }
         if (state.showWeatherModal) {
             WeatherModal(store = store, state = state, isDark = isDark)

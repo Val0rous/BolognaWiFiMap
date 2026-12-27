@@ -2602,3 +2602,306 @@ struct TimelapseRecordingHud: View {
         .onAppear { pulse = true }
     }
 }
+
+// --- Zone Search & Busiest Spots Sheet (100% local, 0 API calls) ---
+
+struct ZoneSearchSheet: View {
+    let store: BolognaMapStore
+    let state: BolognaUiState
+    let isDark: Bool
+
+    @State private var query: String = ""
+
+    var body: some View {
+        let s = state.strings
+        let accent = ViewTheme.accent(for: state.view, dark: isDark)
+        let accentBg = ViewTheme.container(for: state.view, dark: isDark)
+        let hasQuery = !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let isRouteView = state.view == .movements || state.view == .medians
+        let clockLabel = GeoMath.shared.formatTimeAmPm(
+            hour: state.hour,
+            minute: state.interpolated ? state.minute : 0,
+            use24Hour: state.use24HourTime
+        )
+        let busiestHeading: String = {
+            if state.view == .movements { return "\(s.searchBusiestRoutesAt) \(clockLabel)" }
+            if state.view == .medians { return "\(s.searchSlowestRoutesAt) \(clockLabel)" }
+            return "\(s.searchBusiestZonesAt) \(clockLabel)"
+        }()
+        let metricBadge: String = {
+            switch state.view {
+            case .attendance: return s.attendance
+            case .movements: return s.passengers
+            case .medians: return s.medianTime
+            default: return s.crowding
+            }
+        }()
+
+        let busiestZones = isRouteView ? [] : store.busiestZonesAtActiveTime(limit: 5)
+        let busiestRoutes = isRouteView ? store.busiestRoutesAtActiveTime(limit: 5) : []
+        let filteredZones = store.searchZones(query: query)
+
+        NavigationStack {
+            VStack(spacing: 0) {
+                // Sticky rounded pill search field
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(.secondary)
+
+                    TextField(s.searchPlaceholder, text: $query)
+                        .font(.system(size: 14.5, weight: .medium))
+                        .textInputAutocapitalization(.never)
+                        .disableAutocorrection(true)
+                        .submitLabel(.search)
+                        .onSubmit {
+                            if hasQuery, let first = filteredZones.first {
+                                store.selectAreaFromSearch(zoneId: first.zoneId)
+                            }
+                        }
+
+                    if hasQuery {
+                        Button {
+                            query = ""
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.system(size: 16))
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(s.searchClear)
+                    }
+                }
+                .padding(.horizontal, 14)
+                .frame(height: 44)
+                .background(Color.primary.opacity(isDark ? 0.09 : 0.06), in: Capsule())
+                .overlay(Capsule().strokeBorder(Color.primary.opacity(0.12), lineWidth: 1))
+                .padding(.horizontal, 16)
+                .padding(.top, 4)
+                .padding(.bottom, 10)
+
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        if !hasQuery {
+                            VStack(alignment: .leading, spacing: 8) {
+                                HStack(spacing: 8) {
+                                    Text(busiestHeading.uppercased())
+                                        .font(.system(size: 11.5, weight: .bold))
+                                        .tracking(0.4)
+                                        .foregroundStyle(.secondary)
+                                    Spacer()
+                                    Text(metricBadge)
+                                        .font(.system(size: 10.5, weight: .bold))
+                                        .foregroundStyle(accent)
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 2)
+                                        .background(accentBg, in: Capsule())
+                                }
+                                .padding(.horizontal, 2)
+
+                                if !isRouteView && !busiestZones.isEmpty {
+                                    VStack(spacing: 7) {
+                                        ForEach(Array(busiestZones.enumerated()), id: \.element.zoneId) { idx, item in
+                                            Button {
+                                                store.selectAreaFromSearch(zoneId: item.zoneId)
+                                            } label: {
+                                                HStack(spacing: 11) {
+                                                    Text("\(idx + 1)")
+                                                        .font(.system(size: 12, weight: .heavy))
+                                                        .monospacedDigit()
+                                                        .foregroundStyle(idx == 0 ? accent : .secondary)
+                                                        .frame(width: 24, height: 24)
+                                                        .background(
+                                                            idx == 0 ? accentBg : Color.primary.opacity(0.08),
+                                                            in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                                        )
+
+                                                    VStack(alignment: .leading, spacing: 5) {
+                                                        HStack(spacing: 8) {
+                                                            Text(item.zoneName)
+                                                                .font(.system(size: 13.5, weight: .semibold))
+                                                                .foregroundStyle(.primary)
+                                                                .lineLimit(1)
+                                                            Spacer(minLength: 4)
+                                                            Text(item.valueLabel)
+                                                                .font(.system(size: 13, weight: .heavy))
+                                                                .monospacedDigit()
+                                                                .foregroundStyle(accent)
+                                                        }
+
+                                                        GeometryReader { geo in
+                                                            ZStack(alignment: .leading) {
+                                                                Capsule().fill(Color.primary.opacity(0.1))
+                                                                Capsule()
+                                                                    .fill(accent)
+                                                                    .frame(width: max(8, geo.size.width * min(1, max(0.06, item.ratio))))
+                                                            }
+                                                        }
+                                                        .frame(height: 4)
+                                                    }
+                                                }
+                                                .padding(.horizontal, 12)
+                                                .padding(.vertical, 10)
+                                                .background(Color.primary.opacity(isDark ? 0.07 : 0.045), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                                                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.primary.opacity(0.1), lineWidth: 1))
+                                            }
+                                            .buttonStyle(.plain)
+                                        }
+                                    }
+                                } else if isRouteView && !busiestRoutes.isEmpty {
+                                    VStack(spacing: 7) {
+                                        ForEach(Array(busiestRoutes.enumerated()), id: \.offset) { idx, route in
+                                            Button {
+                                                store.selectMovementFromSearch(fromId: route.fromId, toId: route.toId)
+                                            } label: {
+                                                HStack(spacing: 11) {
+                                                    Text("\(idx + 1)")
+                                                        .font(.system(size: 12, weight: .heavy))
+                                                        .monospacedDigit()
+                                                        .foregroundStyle(idx == 0 ? accent : .secondary)
+                                                        .frame(width: 24, height: 24)
+                                                        .background(
+                                                            idx == 0 ? accentBg : Color.primary.opacity(0.08),
+                                                            in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                                        )
+
+                                                    VStack(alignment: .leading, spacing: 5) {
+                                                        HStack(spacing: 6) {
+                                                            Text("\(route.fromName) → \(route.toName)")
+                                                                .font(.system(size: 13.5, weight: .semibold))
+                                                                .foregroundStyle(.primary)
+                                                                .lineLimit(1)
+                                                            Spacer(minLength: 4)
+                                                            Text(route.primaryLabel)
+                                                                .font(.system(size: 13, weight: .heavy))
+                                                                .monospacedDigit()
+                                                                .foregroundStyle(accent)
+                                                            if !route.secondaryLabel.isEmpty {
+                                                                Text(route.secondaryLabel)
+                                                                    .font(.system(size: 11, weight: .semibold))
+                                                                    .monospacedDigit()
+                                                                    .foregroundStyle(.secondary)
+                                                            }
+                                                        }
+
+                                                        GeometryReader { geo in
+                                                            ZStack(alignment: .leading) {
+                                                                Capsule().fill(Color.primary.opacity(0.1))
+                                                                Capsule()
+                                                                    .fill(accent)
+                                                                    .frame(width: max(8, geo.size.width * min(1, max(0.08, route.ratio))))
+                                                            }
+                                                        }
+                                                        .frame(height: 4)
+                                                    }
+                                                }
+                                                .padding(.horizontal, 12)
+                                                .padding(.vertical, 10)
+                                                .background(Color.primary.opacity(isDark ? 0.07 : 0.045), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                                                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.primary.opacity(0.1), lineWidth: 1))
+                                            }
+                                            .buttonStyle(.plain)
+                                        }
+                                    }
+                                } else {
+                                    Text(s.searchNoActivityHint)
+                                        .font(.system(size: 12.5))
+                                        .foregroundStyle(.secondary)
+                                        .multilineTextAlignment(.center)
+                                        .frame(maxWidth: .infinity)
+                                        .padding(.horizontal, 14)
+                                        .padding(.vertical, 12)
+                                        .background(Color.primary.opacity(isDark ? 0.07 : 0.045), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                                        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.primary.opacity(0.1), lineWidth: 1))
+                                }
+                            }
+                        }
+
+                        // All 81 Zones or Filtered Search Results
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack {
+                                Text((hasQuery ? s.searchMatchingZones : s.searchAllZones).uppercased())
+                                    .font(.system(size: 11.5, weight: .bold))
+                                    .tracking(0.4)
+                                    .foregroundStyle(.secondary)
+                                Spacer()
+                                Text("\(filteredZones.count)")
+                                    .font(.system(size: 11, weight: .bold))
+                                    .monospacedDigit()
+                                    .foregroundStyle(.secondary)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 2)
+                                    .background(Color.primary.opacity(0.08), in: Capsule())
+                            }
+                            .padding(.horizontal, 2)
+
+                            if !filteredZones.isEmpty {
+                                VStack(spacing: 0) {
+                                    ForEach(Array(filteredZones.enumerated()), id: \.element.zoneId) { idx, item in
+                                        Button {
+                                            store.selectAreaFromSearch(zoneId: item.zoneId)
+                                        } label: {
+                                            HStack(spacing: 8) {
+                                                Text(item.zoneName)
+                                                    .font(.system(size: 13.5, weight: .semibold))
+                                                    .foregroundStyle(.primary)
+                                                    .lineLimit(1)
+                                                Spacer(minLength: 4)
+                                                if !item.valueLabel.isEmpty {
+                                                    Text(item.valueLabel)
+                                                        .font(.system(size: 12, weight: .bold))
+                                                        .monospacedDigit()
+                                                        .foregroundStyle(.secondary)
+                                                        .padding(.horizontal, 8)
+                                                        .padding(.vertical, 2)
+                                                        .background(Color.primary.opacity(0.08), in: Capsule())
+                                                }
+                                                Image(systemName: "chevron.right")
+                                                    .font(.system(size: 11, weight: .semibold))
+                                                    .foregroundStyle(.secondary.opacity(0.7))
+                                            }
+                                            .padding(.horizontal, 14)
+                                            .padding(.vertical, 11)
+                                            .contentShape(Rectangle())
+                                        }
+                                        .buttonStyle(.plain)
+
+                                        if idx < filteredZones.count - 1 {
+                                            Divider().opacity(0.45).padding(.leading, 14)
+                                        }
+                                    }
+                                }
+                                .background(Color.primary.opacity(isDark ? 0.07 : 0.045), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                                .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Color.primary.opacity(0.1), lineWidth: 1))
+                            } else {
+                                Text(s.searchNoMatches)
+                                    .font(.system(size: 12.5))
+                                    .foregroundStyle(.secondary)
+                                    .multilineTextAlignment(.center)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 12)
+                                    .background(Color.primary.opacity(isDark ? 0.07 : 0.045), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.primary.opacity(0.1), lineWidth: 1))
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 20)
+                }
+            }
+            .navigationTitle(s.searchTitle)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        store.closeZoneSearch()
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 13, weight: .bold))
+                    }
+                }
+            }
+        }
+    }
+}

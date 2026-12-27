@@ -20,6 +20,7 @@ import SettingsModal from "@/components/SettingsModal.vue";
 import OpenDataModal from "@/components/OpenDataModal.vue";
 import WeatherModal from "@/components/WeatherModal.vue";
 import ShareModal from "@/components/ShareModal.vue";
+import ZoneSearchModal from "@/components/ZoneSearchModal.vue";
 import DateTimePickerModal from "@/components/DateTimePickerModal.vue";
 import GuideModal from "@/components/GuideModal.vue";
 import InstallBanner from "@/components/InstallBanner.vue";
@@ -135,6 +136,7 @@ const isSettingsOpen = ref(false);
 const isOpenDataOpen = ref(false);
 const isWeatherOpen = ref(false);
 const isShareOpen = ref(false);
+const isZoneSearchOpen = ref(false);
 const isYearlyHourPickerOpen = ref(false);
 const isLegalOpen = ref(initialLegalTab !== null);
 const legalTab = ref<LegalTab>(initialLegalTab ?? "privacy");
@@ -314,6 +316,7 @@ watchEffect(() => {
     isOpenDataOpen.value ||
     isWeatherOpen.value ||
     isShareOpen.value ||
+    isZoneSearchOpen.value ||
     isYearlyHourPickerOpen.value ||
     isGuideOpen.value ||
     isLegalOpen.value ||
@@ -1565,8 +1568,28 @@ watch([date, hour, () => settings.dataMode], ([d, h, dataMode]) => {
   }
 });
 
+const handleGlobalKeydown = (e: KeyboardEvent) => {
+  const target = e.target as HTMLElement | null;
+  const inField =
+    target &&
+    (target.tagName === "INPUT" ||
+      target.tagName === "TEXTAREA" ||
+      target.tagName === "SELECT" ||
+      target.isContentEditable);
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+    e.preventDefault();
+    isZoneSearchOpen.value = !isZoneSearchOpen.value;
+    return;
+  }
+  if (!inField && e.key === "/" && !e.metaKey && !e.ctrlKey && !e.altKey) {
+    e.preventDefault();
+    isZoneSearchOpen.value = true;
+  }
+};
+
 onMounted(async () => {
   window.addEventListener("popstate", handlePopState);
+  window.addEventListener("keydown", handleGlobalKeydown);
   try {
     const [metadata] = await Promise.all([fetchMetadata(), fetchAreas(areas)]);
 
@@ -1627,6 +1650,7 @@ onBeforeUnmount(() => {
   if (urlSyncTimer) clearTimeout(urlSyncTimer);
   if (shareToastTimer) clearTimeout(shareToastTimer);
   window.removeEventListener("popstate", handlePopState);
+  window.removeEventListener("keydown", handleGlobalKeydown);
 });
 </script>
 
@@ -1635,13 +1659,14 @@ onBeforeUnmount(() => {
     :view="view"
     :loading="isAppLoading"
     @open-guide="openGuideModal('guide')"
+    @open-search="isZoneSearchOpen = true"
     @open-settings="isSettingsOpen = true"
     @open-opendata="isOpenDataOpen = true"
     @share="handleShare"
   />
 
   <InstallBanner
-    :suppressed="isGuideOpen || isSettingsOpen || isOpenDataOpen || isWeatherOpen || isShareOpen || isYearlyHourPickerOpen || isLegalOpen || hasSelection"
+    :suppressed="isGuideOpen || isSettingsOpen || isOpenDataOpen || isWeatherOpen || isShareOpen || isZoneSearchOpen || isYearlyHourPickerOpen || isLegalOpen || hasSelection"
   />
 
   <main>
@@ -1736,6 +1761,21 @@ onBeforeUnmount(() => {
       @open-about="handleOpenAboutFromSettings"
     />
     <OpenDataModal :open="isOpenDataOpen" @close="isOpenDataOpen = false" />
+    <ZoneSearchModal
+      :open="isZoneSearchOpen"
+      :view="view"
+      :areas="areas"
+      :date="date"
+      :hour="hour"
+      :minute="minute"
+      :crowding="crowding"
+      :attendance="attendance"
+      :movements="movements"
+      :medians="medians"
+      @close="isZoneSearchOpen = false"
+      @select-area="handleSelectAreaFromSheet"
+      @select-movement="handleSelectMovementFromSheet"
+    />
     <WeatherModal
       :open="isWeatherOpen"
       :detail="activeWeatherDetail"

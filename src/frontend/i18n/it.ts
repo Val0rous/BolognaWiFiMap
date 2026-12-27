@@ -363,6 +363,19 @@ const it: MessageSchema = {
     timelapseAreasHint: "Passa ad Affollamento, Affluenza, Spostamenti o Mediane per esportare un timelapse.",
     timelapseUnsupported: "La registrazione video non è supportata da questo browser.",
   },
+  search: {
+    openTooltip: "Cerca zone",
+    title: "Esplora Bologna",
+    placeholder: "Cerca tra le 81 zone Wi-Fi...",
+    busiestZonesAt: "Zone più attive alle",
+    busiestRoutesAt: "Tratte più trafficate alle",
+    slowestRoutesAt: "Tempi di percorrenza alle",
+    allZones: "Tutte le zone Wi-Fi",
+    matchingZones: "Zone trovate",
+    noMatches: "Nessuna zona Wi-Fi corrisponde alla ricerca.",
+    noActivityHint: "Nessuna attività registrata a quest'ora. Sfoglia tutte le 81 zone qui sotto.",
+    clear: "Cancella ricerca",
+  },
 };
 
 export default it;

@@ -64,8 +64,12 @@
   .topbar-actions {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 6px;
     flex-shrink: 0;
+
+    @media (min-width: 420px) {
+      gap: 8px;
+    }
 
     // On mobile (<960px), the Install icon sits cleanly below the 3D FAB on the right rail;
     // on desktop (>=960px), show the Install pill right here in the TopBar.

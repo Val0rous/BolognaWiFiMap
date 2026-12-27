@@ -274,6 +274,18 @@ data class AppStrings(
     val shareTimelapseSaved: String,
     val shareTimelapseFailed: String,
     val shareTimelapseAreasHint: String,
+    // Zone search & busiest spots
+    val searchOpenTooltip: String,
+    val searchTitle: String,
+    val searchPlaceholder: String,
+    val searchBusiestZonesAt: String,
+    val searchBusiestRoutesAt: String,
+    val searchSlowestRoutesAt: String,
+    val searchAllZones: String,
+    val searchMatchingZones: String,
+    val searchNoMatches: String,
+    val searchNoActivityHint: String,
+    val searchClear: String,
 ) {
     fun viewName(view: ViewType): String = when (view) {
         ViewType.Areas -> viewAreas
@@ -594,6 +606,17 @@ object Strings {
         shareTimelapseSaved = "Timelapse video saved",
         shareTimelapseFailed = "Could not export timelapse",
         shareTimelapseAreasHint = "Switch to Crowding, Attendance, Movements, or Medians to export a timelapse.",
+        searchOpenTooltip = "Search zones",
+        searchTitle = "Explore Bologna",
+        searchPlaceholder = "Search 81 Wi-Fi zones...",
+        searchBusiestZonesAt = "Busiest zones at",
+        searchBusiestRoutesAt = "Busiest routes at",
+        searchSlowestRoutesAt = "Longest travel times at",
+        searchAllZones = "All Wi-Fi zones",
+        searchMatchingZones = "Matching zones",
+        searchNoMatches = "No Wi-Fi zones match your search.",
+        searchNoActivityHint = "No activity recorded for this time. Browse all 81 zones below.",
+        searchClear = "Clear search",
     )
 
     val IT = AppStrings(
@@ -849,5 +872,16 @@ object Strings {
         shareTimelapseSaved = "Video timelapse salvato",
         shareTimelapseFailed = "Impossibile esportare il timelapse",
         shareTimelapseAreasHint = "Passa ad Affollamento, Affluenza, Spostamenti o Mediane per esportare un timelapse.",
+        searchOpenTooltip = "Cerca zone",
+        searchTitle = "Esplora Bologna",
+        searchPlaceholder = "Cerca tra le 81 zone Wi-Fi...",
+        searchBusiestZonesAt = "Zone più attive alle",
+        searchBusiestRoutesAt = "Tratte più trafficate alle",
+        searchSlowestRoutesAt = "Tempi di percorrenza alle",
+        searchAllZones = "Tutte le zone Wi-Fi",
+        searchMatchingZones = "Zone trovate",
+        searchNoMatches = "Nessuna zona Wi-Fi corrisponde alla ricerca.",
+        searchNoActivityHint = "Nessuna attività registrata a quest'ora. Sfoglia tutte le 81 zone qui sotto.",
+        searchClear = "Cancella ricerca",
     )
 }

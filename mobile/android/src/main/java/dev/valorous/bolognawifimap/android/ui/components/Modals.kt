@@ -38,6 +38,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
@@ -69,6 +72,7 @@ import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Percent
 import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.ShowChart
 import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material.icons.rounded.WbSunny
@@ -2475,6 +2479,439 @@ fun WeatherModal(
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(12.dp),
+            )
+        }
+    }
+}
+
+/**
+ * Zone Search & Busiest Spots sheet (100% local, 0 API calls) matching Web's `ZoneSearchModal.vue`.
+ */
+@Composable
+fun ZoneSearchModal(
+    store: BolognaMapStore,
+    state: BolognaUiState,
+    isDark: Boolean,
+) {
+    val s = state.strings
+    val accent = BolognaColors.accentFor(state.view, isDark)
+    val accentContainer = BolognaColors.containerFor(state.view, isDark)
+    val onAccentContainer = BolognaColors.onContainerFor(state.view, isDark)
+    val queryState = rememberTextFieldState()
+    val queryText = queryState.text.toString()
+    val hasQuery = queryText.trim().isNotEmpty()
+    val isRouteView = state.view == ViewType.Movements || state.view == ViewType.Medians
+
+    val clockLabel = GeoMath.formatTimeAmPm(
+        state.hour,
+        if (state.interpolated) state.minute else 0,
+        state.use24HourTime,
+    )
+    val busiestHeading = when (state.view) {
+        ViewType.Movements -> "${s.searchBusiestRoutesAt} $clockLabel"
+        ViewType.Medians -> "${s.searchSlowestRoutesAt} $clockLabel"
+        else -> "${s.searchBusiestZonesAt} $clockLabel"
+    }
+    val metricBadge = when (state.view) {
+        ViewType.Attendance -> s.attendance
+        ViewType.Movements -> s.passengers
+        ViewType.Medians -> s.medianTime
+        else -> s.crowding
+    }
+
+    val busiestZones = remember(state.view, state.date, state.hour, state.minute, state.interpolated, state.areas, state.crowdingByDate, state.attendanceByDate, state.movementsByDate) {
+        if (isRouteView) emptyList() else store.busiestZonesAtActiveTime(5)
+    }
+    val busiestRoutes = remember(state.view, state.date, state.hour, state.minute, state.interpolated, state.areas, state.movementsByDate, state.mediansByDate) {
+        if (isRouteView) store.busiestRoutesAtActiveTime(5) else emptyList()
+    }
+    val filteredZones = remember(queryText, state.view, state.date, state.hour, state.minute, state.interpolated, state.areas, state.crowdingByDate, state.attendanceByDate, state.movementsByDate) {
+        store.searchZones(queryText)
+    }
+
+    M3eSheetDialog(
+        onDismiss = { store.closeZoneSearch() },
+        fixedSheetHeight = true,
+        header = {
+            Text(
+                text = s.searchTitle,
+                fontSize = 19.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        },
+        subHeader = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp)
+                    .padding(top = 2.dp, bottom = 10.dp)
+                    .height(44.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                    .padding(start = 14.dp, end = 10.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Search,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                )
+                Box(
+                    contentAlignment = Alignment.CenterStart,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    if (queryText.isEmpty()) {
+                        Text(
+                            text = s.searchPlaceholder,
+                            fontSize = 14.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    BasicTextField(
+                        state = queryState,
+                        lineLimits = TextFieldLineLimits.SingleLine,
+                        textStyle = TextStyle(
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        ),
+                        cursorBrush = SolidColor(accent),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                if (hasQuery) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(24.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                            .clickable { queryState.clearText() },
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = s.searchClear,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(14.dp),
+                        )
+                    }
+                }
+            }
+        },
+    ) {
+        if (!hasQuery) {
+            // Section 1: Top 5 Busiest Zones or O-D Routes
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+            ) {
+                Text(
+                    text = busiestHeading.uppercase(),
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.4.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = metricBadge,
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = onAccentContainer,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(accentContainer)
+                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+
+            val rankShape = RoundedCornerShape(16.dp)
+            if (!isRouteView && busiestZones.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    busiestZones.forEachIndexed { idx, item ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(11.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(rankShape)
+                                .background(MaterialTheme.colorScheme.surfaceContainer)
+                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, rankShape)
+                                .clickable { store.selectAreaFromSearch(item.zoneId) }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(24.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (idx == 0) accentContainer else MaterialTheme.colorScheme.surfaceContainerHighest),
+                            ) {
+                                Text(
+                                    text = "${idx + 1}",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = if (idx == 0) onAccentContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(5.dp),
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Text(
+                                        text = item.zoneName,
+                                        fontSize = 13.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        text = item.valueLabel,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = accent,
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(4.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth(item.ratio.toFloat().coerceIn(0.06f, 1f))
+                                            .fillMaxHeight()
+                                            .clip(CircleShape)
+                                            .background(accent),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            } else if (isRouteView && busiestRoutes.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    busiestRoutes.forEachIndexed { idx, route ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(11.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(rankShape)
+                                .background(MaterialTheme.colorScheme.surfaceContainer)
+                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, rankShape)
+                                .clickable { store.selectMovementFromSearch(route.fromId, route.toId) }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(24.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (idx == 0) accentContainer else MaterialTheme.colorScheme.surfaceContainerHighest),
+                            ) {
+                                Text(
+                                    text = "${idx + 1}",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = if (idx == 0) onAccentContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(5.dp),
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Text(
+                                        text = "${route.fromName} → ${route.toName}",
+                                        fontSize = 13.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    ) {
+                                        Text(
+                                            text = route.primaryLabel,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = accent,
+                                        )
+                                        if (route.secondaryLabel.isNotEmpty()) {
+                                            Text(
+                                                text = route.secondaryLabel,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(4.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth(route.ratio.toFloat().coerceIn(0.08f, 1f))
+                                            .fillMaxHeight()
+                                            .clip(CircleShape)
+                                            .background(accent),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                Text(
+                    text = s.searchNoActivityHint,
+                    fontSize = 12.5.sp,
+                    lineHeight = 17.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(rankShape)
+                        .background(MaterialTheme.colorScheme.surfaceContainer)
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, rankShape)
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                )
+            }
+
+            Spacer(Modifier.height(16.dp))
+        }
+
+        // Section 2: All 81 Zones or Filtered Search Results
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+        ) {
+            Text(
+                text = (if (hasQuery) s.searchMatchingZones else s.searchAllZones).uppercase(),
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.4.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                text = "${filteredZones.size}",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .padding(horizontal = 8.dp, vertical = 2.dp),
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+
+        val listShape = RoundedCornerShape(20.dp)
+        if (filteredZones.isNotEmpty()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(listShape)
+                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, listShape),
+            ) {
+                filteredZones.forEachIndexed { idx, item ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { store.selectAreaFromSearch(item.zoneId) }
+                            .padding(horizontal = 14.dp, vertical = 11.dp),
+                    ) {
+                        Text(
+                            text = item.zoneName,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            if (item.valueLabel.isNotEmpty()) {
+                                Text(
+                                    text = item.valueLabel,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.Rounded.ChevronRight,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
+                    if (idx < filteredZones.lastIndex) {
+                        HorizontalDivider(
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+                            thickness = 0.75.dp,
+                        )
+                    }
+                }
+            }
+        } else {
+            Text(
+                text = s.searchNoMatches,
+                fontSize = 12.5.sp,
+                lineHeight = 17.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
             )
         }
     }

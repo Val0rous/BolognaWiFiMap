@@ -32,6 +32,7 @@ import dev.valorous.bolognawifimap.shared.model.MovementsMap
 import dev.valorous.bolognawifimap.shared.model.NotableMoment
 import dev.valorous.bolognawifimap.shared.model.NotableMoments
 import dev.valorous.bolognawifimap.shared.model.PickerTab
+import dev.valorous.bolognawifimap.shared.model.RouteSearchItem
 import dev.valorous.bolognawifimap.shared.model.SavedMapCamera
 import dev.valorous.bolognawifimap.shared.model.SelectedMovement
 import dev.valorous.bolognawifimap.shared.model.SnackbarAction
@@ -47,6 +48,7 @@ import dev.valorous.bolognawifimap.shared.model.YearlySlotMode
 import dev.valorous.bolognawifimap.shared.model.YearlyStatsPayload
 import dev.valorous.bolognawifimap.shared.model.YearlyWeatherPayload
 import dev.valorous.bolognawifimap.shared.model.ZoneNetFlow
+import dev.valorous.bolognawifimap.shared.model.ZoneSearchItem
 import dev.valorous.bolognawifimap.shared.network.BolognaApiClient
 import dev.valorous.bolognawifimap.shared.platform.KeyValueStorage
 import dev.valorous.bolognawifimap.shared.platform.PlatformContext
@@ -135,6 +137,7 @@ data class BolognaUiState(
     val showOpenData: Boolean = false,
     val showWeatherModal: Boolean = false,
     val showShareModal: Boolean = false,
+    val showZoneSearch: Boolean = false,
     val showLegal: Boolean = false,
     val legalTab: LegalTab = LegalTab.Privacy,
     val showLayerPicker: Boolean = false,
@@ -1116,6 +1119,237 @@ class BolognaMapStore(
     fun closeWeatherModal() = _state.update { it.copy(showWeatherModal = false) }
     fun openShareModal() = _state.update { it.copy(showShareModal = true, showLayerPicker = false) }
     fun closeShareModal() = _state.update { it.copy(showShareModal = false) }
+    fun openZoneSearch() = _state.update { it.copy(showZoneSearch = true, showLayerPicker = false) }
+    fun closeZoneSearch() = _state.update { it.copy(showZoneSearch = false) }
+    fun selectAreaFromSearch(zoneId: String) {
+        _state.update { it.copy(showZoneSearch = false) }
+        selectArea(zoneId)
+    }
+    fun selectMovementFromSearch(fromId: String, toId: String) {
+        _state.update { it.copy(showZoneSearch = false) }
+        selectMovement(fromId, toId)
+    }
+
+    // --- Local Zone Search & Busiest Spots (0 API calls) ---
+
+    fun allZoneSearchItems(): List<ZoneSearchItem> {
+        val s = _state.value
+        val nextDate = if (s.hour == 23 && s.interpolated && s.minute > 0) GeoMath.calculateDate(s.date, 1) else null
+        val isMov = s.view == ViewType.Movements || s.view == ViewType.Medians
+
+        val flowMap: Map<String, Pair<Double, Double>>? = if (isMov) {
+            val daily = s.movementsByDate[s.date]
+            val nextDay = nextDate?.let { s.movementsByDate[it] }
+            val inf = HashMap<String, Double>()
+            val outf = HashMap<String, Double>()
+            if (daily != null) {
+                for ((fromId, dests) in daily) {
+                    for ((toId, series) in dests) {
+                        if (toId == fromId) continue
+                        val v = GeoMath.sampleHourlyValue(
+                            series, s.hour, s.minute, s.interpolated,
+                            nextDay?.get(fromId)?.get(toId)?.firstOrNull(),
+                        )
+                        if (v.isFinite() && v > 0.0) {
+                            outf[fromId] = (outf[fromId] ?: 0.0) + v
+                            inf[toId] = (inf[toId] ?: 0.0) + v
+                        }
+                    }
+                }
+            }
+            val keys = inf.keys + outf.keys
+            keys.associateWith { id -> (inf[id] ?: 0.0) to (outf[id] ?: 0.0) }
+        } else null
+
+        return s.areas.map { area ->
+            var value = 0.0
+            var valueLabel = ""
+            var secondaryLabel = ""
+
+            if (isMov && flowMap != null) {
+                val pair = flowMap[area.zoneId]
+                if (pair != null) {
+                    val total = pair.first + pair.second
+                    if (total > 0.0) {
+                        value = total
+                        valueLabel = "${total.roundToInt()}"
+                        val net = (pair.first - pair.second).roundToInt()
+                        secondaryLabel = if (net > 0) "+$net" else "$net"
+                    }
+                }
+            } else if (s.view == ViewType.Attendance) {
+                val v = GeoMath.sampleHourlyValue(
+                    s.attendanceByDate[s.date]?.get(area.zoneId),
+                    s.hour, s.minute, s.interpolated,
+                    nextDate?.let { s.attendanceByDate[it]?.get(area.zoneId)?.firstOrNull() },
+                )
+                if (v.isFinite() && v > 0.0) {
+                    value = v
+                    valueLabel = "${v.roundToInt()}"
+                }
+            } else {
+                val v = GeoMath.sampleHourlyValue(
+                    s.crowdingByDate[s.date]?.get(area.zoneId),
+                    s.hour, s.minute, s.interpolated,
+                    nextDate?.let { s.crowdingByDate[it]?.get(area.zoneId)?.firstOrNull() },
+                )
+                if (v.isFinite() && v > 0.0) {
+                    value = v
+                    valueLabel = "${v.roundToInt()}"
+                }
+            }
+
+            ZoneSearchItem(
+                zoneId = area.zoneId,
+                zoneName = area.zoneName,
+                value = value,
+                valueLabel = valueLabel,
+                secondaryLabel = secondaryLabel,
+                ratio = 0.0,
+            )
+        }.sortedBy { it.zoneName.lowercase() }
+    }
+
+    fun busiestZonesAtActiveTime(limit: Int = 5): List<ZoneSearchItem> {
+        val ranked = allZoneSearchItems()
+            .filter { it.value > 0.0 }
+            .sortedWith(compareByDescending<ZoneSearchItem> { it.value }.thenBy { it.zoneName.lowercase() })
+            .take(limit.coerceAtLeast(1))
+        val peak = ranked.firstOrNull()?.value ?: return emptyList()
+        if (peak <= 0.0) return emptyList()
+        return ranked.map { item ->
+            item.copy(ratio = (item.value / peak).coerceIn(0.06, 1.0))
+        }
+    }
+
+    fun busiestRoutesAtActiveTime(limit: Int = 5): List<RouteSearchItem> {
+        val s = _state.value
+        if (s.view != ViewType.Movements && s.view != ViewType.Medians) return emptyList()
+
+        val dailyPass = s.movementsByDate[s.date]
+        val dailyMed = s.mediansByDate[s.date]
+        val source = if (s.view == ViewType.Medians) (dailyMed ?: dailyPass) else dailyPass
+        if (source == null) return emptyList()
+
+        val nextDate = if (s.hour == 23 && s.interpolated && s.minute > 0) GeoMath.calculateDate(s.date, 1) else null
+        val areaById = s.areas.associate { it.zoneId to it.zoneName }
+        val passUnit = s.strings.passengers.lowercase()
+
+        data class RawRoute(val fromId: String, val toId: String, val pass: Double, val med: Double)
+        val candidates = ArrayList<RawRoute>()
+
+        for ((fromId, dests) in source) {
+            for ((toId, _) in dests) {
+                if (toId == fromId) continue
+                val passRaw = GeoMath.sampleHourlyValue(
+                    dailyPass?.get(fromId)?.get(toId),
+                    s.hour, s.minute, s.interpolated,
+                    nextDate?.let { s.movementsByDate[it]?.get(fromId)?.get(toId)?.firstOrNull() },
+                )
+                val medRaw = GeoMath.sampleHourlyMedian(
+                    dailyMed?.get(fromId)?.get(toId),
+                    s.hour, s.minute, s.interpolated,
+                    nextDate?.let { s.mediansByDate[it]?.get(fromId)?.get(toId)?.firstOrNull() },
+                )
+                val pass = if (passRaw.isFinite() && passRaw > 0.0) passRaw else 0.0
+                val med = if (medRaw.isFinite() && medRaw > 0.0) medRaw else 0.0
+
+                if (s.view == ViewType.Movements && pass >= 1.0) {
+                    candidates.add(RawRoute(fromId, toId, pass, med))
+                } else if (s.view == ViewType.Medians && med > 0.0) {
+                    candidates.add(RawRoute(fromId, toId, pass, med))
+                }
+            }
+        }
+        if (candidates.isEmpty()) return emptyList()
+
+        val pool = if (s.view == ViewType.Medians) {
+            val active = candidates.filter { it.pass >= 5.0 }
+            if (active.size >= 3) active else candidates
+        } else {
+            candidates
+        }
+
+        val sorted = pool
+            .sortedByDescending { if (s.view == ViewType.Medians) it.med else it.pass }
+            .take(limit.coerceAtLeast(1))
+        val peak = sorted.firstOrNull()?.let { if (s.view == ViewType.Medians) it.med else it.pass } ?: return emptyList()
+        if (peak <= 0.0) return emptyList()
+
+        return sorted.map { c ->
+            val v = if (s.view == ViewType.Medians) c.med else c.pass
+            val primaryLabel = if (s.view == ViewType.Medians) {
+                GeoMath.formatDurationSeconds(c.med)
+            } else {
+                "${c.pass.roundToInt()}"
+            }
+            val secondaryLabel = if (s.view == ViewType.Medians) {
+                if (c.pass >= 1.0) "${c.pass.roundToInt()} $passUnit" else ""
+            } else {
+                if (c.med > 0.0) GeoMath.formatDurationSeconds(c.med) else ""
+            }
+            RouteSearchItem(
+                fromId = c.fromId,
+                toId = c.toId,
+                fromName = areaById[c.fromId] ?: c.fromId,
+                toName = areaById[c.toId] ?: c.toId,
+                value = v,
+                primaryLabel = primaryLabel,
+                secondaryLabel = secondaryLabel,
+                ratio = (v / peak).coerceIn(0.08, 1.0),
+            )
+        }
+    }
+
+    fun searchZones(query: String): List<ZoneSearchItem> {
+        val all = allZoneSearchItems()
+        val normQuery = foldSearchText(query)
+        if (normQuery.isEmpty()) return all
+        val tokens = normQuery.split(' ').filter { it.isNotEmpty() }
+        if (tokens.isEmpty()) return all
+
+        return all.mapNotNull { item ->
+            val nameNorm = foldSearchText(item.zoneName)
+            val idNorm = item.zoneId.lowercase()
+            if (!tokens.all { tok -> nameNorm.contains(tok) || idNorm == tok }) return@mapNotNull null
+            val rank = when {
+                nameNorm.startsWith(normQuery) -> 0
+                nameNorm.contains(" $normQuery") ||
+                    tokens.all { tok -> nameNorm.startsWith(tok) || nameNorm.contains(" $tok") } -> 1
+                else -> 2
+            }
+            rank to item
+        }
+            .sortedWith(compareBy<Pair<Int, ZoneSearchItem>> { it.first }.thenBy { it.second.zoneName.lowercase() })
+            .map { it.second }
+    }
+
+    private fun foldSearchText(raw: String): String {
+        val sb = StringBuilder(raw.length)
+        var lastSpace = true
+        for (ch in raw.lowercase()) {
+            val mapped = when (ch) {
+                'à', 'á', 'â', 'ä', 'ã' -> 'a'
+                'è', 'é', 'ê', 'ë' -> 'e'
+                'ì', 'í', 'î', 'ï' -> 'i'
+                'ò', 'ó', 'ô', 'ö', 'õ' -> 'o'
+                'ù', 'ú', 'û', 'ü' -> 'u'
+                'ç' -> 'c'
+                'ñ' -> 'n'
+                else -> ch
+            }
+            if (mapped.isWhitespace()) {
+                if (!lastSpace) {
+                    sb.append(' ')
+                    lastSpace = true
+                }
+            } else {
+                sb.append(mapped)
+                lastSpace = false
+            }
+        }
+        return sb.toString().trim()
+    }
     fun openLegal(tab: LegalTab = LegalTab.Privacy) = _state.update {
         it.copy(showLegal = true, legalTab = tab, showGuide = false)
     }

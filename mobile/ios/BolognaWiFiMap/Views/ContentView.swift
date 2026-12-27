@@ -137,6 +137,7 @@ struct ContentView: View {
                     isDark: isDark,
                     isDesktopLayout: isDesktopLayout,
                     onOpenGuide: { store.openGuide(tab: .guide) },
+                    onOpenSearch: { store.openZoneSearch() },
                     onShare: { openShareSheet() },
                     onOpenSettings: { store.openSettings() },
                     onOpenOpenData: { store.openOpenData() }
@@ -286,6 +287,10 @@ struct ContentView: View {
         }
         .sheet(isPresented: Binding(get: { state.showOpenData }, set: { if !$0 { store.closeOpenData() } })) {
             OpenDataSheet(store: store, state: state, isDark: isDark)
+                .presentationDetents([.large])
+        }
+        .sheet(isPresented: Binding(get: { state.showZoneSearch }, set: { if !$0 { store.closeZoneSearch() } })) {
+            ZoneSearchSheet(store: store, state: state, isDark: isDark)
                 .presentationDetents([.large])
         }
         .sheet(isPresented: Binding(get: { state.showWeatherModal }, set: { if !$0 { store.closeWeatherModal() } })) {

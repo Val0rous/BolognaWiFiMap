@@ -16,6 +16,7 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   "open-guide": [];
+  "open-search": [];
   "open-settings": [];
   "open-opendata": [];
   share: [];
@@ -54,6 +55,20 @@ const headerTitle = computed(() => {
     </button>
 
     <div class="topbar-actions">
+      <!-- Zone search & busiest spots trigger -->
+      <button
+        class="theme-btn"
+        :title="t('search.openTooltip')"
+        :aria-label="t('search.openTooltip')"
+        @click="emit('open-search')"
+      >
+        <svg width="19" height="19" viewBox="0 -960 960 960" fill="currentColor" aria-hidden="true">
+          <path
+            d="M784-120 532-372q-30 24-69 38t-83 14q-109 0-184.5-75.5T120-580q0-109 75.5-184.5T380-840q109 0 184.5 75.5T640-580q0 44-14 83t-38 69l252 252-56 56ZM380-400q75 0 127.5-52.5T560-580q0-75-52.5-127.5T380-760q-75 0-127.5 52.5T200-580q0 75 52.5 127.5T380-400Z"
+          />
+        </svg>
+      </button>
+
       <!-- Persistent mild-nudge PWA install / download trigger (hidden once installed) -->
       <button
         v-if="canShowInstallButton"

@@ -102,6 +102,7 @@ struct TopBarView: View {
     let isDark: Bool
     let isDesktopLayout: Bool
     let onOpenGuide: () -> Void
+    let onOpenSearch: () -> Void
     let onShare: () -> Void
     let onOpenSettings: () -> Void
     let onOpenOpenData: () -> Void
@@ -125,6 +126,17 @@ struct TopBarView: View {
                 .buttonStyle(.plain)
 
                 Spacer(minLength: 4)
+
+                Button(action: onOpenSearch) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(.primary)
+                        .frame(width: 36, height: 36)
+                        .background(Color.primary.opacity(isDark ? 0.08 : 0.05), in: Circle())
+                        .overlay(Circle().strokeBorder(Color.primary.opacity(0.14), lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(state.strings.searchOpenTooltip)
 
                 if isDesktopLayout {
                     Button(action: onShare) {

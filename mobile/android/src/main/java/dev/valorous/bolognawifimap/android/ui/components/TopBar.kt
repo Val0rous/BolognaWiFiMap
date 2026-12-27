@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Icon
@@ -113,6 +114,7 @@ fun TopBar(
     isDark: Boolean,
     isDesktopLayout: Boolean = false,
     onOpenGuide: () -> Unit,
+    onOpenSearch: () -> Unit = {},
     onShare: () -> Unit = {},
     onOpenSettings: () -> Unit,
     onOpenOpenData: () -> Unit,
@@ -169,11 +171,28 @@ fun TopBar(
                         )
                     }
 
-                    // Right: desktop Share + circular 36dp Settings button + real Open Data Bologna logo
+                    // Right: Search + desktop Share + circular 36dp Settings button + real Open Data Bologna logo
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.surfaceContainer)
+                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                                .clickable(onClick = onOpenSearch),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Search,
+                                contentDescription = state.strings.searchOpenTooltip,
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(19.dp),
+                            )
+                        }
+
                         if (isDesktopLayout) {
                             Box(
                                 contentAlignment = Alignment.Center,

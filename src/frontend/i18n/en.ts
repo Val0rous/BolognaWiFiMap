@@ -357,6 +357,19 @@ const en = {
     timelapseAreasHint: "Switch to Crowding, Attendance, Movements, or Medians to export a timelapse.",
     timelapseUnsupported: "Video recording is not supported by this browser.",
   },
+  search: {
+    openTooltip: "Search zones",
+    title: "Explore Bologna",
+    placeholder: "Search 81 Wi-Fi zones...",
+    busiestZonesAt: "Busiest zones at",
+    busiestRoutesAt: "Busiest routes at",
+    slowestRoutesAt: "Longest travel times at",
+    allZones: "All Wi-Fi zones",
+    matchingZones: "Matching zones",
+    noMatches: "No Wi-Fi zones match your search.",
+    noActivityHint: "No activity recorded for this time. Browse all 81 zones below.",
+    clear: "Clear search",
+  },
 } as const;
 
 export default en;

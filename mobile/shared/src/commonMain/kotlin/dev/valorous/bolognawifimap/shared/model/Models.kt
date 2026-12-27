@@ -349,6 +349,26 @@ data class ActiveMovementArc(
     val dimmed: Boolean,
 )
 
+data class ZoneSearchItem(
+    val zoneId: String,
+    val zoneName: String,
+    val value: Double,
+    val valueLabel: String,
+    val secondaryLabel: String,
+    val ratio: Double = 0.0,
+)
+
+data class RouteSearchItem(
+    val fromId: String,
+    val toId: String,
+    val fromName: String,
+    val toName: String,
+    val value: Double,
+    val primaryLabel: String,
+    val secondaryLabel: String,
+    val ratio: Double = 0.0,
+)
+
 data class TopConnectionItem(
     val fromId: String,
     val toId: String,
