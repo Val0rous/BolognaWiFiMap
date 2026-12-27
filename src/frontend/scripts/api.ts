@@ -102,24 +102,28 @@ function deduplicateInFlight<T>(key: string, task: () => Promise<T>): Promise<T>
 }
 
 /**
- * Fetch available date ranges from the backend (persistent Cache Storage aligned to 06:15 / 09:45 UTC crons).
+ * Fetch available date ranges directly from R2 CDN (`bologna-stats.valorous.dev/metadata.json`,
+ * falling back to `/api/metadata`), with persistent Cache Storage aligned to 06:15 / 09:45 UTC crons.
  */
 export function fetchMetadata(): Promise<DateRangeMetadata | null> {
-  const url = "/api/metadata";
-  return deduplicateInFlight<DateRangeMetadata | null>(url, async () => {
+  const fallbackUrl = "/api/metadata";
+  return deduplicateInFlight<DateRangeMetadata | null>(fallbackUrl, async () => {
     try {
-      const cached = await readCachedJson<DateRangeMetadata>(url);
+      const cached = await readCachedJson<DateRangeMetadata>(fallbackUrl);
       if (cached) return cached;
 
-      const response = await fetch(url, { headers: API_HEADERS });
-      if (!response.ok) return null;
-      const data = (await response.json()) as ApiResponse<DateRangeMetadata>;
-      if (data.success) {
-        if (!data.results) return null;
-        void writeCachedJson(url, data.results, msUntilNextSyncUtc(SYNC_WINDOWS_MAIN));
-        return data.results;
+      const result = await fetchStatsWithFallback<DateRangeMetadata>(
+        "metadata.json",
+        fallbackUrl,
+        (d) => Boolean(d.crowding_attendance?.max_date || d.movements?.max_date),
+        (d) => Boolean(d.crowding_attendance && d.movements)
+      );
+      if (result) {
+        if (result.crowding_attendance.max_date || result.movements.max_date) {
+          void writeCachedJson(fallbackUrl, result, msUntilNextSyncUtc(SYNC_WINDOWS_MAIN));
+        }
+        return result;
       }
-      console.error("Failed to fetch metadata:", data.message);
     } catch (error) {
       console.error("Failed to fetch metadata: an error occurred.", error);
     }
@@ -128,26 +132,28 @@ export function fetchMetadata(): Promise<DateRangeMetadata | null> {
 }
 
 /**
- * Fetch all 81 areas & polygon coordinates (24-hour persistent Cache Storage).
+ * Fetch all 81 areas & polygon coordinates directly from R2 CDN (`bologna-stats.valorous.dev/areas.json`,
+ * falling back to `/api/areas`), cached in persistent Cache Storage for 24 hours.
  */
 export async function fetchAreas(areas: Ref<Area[]>): Promise<boolean> {
-  const url = "/api/areas";
-  const result = await deduplicateInFlight<Area[] | null>(url, async () => {
-    const cached = await readCachedJson<Area[]>(url);
+  const fallbackUrl = "/api/areas";
+  const result = await deduplicateInFlight<Area[] | null>(fallbackUrl, async () => {
+    const cached = await readCachedJson<Area[]>(fallbackUrl);
     if (cached && cached.length > 0) return cached;
 
     try {
-      const response = await fetch(url, { headers: API_HEADERS });
-      if (!response.ok) return null;
-      const data = (await response.json()) as ApiResponse<Area[]>;
-      if (data.success) {
-        if (!Array.isArray(data.results)) return null;
-        if (data.results.length > 0) {
-          void writeCachedJson(url, data.results, CACHE_TTL.AREAS);
+      const fetched = await fetchStatsWithFallback<Area[]>(
+        "areas.json",
+        fallbackUrl,
+        (d) => Array.isArray(d) && d.length > 0,
+        (d) => Array.isArray(d)
+      );
+      if (fetched) {
+        if (fetched.length > 0) {
+          void writeCachedJson(fallbackUrl, fetched, CACHE_TTL.AREAS);
         }
-        return data.results;
+        return fetched;
       }
-      console.error("Failed to fetch areas:", data.message);
     } catch (error) {
       console.error("Failed to fetch areas: an error occurred.", error);
     }

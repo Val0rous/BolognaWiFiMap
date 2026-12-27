@@ -6,6 +6,7 @@ import { crowdingAttendanceRoute } from "@backend/api/crowding_attendance";
 import { movementsRoute } from "@backend/api/movements";
 import { yearlyRoute } from "@backend/api/yearly";
 import { runIncrementalSync } from "@backend/controllers/sync";
+import { putAreasToR2, putMetadataToR2 } from "@backend/models/StaticSnapshots";
 import { fetchYearlyWeatherFromOpenMeteo, putYearlyWeatherToR2 } from "@backend/models/WeatherData";
 import { putWeekdayArcsToR2, putWeekdayZonesToR2 } from "@backend/models/WeekdayProfiles";
 import { putAllYearlyStatsToR2 } from "@backend/models/YearlyStats";
@@ -188,14 +189,27 @@ app.post("/api/sync", async (c) => {
   try {
     const db = DatabaseHelper.fromD1(c.env.DB);
     const summary = await runIncrementalSync(db);
-    const refreshedYears = await refreshCurrentYearStats(db, c.env.STATS);
+    const [refreshedYears, refreshedMetadata, refreshedAreas] = await Promise.all([
+      refreshCurrentYearStats(db, c.env.STATS),
+      c.env.STATS ? putMetadataToR2(c.env.STATS, await db.getDateRanges()) : Promise.resolve(false),
+      c.env.STATS && summary.areas !== null
+        ? putAreasToR2(c.env.STATS, await db.getAllAreas())
+        : Promise.resolve(false),
+    ]);
     const refreshedWeekdays =
       c.req.query("weekdays") === "1" ? await refreshWeekdayProfiles(db, c.env.STATS) : false;
     const refreshedWeather =
       c.req.query("weather") === "1" ? await refreshCurrentYearWeather(c.env.STATS) : [];
     return c.json({
       success: true,
-      results: { ...summary, refreshedYearlyStats: refreshedYears, refreshedWeekdays, refreshedWeather },
+      results: {
+        ...summary,
+        refreshedMetadata,
+        refreshedAreas,
+        refreshedYearlyStats: refreshedYears,
+        refreshedWeekdays,
+        refreshedWeather,
+      },
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unknown error";
@@ -225,13 +239,27 @@ export default {
           const summary = await runIncrementalSync(db, { syncAreas: isWeeklyWindow });
           const afterRanges = await db.getDateRanges();
 
-          const hasNewDate =
+          const hasRangeChange =
+              afterRanges.crowding_attendance.min_date !== beforeRanges.crowding_attendance.min_date ||
               afterRanges.crowding_attendance.max_date !== beforeRanges.crowding_attendance.max_date ||
+              afterRanges.movements.min_date !== beforeRanges.movements.min_date ||
               afterRanges.movements.max_date !== beforeRanges.movements.max_date;
           const hasDataChanges =
-              hasNewDate ||
+              hasRangeChange ||
               summary.crowdingAttendance.changedRows > 0 ||
               summary.movements.changedRows > 0;
+
+          // Publish updated metadata.json to R2 whenever date bounds change (plus daily 09:30 UTC self-heal)
+          const refreshedMetadata =
+              env.STATS && (hasRangeChange || isSecondRun)
+                  ? await putMetadataToR2(env.STATS, afterRanges)
+                  : false;
+
+          // Publish updated areas.json to R2 on weekly Sunday sync or whenever self-heal synced new zones
+          const refreshedAreas =
+              env.STATS && summary.areas !== null
+                  ? await putAreasToR2(env.STATS, await db.getAllAreas())
+                  : false;
 
           // Refresh yearly R2 stats only when new dates or updated hourly values actually landed in D1
           const refreshedYears = hasDataChanges
@@ -252,8 +280,10 @@ export default {
               "Daily scheduled sync finished:",
               JSON.stringify({
                 ...summary,
-                hasNewDate,
+                hasRangeChange,
                 hasDataChanges,
+                refreshedMetadata,
+                refreshedAreas,
                 refreshedYearlyStats: refreshedYears,
                 refreshedWeekdays,
                 refreshedWeather,

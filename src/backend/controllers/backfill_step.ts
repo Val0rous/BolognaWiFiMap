@@ -6,6 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import { fetchAreas } from "@backend/integrations/areas_coordinates";
 import { fetchCrowdingAttendance } from "@backend/integrations/crowding_attendance";
 import { fetchMovements } from "@backend/integrations/movements";
+import { METADATA_R2_CACHE_CONTROL, metadataR2Key } from "@backend/models/StaticSnapshots";
 import { DatabaseHelper } from "@backend/utils/DatabaseHelper";
 import { NodeSqliteAdapter } from "@backend/utils/NodeSqliteAdapter";
 
@@ -26,6 +27,7 @@ import { NodeSqliteAdapter } from "@backend/utils/NodeSqliteAdapter";
  */
 
 const DB_NAME = "bologna-wifi-map-db";
+const STATS_BUCKET_NAME = "bologna-stats";
 const MAX_ROWS_PER_RUN = 28_000;
 const WRITES_PER_ROW = 3; // table row + UNIQUE index + sqlite_sequence (AUTOINCREMENT)
 
@@ -112,6 +114,7 @@ async function main() {
   // Stage full Bologna OpenData into a temporary local SQLite file
   const stageDbPath = resolve(tmpdir(), `bologna-backfill-${Date.now()}.sqlite`);
   const sqlFilePath = resolve(tmpdir(), `bologna-backfill-batch-${Date.now()}.sql`);
+  const metadataFilePath = resolve(tmpdir(), `bologna-backfill-metadata-${Date.now()}.json`);
 
   try {
     const schemaSql = readFileSync(resolve(process.cwd(), "src/backend/config/schema.sql"), "utf-8");
@@ -247,11 +250,53 @@ async function main() {
       { stdio: "inherit" }
     );
 
+    // Best-effort refresh of metadata.json in R2 so newly backfilled min_date unlocks immediately
+    try {
+      const [caRange] = queryRemoteD1<{ min_date: string | null; max_date: string | null }>(
+        `SELECT (SELECT MIN(date) FROM crowding_attendance) AS min_date, (SELECT MAX(date) FROM crowding_attendance) AS max_date`
+      );
+      const [movRange] = queryRemoteD1<{ min_date: string | null; max_date: string | null }>(
+        `SELECT (SELECT MIN(date) FROM movements) AS min_date, (SELECT MAX(date) FROM movements) AS max_date`
+      );
+      const updatedMeta = {
+        crowding_attendance: { min_date: caRange?.min_date ?? null, max_date: caRange?.max_date ?? null },
+        movements: { min_date: movRange?.min_date ?? null, max_date: movRange?.max_date ?? null },
+      };
+      if (updatedMeta.crowding_attendance.max_date || updatedMeta.movements.max_date) {
+        writeFileSync(metadataFilePath, JSON.stringify(updatedMeta), "utf-8");
+        execFileSync(
+          "npx",
+          [
+            "wrangler",
+            "r2",
+            "object",
+            "put",
+            `${STATS_BUCKET_NAME}/${metadataR2Key()}`,
+            "--file",
+            metadataFilePath,
+            "--content-type",
+            "application/json; charset=utf-8",
+            "--cache-control",
+            METADATA_R2_CACHE_CONTROL,
+            "--remote",
+          ],
+          { stdio: "inherit" }
+        );
+        console.log(`Updated ${STATS_BUCKET_NAME}/${metadataR2Key()} in R2.`);
+      }
+    } catch (r2Err) {
+      console.warn(
+        "Note: skipped optional R2 metadata.json refresh (next Worker cron will refresh it):",
+        r2Err instanceof Error ? r2Err.message : r2Err
+      );
+    }
+
     const elapsedSec = ((Date.now() - startedAt) / 1000).toFixed(1);
     console.log(`Daily backfill step finished in ${elapsedSec}s!`);
   } finally {
     if (existsSync(stageDbPath)) rmSync(stageDbPath, { force: true });
     if (existsSync(sqlFilePath)) rmSync(sqlFilePath, { force: true });
+    if (existsSync(metadataFilePath)) rmSync(metadataFilePath, { force: true });
   }
 }
 

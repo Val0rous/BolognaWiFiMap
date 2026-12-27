@@ -37,10 +37,10 @@ private data class CacheEntry(
 )
 
 /**
- * Shared KMP API client talking to `https://bolognawifimap.valorous.dev` (D1 API) and
- * `https://bologna-stats.valorous.dev` (direct R2 CDN for yearly rollups, weekday profiles & weather,
- * with automatic `/api/yearly` fallback) with in-flight request deduplication and persistent disk
- * caching aligned to the Worker's 06:00 / 09:30 UTC cron schedule.
+ * Shared KMP API client talking to `https://bolognawifimap.valorous.dev` (daily D1 API) and
+ * `https://bologna-stats.valorous.dev` (direct R2 CDN for areas, metadata, yearly rollups,
+ * weekday profiles & weather, with automatic Worker API fallback), with in-flight request
+ * deduplication and persistent disk caching aligned to the Worker's 06:00 / 09:30 UTC cron schedule.
  */
 class BolognaApiClient(
     private val baseUrl: String = PROD_BASE_URL,
@@ -169,14 +169,20 @@ class BolognaApiClient(
         return deduplicated(key) {
             readCache(key, DateRangeMetadata.serializer())?.let { return@deduplicated it }
 
-            val text = getText(key) ?: return@deduplicated null
-            val env = runCatching {
-                json.decodeFromString(ApiEnvelope.serializer(DateRangeMetadata.serializer()), text)
-            }.getOrNull() ?: return@deduplicated null
+            val result = fetchStatsWithFallback(
+                r2Path = "metadata.json",
+                fallbackPath = key,
+                serializer = DateRangeMetadata.serializer(),
+                isValidDirect = {
+                    it.crowdingAttendance.maxDate != null || it.movements.maxDate != null
+                },
+                isValidFallback = { true },
+            ) ?: return@deduplicated null
 
-            val result = env.results?.takeIf { env.success } ?: return@deduplicated null
-            val ttl = GeoMath.msUntilNextSyncUtc(PlatformContext.nowEpochMs(), GeoMath.SYNC_WINDOWS_MAIN)
-            writeCache(key, result, DateRangeMetadata.serializer(), ttl)
+            if (result.crowdingAttendance.maxDate != null || result.movements.maxDate != null) {
+                val ttl = GeoMath.msUntilNextSyncUtc(PlatformContext.nowEpochMs(), GeoMath.SYNC_WINDOWS_MAIN)
+                writeCache(key, result, DateRangeMetadata.serializer(), ttl)
+            }
             result
         }
     }
@@ -187,12 +193,13 @@ class BolognaApiClient(
         return deduplicated(key) {
             readCache(key, listSer)?.takeIf { it.isNotEmpty() }?.let { return@deduplicated it }
 
-            val text = getText(key) ?: return@deduplicated null
-            val env = runCatching {
-                json.decodeFromString(ApiEnvelope.serializer(listSer), text)
-            }.getOrNull() ?: return@deduplicated null
+            val result = fetchStatsWithFallback(
+                r2Path = "areas.json",
+                fallbackPath = key,
+                serializer = listSer,
+                isValidDirect = { it.isNotEmpty() },
+            ) ?: return@deduplicated null
 
-            val result = env.results?.takeIf { env.success && it.isNotEmpty() } ?: return@deduplicated null
             writeCache(key, result, listSer, TTL_AREAS)
             result
         }

@@ -20,6 +20,8 @@
     "tiles:upload": "tsx --tsconfig tsconfig.backend.json src/backend/controllers/upload_tiles.ts",
     "stats:build": "tsx --tsconfig tsconfig.backend.json src/backend/controllers/build_yearly_stats.ts",
     "stats:upload": "tsx --tsconfig tsconfig.backend.json src/backend/controllers/build_yearly_stats.ts --upload",
+    "stats:build-core": "tsx --tsconfig tsconfig.backend.json src/backend/controllers/build_static_snapshots.ts",
+    "stats:upload-core": "tsx --tsconfig tsconfig.backend.json src/backend/controllers/build_static_snapshots.ts --upload",
     "stats:build-weekdays": "tsx --tsconfig tsconfig.backend.json src/backend/controllers/build_weekday_profiles.ts",
     "stats:upload-weekdays": "tsx --tsconfig tsconfig.backend.json src/backend/controllers/build_weekday_profiles.ts --upload",
     "weather:build": "tsx --tsconfig tsconfig.backend.json src/backend/controllers/build_weather.ts",
