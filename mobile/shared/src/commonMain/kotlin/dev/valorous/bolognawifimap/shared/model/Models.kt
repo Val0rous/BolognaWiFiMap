@@ -179,6 +179,31 @@ data class HourlyWeatherEntry(
     val aqiColorHex: Long = 0L,
 )
 
+enum class WeatherAlertSeverity {
+    Moderate,
+    Severe,
+    Extreme,
+}
+
+enum class WeatherAlertKind {
+    Heat,
+    Rain,
+    Storm,
+    Wind,
+    Cold,
+    Snow,
+    Aqi,
+}
+
+/** Client-derived historical severe-weather alert banner shown inside WeatherModal. */
+data class WeatherAlert(
+    val kind: WeatherAlertKind,
+    val severity: WeatherAlertSeverity,
+    val title: String,
+    val severityLabel: String,
+    val detailText: String,
+)
+
 /** Full daily weather & AQI summary backing the WeatherModal on Android and iOS. */
 data class DailyWeatherDetail(
     val date: String,
@@ -189,6 +214,7 @@ data class DailyWeatherDetail(
     val hasFeelsLike: Boolean = false,
     val hasAqi: Boolean,
     val aqiRatingLabel: String?,
+    val alerts: List<WeatherAlert> = emptyList(),
     val hours: List<HourlyWeatherEntry>,
 )
 

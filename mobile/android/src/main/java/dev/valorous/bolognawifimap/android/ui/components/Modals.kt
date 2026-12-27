@@ -76,6 +76,8 @@ import androidx.compose.material.icons.rounded.Percent
 import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.Button
@@ -106,6 +108,7 @@ import androidx.compose.material3.SwitchDefaults
 import dev.valorous.bolognawifimap.shared.model.PickerTab
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
@@ -146,6 +149,7 @@ import dev.valorous.bolognawifimap.shared.model.NotableMoments
 import dev.valorous.bolognawifimap.shared.model.ThemeMode
 import dev.valorous.bolognawifimap.shared.model.TimeScrubMode
 import dev.valorous.bolognawifimap.shared.model.ViewType
+import dev.valorous.bolognawifimap.shared.model.WeatherAlertSeverity
 import dev.valorous.bolognawifimap.shared.platform.PlatformContext
 import dev.valorous.bolognawifimap.shared.state.BolognaMapStore
 import dev.valorous.bolognawifimap.shared.state.BolognaUiState
@@ -2173,6 +2177,121 @@ fun WeatherModal(
             }
         },
     ) {
+        // Derived severe-weather alert banners (yellow/orange moderate, red severe, purple extreme)
+        if (detail.alerts.isNotEmpty()) {
+            val alertShape = RoundedCornerShape(18.dp)
+            Column(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                detail.alerts.forEach { alert ->
+                    val bgBrush: Brush
+                    val borderCol: Color
+                    val iconBg: Color
+                    val iconTint: Color
+                    val titleCol: Color
+                    val chipBg: Color
+                    val descCol: Color
+                    when (alert.severity) {
+                        WeatherAlertSeverity.Extreme -> {
+                            bgBrush = SolidColor(if (isDark) Color(0x3DA855F7) else Color(0xFFF3E8FF))
+                            borderCol = if (isDark) Color(0x80C084FC) else Color(0x669333EA)
+                            iconBg = if (isDark) Color(0xFF9333EA) else Color(0xFF7E22CE)
+                            iconTint = Color.White
+                            titleCol = if (isDark) Color(0xFFE9D5FF) else Color(0xFF581C87)
+                            chipBg = if (isDark) Color(0x3DC084FC) else Color(0x297E22CE)
+                            descCol = if (isDark) Color(0xFFD8B4FE) else Color(0xFF6B21A8)
+                        }
+                        WeatherAlertSeverity.Severe -> {
+                            bgBrush = SolidColor(if (isDark) Color(0x38EF4444) else Color(0xFFFEE2E2))
+                            borderCol = if (isDark) Color(0x7AF87171) else Color(0x61DC2626)
+                            iconBg = if (isDark) Color(0xFFEF4444) else Color(0xFFDC2626)
+                            iconTint = Color.White
+                            titleCol = if (isDark) Color(0xFFFECACA) else Color(0xFF991B1B)
+                            chipBg = if (isDark) Color(0x38F87171) else Color(0x26DC2626)
+                            descCol = if (isDark) Color(0xFFFCA5A5) else Color(0xFF7F1D1D)
+                        }
+                        WeatherAlertSeverity.Moderate -> {
+                            bgBrush = Brush.linearGradient(
+                                colors = if (isDark) {
+                                    listOf(Color(0x3DF59E0B), Color(0x38EA580C))
+                                } else {
+                                    listOf(Color(0xFFFEF3C7), Color(0xFFFFEDD5))
+                                },
+                            )
+                            borderCol = if (isDark) Color(0x73FBBF24) else Color(0x5CD97706)
+                            iconBg = if (isDark) Color(0xFFF59E0B) else Color(0xFFD97706)
+                            iconTint = if (isDark) Color(0xFF1C1917) else Color.White
+                            titleCol = if (isDark) Color(0xFFFDE68A) else Color(0xFF92400E)
+                            chipBg = if (isDark) Color(0x33FBBF24) else Color(0x29D97706)
+                            descCol = if (isDark) Color(0xFFFCD34D) else Color(0xFF78350F)
+                        }
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(11.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(alertShape)
+                            .background(bgBrush)
+                            .border(1.dp, borderCol, alertShape)
+                            .padding(horizontal = 13.dp, vertical = 10.dp),
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(30.dp)
+                                .clip(CircleShape)
+                                .background(iconBg),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Warning,
+                                contentDescription = null,
+                                tint = iconTint,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(
+                                    text = alert.title,
+                                    style = TextStyle(fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.ExtraBold, platformStyle = tightText),
+                                    color = titleCol,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = alert.severityLabel.uppercase(),
+                                    style = TextStyle(fontSize = 9.5.sp, lineHeight = 12.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.4.sp, platformStyle = tightText),
+                                    color = titleCol,
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(chipBg)
+                                        .padding(horizontal = 7.dp, vertical = 2.dp),
+                                )
+                            }
+                            Text(
+                                text = alert.detailText,
+                                style = TextStyle(fontSize = 12.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold, platformStyle = tightText),
+                                color = descCol,
+                            )
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+        }
+
         // Hero current-hour card (exact Web WeatherModal.vue parity)
         val weatherCardShape = RoundedCornerShape(22.dp)
         Column(
@@ -2186,7 +2305,8 @@ fun WeatherModal(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxWidth(),
             ) {
                 WeatherIcon(
                     category = detail.active.category,
@@ -2194,7 +2314,10 @@ fun WeatherModal(
                     size = 40.dp,
                     contentDescription = detail.active.conditionLabel,
                 )
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
                     val complementaryTemp = detail.active.feelsLikeLabel?.let { fl ->
                         if (detail.active.isFeelsLike) {
                             "${s.weatherActualTemp} ${detail.active.actualTempLabel}"
@@ -2213,41 +2336,42 @@ fun WeatherModal(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-            }
 
-            // Actual | Feels like segmented toggle (persisted)
-            if (detail.hasFeelsLike) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(3.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
-                        .padding(3.dp),
-                ) {
-                    listOf(false to s.weatherActualTemp, true to s.weatherFeelsLike).forEach { (useFeels, lbl) ->
-                        val active = state.settings.useFeelsLikeTemp == useFeels
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(28.dp)
-                                .clip(CircleShape)
-                                .background(if (active) accent else Color.Transparent)
-                                .clickable { store.setUseFeelsLikeTemp(useFeels) },
-                        ) {
-                            Text(
-                                text = lbl,
-                                style = TextStyle(
-                                    fontSize = 12.sp,
-                                    lineHeight = 14.sp,
-                                    fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold,
-                                    platformStyle = tightText,
-                                ),
-                                color = if (active) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                // Single clickable Actual <-> Feels like pill, vertically centered on right
+                if (detail.hasFeelsLike) {
+                    val isFeels = state.settings.useFeelsLikeTemp
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier
+                            .height(32.dp)
+                            .clip(CircleShape)
+                            .background(if (isFeels) accent else MaterialTheme.colorScheme.surfaceContainerHigh)
+                            .border(
+                                1.dp,
+                                if (isFeels) accent else MaterialTheme.colorScheme.outlineVariant,
+                                CircleShape,
                             )
-                        }
+                            .clickable { store.setUseFeelsLikeTemp(!isFeels) }
+                            .padding(horizontal = 10.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.SwapHoriz,
+                            contentDescription = s.weatherSwitchTempMode,
+                            tint = if (isFeels) Color.White else MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Text(
+                            text = if (isFeels) s.weatherFeelsLike else s.weatherActualTemp,
+                            style = TextStyle(
+                                fontSize = 12.sp,
+                                lineHeight = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                platformStyle = tightText,
+                            ),
+                            color = if (isFeels) Color.White else MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                        )
                     }
                 }
             }

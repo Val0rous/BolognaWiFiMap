@@ -41,6 +41,9 @@ import dev.valorous.bolognawifimap.shared.model.ThemeMode
 import dev.valorous.bolognawifimap.shared.model.TimeScrubMode
 import dev.valorous.bolognawifimap.shared.model.TopConnectionItem
 import dev.valorous.bolognawifimap.shared.model.ViewType
+import dev.valorous.bolognawifimap.shared.model.WeatherAlert
+import dev.valorous.bolognawifimap.shared.model.WeatherAlertKind
+import dev.valorous.bolognawifimap.shared.model.WeatherAlertSeverity
 import dev.valorous.bolognawifimap.shared.model.WeatherCategory
 import dev.valorous.bolognawifimap.shared.model.WeekdayArcsPayload
 import dev.valorous.bolognawifimap.shared.model.WeekdayZonesPayload
@@ -385,8 +388,124 @@ data class BolognaUiState(
             hasFeelsLike = hasFeelsLike,
             hasAqi = hasAqi,
             aqiRatingLabel = if (active.aqi >= 0) strings.aqiRating(active.aqi) else null,
+            alerts = deriveWeatherAlerts(active, totalP),
             hours = hours,
         )
+    }
+
+    private fun deriveWeatherAlerts(
+        active: ActiveWeatherSample,
+        dayPrecipMm: Double,
+    ): List<WeatherAlert> {
+        val alerts = mutableListOf<WeatherAlert>()
+        fun fmtTenths(v: Double): String {
+            val t = (v * 10.0).roundToInt()
+            return "${t / 10}.${t % 10}"
+        }
+        fun push(kind: WeatherAlertKind, severity: WeatherAlertSeverity) {
+            val desc = when (kind) {
+                WeatherAlertKind.Heat, WeatherAlertKind.Cold -> {
+                    val fl = active.feelsLikeLabel
+                    if (fl != null) "${active.actualTempLabel} · ${strings.weatherFeelsLike} $fl"
+                    else active.actualTempLabel
+                }
+                WeatherAlertKind.Rain -> {
+                    val parts = mutableListOf<String>()
+                    if (active.precipMm >= 0.5) parts += "${fmtTenths(active.precipMm)} mm/h"
+                    if (dayPrecipMm >= 0.5) parts += "${strings.weatherDayTotal} ${fmtTenths(dayPrecipMm)} mm"
+                    parts.joinToString(" · ")
+                }
+                WeatherAlertKind.Storm -> {
+                    val parts = mutableListOf<String>()
+                    if (active.precipMm >= 0.5) parts += "${fmtTenths(active.precipMm)} mm/h"
+                    if (active.windSpeedKmh >= 15) parts += "${strings.weatherWind} ${active.windSpeedKmh} km/h"
+                    if (parts.isNotEmpty()) parts.joinToString(" · ") else strings.weatherStorm
+                }
+                WeatherAlertKind.Snow -> {
+                    val parts = mutableListOf<String>()
+                    if (active.precipMm >= 0.2) parts += "${fmtTenths(active.precipMm)} mm/h"
+                    if (dayPrecipMm >= 0.5) parts += "${strings.weatherDayTotal} ${fmtTenths(dayPrecipMm)} mm"
+                    if (parts.isNotEmpty()) parts.joinToString(" · ") else active.actualTempLabel
+                }
+                WeatherAlertKind.Wind -> "${strings.weatherWind} ${active.windSpeedKmh} km/h"
+                WeatherAlertKind.Aqi -> "AQI ${active.aqi} · ${strings.aqiRating(active.aqi)}"
+            }
+            alerts += WeatherAlert(
+                kind = kind,
+                severity = severity,
+                title = strings.weatherAlertTitle(kind, severity),
+                severityLabel = strings.weatherAlertSeverityLabel(severity),
+                detailText = desc,
+            )
+        }
+
+        val t = active.actualTempC
+        val f = active.feelsLikeC
+        val p = active.precipMm
+        val w = active.wmoCode
+        val s = active.windSpeedKmh
+        val q = active.aqi
+
+        // 1. Heat (35°C actual or 37°C feels like = Severe Heatwave; 38°C / 41°C = Extreme)
+        when {
+            t >= 38.0 || (f != null && f >= 41.0) -> push(WeatherAlertKind.Heat, WeatherAlertSeverity.Extreme)
+            t >= 35.0 || (f != null && f >= 37.0) -> push(WeatherAlertKind.Heat, WeatherAlertSeverity.Severe)
+            t >= 32.0 || (f != null && f >= 34.0) -> push(WeatherAlertKind.Heat, WeatherAlertSeverity.Moderate)
+        }
+
+        // 2. Cold / Freeze
+        when {
+            t <= -5.0 || (f != null && f <= -9.0) -> push(WeatherAlertKind.Cold, WeatherAlertSeverity.Extreme)
+            t <= -3.0 || (f != null && f <= -7.0) -> push(WeatherAlertKind.Cold, WeatherAlertSeverity.Severe)
+            t <= 0.0 || (f != null && f <= -3.0) -> push(WeatherAlertKind.Cold, WeatherAlertSeverity.Moderate)
+        }
+
+        // 3. Thunderstorm (WMO 95 / 96 / 99)
+        when {
+            w == 99 || (w == 96 && p >= 15.0) -> push(WeatherAlertKind.Storm, WeatherAlertSeverity.Extreme)
+            w == 96 || (w == 95 && (p >= 9.0 || s >= 30)) -> push(WeatherAlertKind.Storm, WeatherAlertSeverity.Severe)
+            w == 95 -> push(WeatherAlertKind.Storm, WeatherAlertSeverity.Moderate)
+        }
+
+        // 4. Heavy Rain / Flood risk (ERA5 hourly rate & daily accumulation)
+        when {
+            p >= 15.0 || dayPrecipMm >= 55.0 -> push(WeatherAlertKind.Rain, WeatherAlertSeverity.Extreme)
+            p >= 9.0 || dayPrecipMm >= 45.0 -> push(WeatherAlertKind.Rain, WeatherAlertSeverity.Severe)
+            p >= 4.0 || dayPrecipMm >= 25.0 -> push(WeatherAlertKind.Rain, WeatherAlertSeverity.Moderate)
+        }
+
+        // 5. Snowfall
+        when {
+            (w == 75 || w == 86) && dayPrecipMm >= 15.0 -> push(WeatherAlertKind.Snow, WeatherAlertSeverity.Extreme)
+            w == 75 || w == 86 -> push(WeatherAlertKind.Snow, WeatherAlertSeverity.Severe)
+            w == 71 || w == 73 || w == 77 || w == 85 -> push(WeatherAlertKind.Snow, WeatherAlertSeverity.Moderate)
+        }
+
+        // 6. Strong Wind (ERA5 10m hourly mean speed)
+        if (s >= 0) {
+            when {
+                s >= 42 -> push(WeatherAlertKind.Wind, WeatherAlertSeverity.Extreme)
+                s >= 36 -> push(WeatherAlertKind.Wind, WeatherAlertSeverity.Severe)
+                s >= 28 -> push(WeatherAlertKind.Wind, WeatherAlertSeverity.Moderate)
+            }
+        }
+
+        // 7. Air Quality (EEA European AQI scale)
+        if (q >= 0) {
+            when {
+                q > 100 -> push(WeatherAlertKind.Aqi, WeatherAlertSeverity.Extreme)
+                q > 80 -> push(WeatherAlertKind.Aqi, WeatherAlertSeverity.Severe)
+                q > 60 -> push(WeatherAlertKind.Aqi, WeatherAlertSeverity.Moderate)
+            }
+        }
+
+        return alerts.sortedByDescending {
+            when (it.severity) {
+                WeatherAlertSeverity.Extreme -> 3
+                WeatherAlertSeverity.Severe -> 2
+                WeatherAlertSeverity.Moderate -> 1
+            }
+        }
     }
 
     /**

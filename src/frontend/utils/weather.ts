@@ -31,6 +31,30 @@ export type AqiLevel =
   | "veryPoor"
   | "extremelyPoor";
 
+export type WeatherAlertSeverity = "moderate" | "severe" | "extreme";
+
+export type WeatherAlertKind =
+  | "heat"
+  | "rain"
+  | "storm"
+  | "wind"
+  | "cold"
+  | "snow"
+  | "aqi";
+
+export interface WeatherAlert {
+  kind: WeatherAlertKind;
+  severity: WeatherAlertSeverity;
+  /** Optional numeric details so UI can format localized descriptions cleanly */
+  actualTempC: number;
+  feelsLikeC: number | null;
+  precipMm: number;
+  dayPrecipMm: number;
+  windSpeedKmh: number | null;
+  aqi: number | null;
+  aqiLevel: AqiLevel | null;
+}
+
 export interface ActiveWeatherSample {
   /** Displayed temperature (°C): feels-like when active and available, otherwise actual air temp */
   tempC: number;
@@ -281,7 +305,115 @@ export interface DailyWeatherDetail {
   totalPrecipMm: number;
   hasFeelsLike: boolean;
   hasAqi: boolean;
+  alerts: WeatherAlert[];
   hours: HourlyWeatherEntry[];
+}
+
+const SEVERITY_RANK: Record<WeatherAlertSeverity, number> = {
+  moderate: 1,
+  severe: 2,
+  extreme: 3,
+};
+
+/**
+ * Derive Bologna-calibrated historical severe-weather warnings purely client-side
+ * from the active hour sample and daily rainfall total (0 extra API/R2 bytes).
+ */
+export function deriveWeatherAlerts(
+  active: ActiveWeatherSample,
+  dayPrecipMm: number
+): WeatherAlert[] {
+  const alerts: WeatherAlert[] = [];
+  const push = (kind: WeatherAlertKind, severity: WeatherAlertSeverity) => {
+    alerts.push({
+      kind,
+      severity,
+      actualTempC: active.actualTempC,
+      feelsLikeC: active.feelsLikeC,
+      precipMm: active.precipMm,
+      dayPrecipMm,
+      windSpeedKmh: active.windSpeedKmh,
+      aqi: active.aqi,
+      aqiLevel: active.aqiLevel,
+    });
+  };
+
+  const t = active.actualTempC;
+  const f = active.feelsLikeC;
+  const p = active.precipMm;
+  const w = active.wmoCode;
+  const s = active.windSpeedKmh;
+  const q = active.aqi;
+
+  // 1. Heat (35°C actual or 37°C perceived = Red Heatwave; 38°C / 41°C = Purple Extreme)
+  if (t >= 38 || (f !== null && f >= 41)) {
+    push("heat", "extreme");
+  } else if (t >= 35 || (f !== null && f >= 37)) {
+    push("heat", "severe");
+  } else if (t >= 32 || (f !== null && f >= 34)) {
+    push("heat", "moderate");
+  }
+
+  // 2. Cold / Freeze
+  if (t <= -5 || (f !== null && f <= -9)) {
+    push("cold", "extreme");
+  } else if (t <= -3 || (f !== null && f <= -7)) {
+    push("cold", "severe");
+  } else if (t <= 0 || (f !== null && f <= -3)) {
+    push("cold", "moderate");
+  }
+
+  // 3. Thunderstorm (WMO 95 / 96 / 99)
+  if (w === 99 || (w === 96 && p >= 15)) {
+    push("storm", "extreme");
+  } else if (w === 96 || (w === 95 && (p >= 9 || (s !== null && s >= 30)))) {
+    push("storm", "severe");
+  } else if (w === 95) {
+    push("storm", "moderate");
+  }
+
+  // 4. Heavy Rain / Flood risk (ERA5 hourly rate & daily accumulation)
+  if (p >= 15 || dayPrecipMm >= 55) {
+    push("rain", "extreme");
+  } else if (p >= 9 || dayPrecipMm >= 45) {
+    push("rain", "severe");
+  } else if (p >= 4 || dayPrecipMm >= 25) {
+    push("rain", "moderate");
+  }
+
+  // 5. Snowfall (WMO 71-77, 85-86)
+  if ((w === 75 || w === 86) && dayPrecipMm >= 15) {
+    push("snow", "extreme");
+  } else if (w === 75 || w === 86) {
+    push("snow", "severe");
+  } else if (w === 71 || w === 73 || w === 77 || w === 85) {
+    push("snow", "moderate");
+  }
+
+  // 6. Strong Wind (ERA5 10m hourly mean speed)
+  if (s !== null) {
+    if (s >= 42) {
+      push("wind", "extreme");
+    } else if (s >= 36) {
+      push("wind", "severe");
+    } else if (s >= 28) {
+      push("wind", "moderate");
+    }
+  }
+
+  // 7. Air Quality (EEA European AQI scale)
+  if (q !== null) {
+    if (q > 100) {
+      push("aqi", "extreme");
+    } else if (q > 80) {
+      push("aqi", "severe");
+    } else if (q > 60) {
+      push("aqi", "moderate");
+    }
+  }
+
+  alerts.sort((a, b) => SEVERITY_RANK[b.severity] - SEVERITY_RANK[a.severity]);
+  return alerts;
 }
 
 /**
@@ -361,6 +493,7 @@ export function buildDailyWeatherDetail(
     totalPrecipMm,
     hasFeelsLike,
     hasAqi,
+    alerts: deriveWeatherAlerts(active, totalPrecipMm),
     hours,
   };
 }

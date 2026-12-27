@@ -3,6 +3,8 @@ package dev.valorous.bolognawifimap.shared.i18n
 import dev.valorous.bolognawifimap.shared.math.GeoMath
 import dev.valorous.bolognawifimap.shared.model.AppLocale
 import dev.valorous.bolognawifimap.shared.model.ViewType
+import dev.valorous.bolognawifimap.shared.model.WeatherAlertKind
+import dev.valorous.bolognawifimap.shared.model.WeatherAlertSeverity
 import dev.valorous.bolognawifimap.shared.model.WeatherCategory
 
 /**
@@ -253,10 +255,35 @@ abstract class AppStrings {
     abstract val weatherWind: String
     abstract val weatherActualTemp: String
     abstract val weatherFeelsLike: String
+    abstract val weatherSwitchTempMode: String
     abstract val weatherDayTotal: String
     abstract val weatherNoRain: String
     abstract val weatherTapHourHint: String
     abstract val weatherAttribution: String
+    abstract val weatherAlertModerate: String
+    abstract val weatherAlertSevere: String
+    abstract val weatherAlertExtreme: String
+    abstract val weatherAlertHeatModerate: String
+    abstract val weatherAlertHeatSevere: String
+    abstract val weatherAlertHeatExtreme: String
+    abstract val weatherAlertRainModerate: String
+    abstract val weatherAlertRainSevere: String
+    abstract val weatherAlertRainExtreme: String
+    abstract val weatherAlertStormModerate: String
+    abstract val weatherAlertStormSevere: String
+    abstract val weatherAlertStormExtreme: String
+    abstract val weatherAlertWindModerate: String
+    abstract val weatherAlertWindSevere: String
+    abstract val weatherAlertWindExtreme: String
+    abstract val weatherAlertColdModerate: String
+    abstract val weatherAlertColdSevere: String
+    abstract val weatherAlertColdExtreme: String
+    abstract val weatherAlertSnowModerate: String
+    abstract val weatherAlertSnowSevere: String
+    abstract val weatherAlertSnowExtreme: String
+    abstract val weatherAlertAqiModerate: String
+    abstract val weatherAlertAqiSevere: String
+    abstract val weatherAlertAqiExtreme: String
     abstract val shareButton: String
     abstract val shareMapTooltip: String
     abstract val shareDetailsTooltip: String
@@ -339,6 +366,50 @@ abstract class AppStrings {
     }
 
     fun formatAqiLabel(aqi: Int): String = "AQI $aqi ${aqiRating(aqi)}"
+
+    fun weatherAlertSeverityLabel(severity: WeatherAlertSeverity): String = when (severity) {
+        WeatherAlertSeverity.Moderate -> weatherAlertModerate
+        WeatherAlertSeverity.Severe -> weatherAlertSevere
+        WeatherAlertSeverity.Extreme -> weatherAlertExtreme
+    }
+
+    fun weatherAlertTitle(kind: WeatherAlertKind, severity: WeatherAlertSeverity): String = when (kind) {
+        WeatherAlertKind.Heat -> when (severity) {
+            WeatherAlertSeverity.Moderate -> weatherAlertHeatModerate
+            WeatherAlertSeverity.Severe -> weatherAlertHeatSevere
+            WeatherAlertSeverity.Extreme -> weatherAlertHeatExtreme
+        }
+        WeatherAlertKind.Rain -> when (severity) {
+            WeatherAlertSeverity.Moderate -> weatherAlertRainModerate
+            WeatherAlertSeverity.Severe -> weatherAlertRainSevere
+            WeatherAlertSeverity.Extreme -> weatherAlertRainExtreme
+        }
+        WeatherAlertKind.Storm -> when (severity) {
+            WeatherAlertSeverity.Moderate -> weatherAlertStormModerate
+            WeatherAlertSeverity.Severe -> weatherAlertStormSevere
+            WeatherAlertSeverity.Extreme -> weatherAlertStormExtreme
+        }
+        WeatherAlertKind.Wind -> when (severity) {
+            WeatherAlertSeverity.Moderate -> weatherAlertWindModerate
+            WeatherAlertSeverity.Severe -> weatherAlertWindSevere
+            WeatherAlertSeverity.Extreme -> weatherAlertWindExtreme
+        }
+        WeatherAlertKind.Cold -> when (severity) {
+            WeatherAlertSeverity.Moderate -> weatherAlertColdModerate
+            WeatherAlertSeverity.Severe -> weatherAlertColdSevere
+            WeatherAlertSeverity.Extreme -> weatherAlertColdExtreme
+        }
+        WeatherAlertKind.Snow -> when (severity) {
+            WeatherAlertSeverity.Moderate -> weatherAlertSnowModerate
+            WeatherAlertSeverity.Severe -> weatherAlertSnowSevere
+            WeatherAlertSeverity.Extreme -> weatherAlertSnowExtreme
+        }
+        WeatherAlertKind.Aqi -> when (severity) {
+            WeatherAlertSeverity.Moderate -> weatherAlertAqiModerate
+            WeatherAlertSeverity.Severe -> weatherAlertAqiSevere
+            WeatherAlertSeverity.Extreme -> weatherAlertAqiExtreme
+        }
+    }
 
     fun formatDisplayDate(isoDate: String): String {
         val p = GeoMath.parseIsoDate(isoDate) ?: return isoDate
@@ -594,10 +665,35 @@ object Strings {
         override val weatherWind = "Wind"
         override val weatherActualTemp = "Actual"
         override val weatherFeelsLike = "Feels like"
+        override val weatherSwitchTempMode = "Switch between actual and feels-like temperature"
         override val weatherDayTotal = "Day total"
         override val weatherNoRain = "Dry"
         override val weatherTapHourHint = "Tap any hour to inspect"
         override val weatherAttribution = "Weather & air quality by Open-Meteo.com"
+        override val weatherAlertModerate = "Moderate"
+        override val weatherAlertSevere = "Severe"
+        override val weatherAlertExtreme = "Extreme"
+        override val weatherAlertHeatModerate = "Heat advisory"
+        override val weatherAlertHeatSevere = "Heatwave"
+        override val weatherAlertHeatExtreme = "Extreme heat"
+        override val weatherAlertRainModerate = "Heavy rain"
+        override val weatherAlertRainSevere = "Severe rainfall"
+        override val weatherAlertRainExtreme = "Extreme rainfall"
+        override val weatherAlertStormModerate = "Thunderstorm"
+        override val weatherAlertStormSevere = "Severe storm"
+        override val weatherAlertStormExtreme = "Extreme storm"
+        override val weatherAlertWindModerate = "Strong wind"
+        override val weatherAlertWindSevere = "Severe wind"
+        override val weatherAlertWindExtreme = "Extreme wind"
+        override val weatherAlertColdModerate = "Freeze advisory"
+        override val weatherAlertColdSevere = "Severe freeze"
+        override val weatherAlertColdExtreme = "Extreme cold"
+        override val weatherAlertSnowModerate = "Snowfall"
+        override val weatherAlertSnowSevere = "Heavy snow"
+        override val weatherAlertSnowExtreme = "Extreme snow"
+        override val weatherAlertAqiModerate = "Poor air quality"
+        override val weatherAlertAqiSevere = "Very poor air quality"
+        override val weatherAlertAqiExtreme = "Hazardous air quality"
         override val shareButton = "Share"
         override val shareMapTooltip = "Share current map view"
         override val shareDetailsTooltip = "Share link"
@@ -866,10 +962,35 @@ object Strings {
         override val weatherWind = "Vento"
         override val weatherActualTemp = "Reale"
         override val weatherFeelsLike = "Percepita"
+        override val weatherSwitchTempMode = "Alterna tra temperatura reale e percepita"
         override val weatherDayTotal = "Totale giorno"
         override val weatherNoRain = "Asciutto"
         override val weatherTapHourHint = "Tocca un'ora per selezionarla"
         override val weatherAttribution = "Dati meteo e aria da Open-Meteo.com"
+        override val weatherAlertModerate = "Moderata"
+        override val weatherAlertSevere = "Forte"
+        override val weatherAlertExtreme = "Estrema"
+        override val weatherAlertHeatModerate = "Caldo intenso"
+        override val weatherAlertHeatSevere = "Ondata di calore"
+        override val weatherAlertHeatExtreme = "Caldo estremo"
+        override val weatherAlertRainModerate = "Pioggia intensa"
+        override val weatherAlertRainSevere = "Forte nubifragio"
+        override val weatherAlertRainExtreme = "Pioggia estrema"
+        override val weatherAlertStormModerate = "Temporale"
+        override val weatherAlertStormSevere = "Forte temporale"
+        override val weatherAlertStormExtreme = "Temporale estremo"
+        override val weatherAlertWindModerate = "Vento forte"
+        override val weatherAlertWindSevere = "Vento molto forte"
+        override val weatherAlertWindExtreme = "Vento estremo"
+        override val weatherAlertColdModerate = "Gelo"
+        override val weatherAlertColdSevere = "Gelo intenso"
+        override val weatherAlertColdExtreme = "Freddo estremo"
+        override val weatherAlertSnowModerate = "Nevicata"
+        override val weatherAlertSnowSevere = "Forte nevicata"
+        override val weatherAlertSnowExtreme = "Nevicata estrema"
+        override val weatherAlertAqiModerate = "Aria scarsa"
+        override val weatherAlertAqiSevere = "Aria molto scarsa"
+        override val weatherAlertAqiExtreme = "Aria pessima"
         override val shareButton = "Condividi"
         override val shareMapTooltip = "Condividi vista mappa"
         override val shareDetailsTooltip = "Condividi link"

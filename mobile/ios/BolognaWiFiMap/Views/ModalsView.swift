@@ -1177,9 +1177,18 @@ struct WeatherModalSheet: View {
                         .buttonStyle(.plain)
                     }
 
+                    // Derived severe-weather alert banners (yellow/orange moderate, red severe, purple extreme)
+                    if !detail.alerts.isEmpty {
+                        VStack(spacing: 8) {
+                            ForEach(detail.alerts, id: \.kind.name) { alert in
+                                WeatherAlertBannerView(alert: alert, isDark: isDark)
+                            }
+                        }
+                    }
+
                     // Hero current-hour card (exact Web WeatherModal.vue parity)
                     VStack(alignment: .leading, spacing: 10) {
-                        HStack(spacing: 14) {
+                        HStack(alignment: .center, spacing: 12) {
                             WeatherIconView(category: detail.active.category, isDark: isDark, size: 40)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(detail.active.tempLabel)
@@ -1195,17 +1204,37 @@ struct WeatherModalSheet: View {
                                     .font(.system(size: 13, weight: .semibold))
                                     .foregroundStyle(secondaryText)
                             }
-                        }
+                            .frame(maxWidth: .infinity, alignment: .leading)
 
-                        if detail.hasFeelsLike {
-                            Picker("", selection: Binding(
-                                get: { state.settings.useFeelsLikeTemp },
-                                set: { store.setUseFeelsLikeTemp(enabled: $0) }
-                            )) {
-                                Text(s.weatherActualTemp).tag(false)
-                                Text(s.weatherFeelsLike).tag(true)
+                            if detail.hasFeelsLike {
+                                let isFeels = state.settings.useFeelsLikeTemp
+                                Button {
+                                    store.setUseFeelsLikeTemp(enabled: !isFeels)
+                                } label: {
+                                    HStack(spacing: 4) {
+                                        Image(systemName: "arrow.left.arrow.right")
+                                            .font(.system(size: 11, weight: .bold))
+                                        Text(isFeels ? s.weatherFeelsLike : s.weatherActualTemp)
+                                            .font(.system(size: 12, weight: .bold))
+                                            .lineLimit(1)
+                                    }
+                                    .foregroundStyle(isFeels ? Color.white : primaryText)
+                                    .padding(.horizontal, 10)
+                                    .frame(height: 32)
+                                    .background(
+                                        Capsule().fill(isFeels ? accent : Color.primary.opacity(isDark ? 0.11 : 0.07))
+                                    )
+                                    .overlay(
+                                        Capsule().strokeBorder(
+                                            isFeels ? accent : Color.primary.opacity(0.16),
+                                            lineWidth: 1
+                                        )
+                                    )
+                                }
+                                .buttonStyle(.plain)
+                                .fixedSize()
+                                .accessibilityLabel(s.weatherSwitchTempMode)
                             }
-                            .pickerStyle(.segmented)
                         }
 
                         let minT = Int(round(detail.minTempC))
@@ -1542,6 +1571,89 @@ private struct WeatherModalHeightKey: PreferenceKey {
     static var defaultValue: CGFloat = 620
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
         value = max(value, nextValue())
+    }
+}
+
+private struct WeatherAlertBannerView: View {
+    let alert: WeatherAlert
+    let isDark: Bool
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+        let (bgStart, bgEnd, borderCol, iconBg, iconTint, titleCol, chipBg, descCol): (Color, Color, Color, Color, Color, Color, Color, Color) = {
+            switch alert.severity {
+            case .extreme:
+                return (
+                    isDark ? Color(hex: 0xA855F7).opacity(0.24) : Color(hex: 0xF3E8FF),
+                    isDark ? Color(hex: 0xA855F7).opacity(0.24) : Color(hex: 0xF3E8FF),
+                    isDark ? Color(hex: 0xC084FC).opacity(0.50) : Color(hex: 0x9333EA).opacity(0.40),
+                    isDark ? Color(hex: 0x9333EA) : Color(hex: 0x7E22CE),
+                    Color.white,
+                    isDark ? Color(hex: 0xE9D5FF) : Color(hex: 0x581C87),
+                    isDark ? Color(hex: 0xC084FC).opacity(0.24) : Color(hex: 0x7E22CE).opacity(0.16),
+                    isDark ? Color(hex: 0xD8B4FE) : Color(hex: 0x6B21A8)
+                )
+            case .severe:
+                return (
+                    isDark ? Color(hex: 0xEF4444).opacity(0.22) : Color(hex: 0xFEE2E2),
+                    isDark ? Color(hex: 0xEF4444).opacity(0.22) : Color(hex: 0xFEE2E2),
+                    isDark ? Color(hex: 0xF87171).opacity(0.48) : Color(hex: 0xDC2626).opacity(0.38),
+                    isDark ? Color(hex: 0xEF4444) : Color(hex: 0xDC2626),
+                    Color.white,
+                    isDark ? Color(hex: 0xFECACA) : Color(hex: 0x991B1B),
+                    isDark ? Color(hex: 0xF87171).opacity(0.22) : Color(hex: 0xDC2626).opacity(0.15),
+                    isDark ? Color(hex: 0xFCA5A5) : Color(hex: 0x7F1D1D)
+                )
+            default:
+                return (
+                    isDark ? Color(hex: 0xF59E0B).opacity(0.24) : Color(hex: 0xFEF3C7),
+                    isDark ? Color(hex: 0xEA580C).opacity(0.22) : Color(hex: 0xFFEDD5),
+                    isDark ? Color(hex: 0xFBBF24).opacity(0.45) : Color(hex: 0xD97706).opacity(0.36),
+                    isDark ? Color(hex: 0xF59E0B) : Color(hex: 0xD97706),
+                    isDark ? Color(hex: 0x1C1917) : Color.white,
+                    isDark ? Color(hex: 0xFDE68A) : Color(hex: 0x92400E),
+                    isDark ? Color(hex: 0xFBBF24).opacity(0.20) : Color(hex: 0xD97706).opacity(0.16),
+                    isDark ? Color(hex: 0xFCD34D) : Color(hex: 0x78350F)
+                )
+            }
+        }()
+
+        HStack(alignment: .center, spacing: 11) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 13.5, weight: .bold))
+                .foregroundStyle(iconTint)
+                .frame(width: 30, height: 30)
+                .background(iconBg, in: Circle())
+
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .center, spacing: 8) {
+                    Text(alert.title)
+                        .font(.system(size: 13, weight: .heavy))
+                        .foregroundStyle(titleCol)
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
+                    Text(alert.severityLabel.uppercased())
+                        .font(.system(size: 9.5, weight: .heavy))
+                        .tracking(0.4)
+                        .foregroundStyle(titleCol)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(chipBg, in: Capsule())
+                }
+                Text(alert.detailText)
+                    .font(.system(size: 12, weight: .semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(descCol)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, 13)
+        .padding(.vertical, 10)
+        .background(
+            LinearGradient(colors: [bgStart, bgEnd], startPoint: .topLeading, endPoint: .bottomTrailing),
+            in: shape
+        )
+        .overlay(shape.strokeBorder(borderCol, lineWidth: 1))
     }
 }
 

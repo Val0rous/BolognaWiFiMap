@@ -2,11 +2,11 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import IconClose from "@/components/icons/IconClose.vue";
 import WeatherIcon from "./WeatherIcon.vue";
-import { intlLocale, t } from "@/i18n";
+import { intlLocale, t, type TranslationKey } from "@/i18n";
 import { settings } from "@/utils/settings";
 import { formatClockTimeAmPm, formatHourAmPm, formatHourClockAmPm } from "@/utils/utils";
 import { useSwipeDismiss } from "@/utils/useSwipeDismiss";
-import type { AqiLevel, DailyWeatherDetail } from "@/utils/weather";
+import type { AqiLevel, DailyWeatherDetail, WeatherAlert, WeatherAlertKind, WeatherAlertSeverity } from "@/utils/weather";
 
 const props = defineProps<{
   open: boolean;
@@ -74,6 +74,107 @@ const complementaryTempText = computed(() => {
 const activeAqiRating = computed(() =>
   props.detail ? aqiRatingLabel(props.detail.active.aqiLevel) : ""
 );
+
+function alertSeverityLabel(severity: WeatherAlertSeverity): string {
+  switch (severity) {
+    case "extreme":
+      return t("weather.alertExtreme");
+    case "severe":
+      return t("weather.alertSevere");
+    default:
+      return t("weather.alertModerate");
+  }
+}
+
+const ALERT_TITLE_KEYS: Record<WeatherAlertKind, Record<WeatherAlertSeverity, TranslationKey>> = {
+  heat: {
+    moderate: "weather.alertHeatModerate",
+    severe: "weather.alertHeatSevere",
+    extreme: "weather.alertHeatExtreme",
+  },
+  rain: {
+    moderate: "weather.alertRainModerate",
+    severe: "weather.alertRainSevere",
+    extreme: "weather.alertRainExtreme",
+  },
+  storm: {
+    moderate: "weather.alertStormModerate",
+    severe: "weather.alertStormSevere",
+    extreme: "weather.alertStormExtreme",
+  },
+  wind: {
+    moderate: "weather.alertWindModerate",
+    severe: "weather.alertWindSevere",
+    extreme: "weather.alertWindExtreme",
+  },
+  cold: {
+    moderate: "weather.alertColdModerate",
+    severe: "weather.alertColdSevere",
+    extreme: "weather.alertColdExtreme",
+  },
+  snow: {
+    moderate: "weather.alertSnowModerate",
+    severe: "weather.alertSnowSevere",
+    extreme: "weather.alertSnowExtreme",
+  },
+  aqi: {
+    moderate: "weather.alertAqiModerate",
+    severe: "weather.alertAqiSevere",
+    extreme: "weather.alertAqiExtreme",
+  },
+};
+
+function alertTitle(alert: WeatherAlert): string {
+  return t(ALERT_TITLE_KEYS[alert.kind][alert.severity]);
+}
+
+function alertSubtitle(alert: WeatherAlert): string {
+  const roundDeg = (v: number): string => {
+    const r = Math.round(v);
+    return `${Object.is(r, -0) ? 0 : r}°C`;
+  };
+  switch (alert.kind) {
+    case "heat":
+    case "cold": {
+      const base = roundDeg(alert.actualTempC);
+      return alert.feelsLikeC !== null
+        ? `${base} · ${t("weather.feelsLike")} ${roundDeg(alert.feelsLikeC)}`
+        : base;
+    }
+    case "rain": {
+      const parts: string[] = [];
+      if (alert.precipMm >= 0.5) parts.push(`${alert.precipMm.toFixed(1)} mm/h`);
+      if (alert.dayPrecipMm >= 0.5) {
+        parts.push(`${t("weather.dayTotal")} ${alert.dayPrecipMm.toFixed(1)} mm`);
+      }
+      return parts.join(" · ");
+    }
+    case "storm": {
+      const parts: string[] = [];
+      if (alert.precipMm >= 0.5) parts.push(`${alert.precipMm.toFixed(1)} mm/h`);
+      if (alert.windSpeedKmh !== null && alert.windSpeedKmh >= 15) {
+        parts.push(`${t("weather.wind")} ${alert.windSpeedKmh} km/h`);
+      }
+      return parts.length > 0 ? parts.join(" · ") : t("weather.storm");
+    }
+    case "snow": {
+      const parts: string[] = [];
+      if (alert.precipMm >= 0.2) parts.push(`${alert.precipMm.toFixed(1)} mm/h`);
+      if (alert.dayPrecipMm >= 0.5) {
+        parts.push(`${t("weather.dayTotal")} ${alert.dayPrecipMm.toFixed(1)} mm`);
+      }
+      return parts.length > 0 ? parts.join(" · ") : roundDeg(alert.actualTempC);
+    }
+    case "wind":
+      return `${t("weather.wind")} ${alert.windSpeedKmh ?? 0} km/h`;
+    case "aqi": {
+      const rating = aqiRatingLabel(alert.aqiLevel);
+      return rating
+        ? `${t("weather.aqiPrefix")} ${alert.aqi ?? 0} · ${rating}`
+        : `${t("weather.aqiPrefix")} ${alert.aqi ?? 0}`;
+    }
+  }
+}
 
 const aqiScaleFraction = computed(() => {
   const q = props.detail?.active.aqi;
@@ -148,6 +249,30 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
           </div>
 
           <div class="wm-body">
+            <!-- Derived severe-weather alert banners (yellow/orange moderate, red severe, purple extreme) -->
+            <div v-if="detail.alerts.length > 0" class="wm-alerts">
+              <div
+                v-for="alert in detail.alerts"
+                :key="alert.kind"
+                class="wm-alert-banner"
+                :class="`sev-${alert.severity}`"
+                role="status"
+              >
+                <span class="alert-icon-wrap" aria-hidden="true">
+                  <svg width="16" height="16" viewBox="0 -960 960 960" fill="currentColor">
+                    <path d="m40-120 440-760 440 760H40Zm138-80h604L480-720 178-200Zm302-40q17 0 28.5-11.5T520-280q0-17-11.5-28.5T480-320q-17 0-28.5 11.5T440-280q0 17 11.5 28.5T480-240Zm-40-120h80v-200h-80v200Z"/>
+                  </svg>
+                </span>
+                <div class="alert-text">
+                  <div class="alert-head-row">
+                    <strong class="alert-title">{{ alertTitle(alert) }}</strong>
+                    <span class="alert-level-chip">{{ alertSeverityLabel(alert.severity) }}</span>
+                  </div>
+                  <span class="alert-desc">{{ alertSubtitle(alert) }}</span>
+                </div>
+              </div>
+            </div>
+
             <!-- Hero current-hour weather summary card -->
             <div class="hero-card">
               <div class="hero-main">
@@ -158,29 +283,21 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
                     {{ activeCondition }}<template v-if="complementaryTempText"> · {{ complementaryTempText }}</template>
                   </span>
                 </div>
-              </div>
-
-              <!-- Actual | Feels like temperature toggle (persisted) -->
-              <div v-if="detail.hasFeelsLike" class="temp-mode-switch" role="radiogroup">
                 <button
+                  v-if="detail.hasFeelsLike"
                   type="button"
-                  role="radio"
-                  :aria-checked="!settings.useFeelsLikeTemp"
-                  class="temp-mode-btn"
-                  :class="{ active: !settings.useFeelsLikeTemp }"
-                  @click="settings.useFeelsLikeTemp = false"
-                >
-                  {{ t("weather.actualTemp") }}
-                </button>
-                <button
-                  type="button"
-                  role="radio"
+                  role="switch"
                   :aria-checked="settings.useFeelsLikeTemp"
-                  class="temp-mode-btn"
+                  :aria-label="t('weather.switchTempMode')"
+                  :title="t('weather.switchTempMode')"
+                  class="temp-mode-pill"
                   :class="{ active: settings.useFeelsLikeTemp }"
-                  @click="settings.useFeelsLikeTemp = true"
+                  @click="settings.useFeelsLikeTemp = !settings.useFeelsLikeTemp"
                 >
-                  {{ t("weather.feelsLike") }}
+                  <svg width="14" height="14" viewBox="0 -960 960 960" fill="currentColor" aria-hidden="true">
+                    <path d="M280-160 80-360l200-200 56 57-103 103h287v80H233l103 103-56 57Zm400-240-56-57 103-103H440v-80h287L624-743l56-57 200 200-200 200Z"/>
+                  </svg>
+                  <span>{{ settings.useFeelsLikeTemp ? t("weather.feelsLike") : t("weather.actualTemp") }}</span>
                 </button>
               </div>
 
@@ -449,6 +566,189 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
   gap: 12px;
 }
 
+.wm-alerts {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.wm-alert-banner {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 10px 13px;
+  border-radius: 18px;
+  border: 1px solid transparent;
+
+  &.sev-moderate {
+    background: linear-gradient(135deg, #fef3c7 0%, #ffedd5 100%);
+    border-color: rgba(217, 119, 6, 0.36);
+    color: #92400e;
+
+    .alert-icon-wrap {
+      background: #d97706;
+      color: #ffffff;
+    }
+
+    .alert-level-chip {
+      background: rgba(217, 119, 6, 0.16);
+      color: #92400e;
+    }
+
+    .alert-desc {
+      color: #78350f;
+    }
+
+    :global(html.dark) & {
+      background: linear-gradient(135deg, rgba(245, 158, 11, 0.24) 0%, rgba(234, 88, 12, 0.22) 100%);
+      border-color: rgba(251, 191, 36, 0.45);
+      color: #fde68a;
+
+      .alert-icon-wrap {
+        background: #f59e0b;
+        color: #1c1917;
+      }
+
+      .alert-level-chip {
+        background: rgba(251, 191, 36, 0.2);
+        color: #fde68a;
+      }
+
+      .alert-desc {
+        color: #fcd34d;
+      }
+    }
+  }
+
+  &.sev-severe {
+    background: #fee2e2;
+    border-color: rgba(220, 38, 38, 0.38);
+    color: #991b1b;
+
+    .alert-icon-wrap {
+      background: #dc2626;
+      color: #ffffff;
+    }
+
+    .alert-level-chip {
+      background: rgba(220, 38, 38, 0.15);
+      color: #991b1b;
+    }
+
+    .alert-desc {
+      color: #7f1d1d;
+    }
+
+    :global(html.dark) & {
+      background: rgba(239, 68, 68, 0.22);
+      border-color: rgba(248, 113, 113, 0.48);
+      color: #fecaca;
+
+      .alert-icon-wrap {
+        background: #ef4444;
+        color: #ffffff;
+      }
+
+      .alert-level-chip {
+        background: rgba(248, 113, 113, 0.22);
+        color: #fecaca;
+      }
+
+      .alert-desc {
+        color: #fca5a5;
+      }
+    }
+  }
+
+  &.sev-extreme {
+    background: #f3e8ff;
+    border-color: rgba(147, 51, 234, 0.4);
+    color: #581c87;
+
+    .alert-icon-wrap {
+      background: #7e22ce;
+      color: #ffffff;
+    }
+
+    .alert-level-chip {
+      background: rgba(126, 34, 206, 0.16);
+      color: #581c87;
+    }
+
+    .alert-desc {
+      color: #6b21a8;
+    }
+
+    :global(html.dark) & {
+      background: rgba(168, 85, 247, 0.24);
+      border-color: rgba(192, 132, 252, 0.5);
+      color: #e9d5ff;
+
+      .alert-icon-wrap {
+        background: #9333ea;
+        color: #ffffff;
+      }
+
+      .alert-level-chip {
+        background: rgba(192, 132, 252, 0.24);
+        color: #e9d5ff;
+      }
+
+      .alert-desc {
+        color: #d8b4fe;
+      }
+    }
+  }
+}
+
+.alert-icon-wrap {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.alert-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.alert-head-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.alert-title {
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+.alert-level-chip {
+  font-size: 10px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 2px 7px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.alert-desc {
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+}
+
 .hero-card {
   border-radius: 22px;
   background: var(--md-surface-container);
@@ -462,10 +762,12 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
 .hero-main {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 12px;
 }
 
 .hero-temp-block {
+  flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -481,37 +783,41 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
 }
 
 .hero-cond {
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--md-on-surface-variant);
 }
 
-.temp-mode-switch {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 3px;
-  padding: 3px;
+.temp-mode-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 32px;
+  padding: 0 11px;
   border-radius: 999px;
-  background: var(--md-surface-container-high);
   border: 1px solid var(--md-outline-variant);
-}
-
-.temp-mode-btn {
-  height: 30px;
-  border: none;
-  border-radius: 999px;
-  background: transparent;
-  color: var(--md-on-surface-variant);
+  background: var(--md-surface-container-high);
+  color: var(--md-on-surface);
   font-family: var(--font-sans);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
   cursor: pointer;
-  transition: background-color 150ms ease, color 150ms ease;
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease, transform 120ms ease;
+
+  &:hover {
+    border-color: var(--md-outline);
+  }
+
+  &:active {
+    transform: scale(0.96);
+  }
 
   &.active {
     background: var(--md-primary);
+    border-color: var(--md-primary);
     color: var(--md-on-primary);
-    font-weight: 700;
   }
 }
 
