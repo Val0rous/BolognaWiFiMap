@@ -19,6 +19,9 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -116,6 +119,22 @@ object MapDataBuilder {
             }
         }
 
+        val cosBolognaLat = cos(44.4949 * PI / 180.0)
+        fun computeZoneRadiusMeters(area: Area): Double {
+            if (area.coordinates.isEmpty()) return 44.0
+            var sum = 0.0
+            var count = 0
+            for (pt in area.coordinates) {
+                if (pt.size < 2) continue
+                val dy = (pt[0] - area.latitude) * 111_320.0
+                val dx = (pt[1] - area.longitude) * 111_320.0 * cosBolognaLat
+                sum += hypot(dx, dy)
+                count++
+            }
+            val mean = if (count > 0) sum / count else 44.0
+            return mean.coerceIn(22.0, 320.0)
+        }
+
         val pulses = ArrayList<ActiveZonePulse>()
         val features = buildJsonArray {
             for (area in areas) {
@@ -145,6 +164,7 @@ object MapDataBuilder {
                                         coord = LonLat(area.longitude, area.latitude),
                                         color = opts.fillColor,
                                         intensity = intensity,
+                                        radiusMeters = computeZoneRadiusMeters(area),
                                     )
                                 )
                             }
@@ -173,6 +193,7 @@ object MapDataBuilder {
                                         coord = LonLat(area.longitude, area.latitude),
                                         color = opts.fillColor,
                                         intensity = intensity,
+                                        radiusMeters = computeZoneRadiusMeters(area),
                                     )
                                 )
                             }
@@ -947,7 +968,9 @@ object MapDataBuilder {
     }
 
     /**
-     * Build a single animation frame's GeoJSON for Crowding glow or Attendance ripples.
+     * Build a single animation frame's GeoJSON for Crowding glow or Attendance ripples,
+     * emitting both compact city-view pixel `radius` and real-world `radius_m` (meters)
+     * matching Web's exact breathing & 1-2 ring ripple curves.
      */
     fun buildAmbientFrameGeoJson(
         pulses: List<ActiveZonePulse>,
@@ -961,19 +984,22 @@ object MapDataBuilder {
             for ((idx, pulse) in pulses.withIndex()) {
                 val offset = ((pulse.zoneId.hashCode() and 0x7FFFFFFF) % 1000) / 1000.0 + idx * 0.03
                 if (view == ViewType.Crowding) {
-                    val wave = 0.5 + 0.5 * sin((elapsedSeconds * 1.6 + offset * 6.283))
-                    val radius = 14.0 + pulse.intensity * 26.0 + wave * 8.0
-                    val opacity = (0.18 + pulse.intensity * 0.28 + wave * 0.12).coerceIn(0.1, 0.65)
+                    val periodSec = 3.6 - pulse.intensity * 1.8
+                    val phase = ((elapsedSeconds / periodSec) + offset) % 1.0
+                    val breathe = (sin(phase * 2.0 * PI) + 1.0) / 2.0
+                    val radius = 7.0 + pulse.intensity * 12.0 + breathe * (2.5 + pulse.intensity * 4.5)
+                    val radiusM = pulse.radiusMeters *
+                        (1.15 + 0.45 * pulse.intensity + breathe * (0.22 + 0.18 * pulse.intensity))
+                    val opacity = ((0.12 + pulse.intensity * 0.22) * (0.55 + 0.45 * breathe)).coerceIn(0.05, 0.55)
                     add(
                         buildJsonObject {
                             put("type", "Feature")
                             put("properties", buildJsonObject {
+                                put("kind", "glow")
                                 put("color", pulse.color)
                                 put("radius", radius)
+                                put("radius_m", (radiusM * 10.0).roundToInt() / 10.0)
                                 put("opacity", opacity)
-                                put("blur", 0.85)
-                                put("strokeWidth", 0.0)
-                                put("strokeOpacity", 0.0)
                             })
                             put("geometry", buildJsonObject {
                                 put("type", "Point")
@@ -985,30 +1011,41 @@ object MapDataBuilder {
                         }
                     )
                 } else {
-                    // Attendance: expanding concentric ripple rings
-                    val t = (elapsedSeconds * (0.35 + pulse.intensity * 0.25) + offset) % 1.0
-                    val radius = 8.0 + t * (22.0 + pulse.intensity * 26.0)
-                    val opacity = ((1.0 - t) * (0.45 + pulse.intensity * 0.35)).coerceIn(0.0, 0.8)
-                    add(
-                        buildJsonObject {
-                            put("type", "Feature")
-                            put("properties", buildJsonObject {
-                                put("color", pulse.color)
-                                put("radius", radius)
-                                put("opacity", 0.0)
-                                put("blur", 0.0)
-                                put("strokeWidth", 2.0)
-                                put("strokeOpacity", opacity)
-                            })
-                            put("geometry", buildJsonObject {
-                                put("type", "Point")
-                                put("coordinates", buildJsonArray {
-                                    add(JsonPrimitive(pulse.coord.lon))
-                                    add(JsonPrimitive(pulse.coord.lat))
+                    // Attendance: 1-2 smooth expanding concentric ripple rings radiating outward from zone centroids
+                    val periodSec = 3.4 - pulse.intensity * 1.4
+                    val ringCount = if (pulse.intensity > 0.55) 2 else 1
+                    val basePhase = ((elapsedSeconds / periodSec) + offset) % 1.0
+                    val minRadiusM = pulse.radiusMeters * 0.22
+                    val maxRadiusM = pulse.radiusMeters * (1.15 + 0.55 * pulse.intensity)
+                    val maxPx = 8.0 + pulse.intensity * 16.0
+
+                    for (r in 0 until ringCount) {
+                        val p = (basePhase + r.toDouble() / ringCount) % 1.0
+                        val eased = 1.0 - (1.0 - p) * (1.0 - p)
+                        val radius = 2.5 + eased * maxPx
+                        val radiusM = minRadiusM + eased * (maxRadiusM - minRadiusM)
+                        val fade = sin(p * PI) * (1.0 - p * 0.6)
+                        val opacity = max(0.0, fade * (0.28 + pulse.intensity * 0.48))
+                        add(
+                            buildJsonObject {
+                                put("type", "Feature")
+                                put("properties", buildJsonObject {
+                                    put("kind", "ripple")
+                                    put("color", pulse.color)
+                                    put("radius", radius)
+                                    put("radius_m", (radiusM * 10.0).roundToInt() / 10.0)
+                                    put("opacity", opacity)
                                 })
-                            })
-                        }
-                    )
+                                put("geometry", buildJsonObject {
+                                    put("type", "Point")
+                                    put("coordinates", buildJsonArray {
+                                        add(JsonPrimitive(pulse.coord.lon))
+                                        add(JsonPrimitive(pulse.coord.lat))
+                                    })
+                                })
+                            }
+                        )
+                    }
                 }
             }
         }

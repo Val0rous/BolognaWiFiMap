@@ -80,7 +80,7 @@ import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SevereCold
-import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Thunderstorm
 import androidx.compose.material.icons.rounded.WaterDrop
@@ -1785,7 +1785,7 @@ fun GuideAboutModal(
                 CenteredIconRow(Icons.Rounded.Groups, BolognaColors.onContainerFor(ViewType.Crowding, isDark), BolognaColors.containerFor(ViewType.Crowding, isDark), s.viewCrowding, s.crowdingDesc)
                 CenteredIconRow(footprintsIcon, BolognaColors.onContainerFor(ViewType.Attendance, isDark), BolognaColors.containerFor(ViewType.Attendance, isDark), s.viewAttendance, s.attendanceDesc)
                 CenteredIconRow(Icons.AutoMirrored.Rounded.DirectionsWalk, BolognaColors.onContainerFor(ViewType.Movements, isDark), BolognaColors.containerFor(ViewType.Movements, isDark), s.viewMovements, s.passengersDesc)
-                CenteredIconRow(Icons.Rounded.Speed, BolognaColors.onContainerFor(ViewType.Medians, isDark), BolognaColors.containerFor(ViewType.Medians, isDark), s.viewMedians, s.mediansDesc)
+                CenteredIconRow(Icons.Rounded.Timer, BolognaColors.onContainerFor(ViewType.Medians, isDark), BolognaColors.containerFor(ViewType.Medians, isDark), s.viewMedians, s.mediansDesc)
             }
 
             Spacer(Modifier.height(12.dp))

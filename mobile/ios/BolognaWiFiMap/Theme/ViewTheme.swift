@@ -45,7 +45,7 @@ enum ViewTheme {
         case .crowding: return "person.3.fill"
         case .attendance: return "shoeprints.fill"
         case .movements: return "figure.walk"
-        case .medians: return "speedometer"
+        case .medians: return "timer"
         default: return "map.fill"
         }
     }

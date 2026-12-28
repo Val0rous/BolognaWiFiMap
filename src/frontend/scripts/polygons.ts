@@ -190,6 +190,7 @@ export interface ActiveZonePulse {
   coord: [number, number];
   color: string;
   intensity: number; // 0..1
+  radiusMeters: number; // Characteristic polygon radius (meters) for real-world zoom scaling
 }
 
 export interface MovementFeatureProps {
@@ -407,6 +408,19 @@ export function buildAreasGeoJson(params: {
     }
   }
 
+  const cosBolognaLat = Math.cos((44.4949 * Math.PI) / 180);
+  const computeZoneRadiusMeters = (area: Area): number => {
+    if (!area.coordinates.length) return 44;
+    let sum = 0;
+    for (const [lat, lon] of area.coordinates) {
+      const dy = (lat - area.latitude) * 111_320;
+      const dx = (lon - area.longitude) * 111_320 * cosBolognaLat;
+      sum += Math.hypot(dx, dy);
+    }
+    const mean = sum / area.coordinates.length;
+    return Math.max(22, Math.min(320, Math.round(mean)));
+  };
+
   const pulses: ActiveZonePulse[] = [];
 
   const features: Feature<Polygon, AreaFeatureProps>[] = areas.map((area) => {
@@ -434,6 +448,7 @@ export function buildAreasGeoJson(params: {
             coord: [area.longitude, area.latitude],
             color: opts.fillColor,
             intensity,
+            radiusMeters: computeZoneRadiusMeters(area),
           });
         }
       } else {
@@ -458,6 +473,7 @@ export function buildAreasGeoJson(params: {
             coord: [area.longitude, area.latitude],
             color: opts.fillColor,
             intensity,
+            radiusMeters: computeZoneRadiusMeters(area),
           });
         }
       } else {

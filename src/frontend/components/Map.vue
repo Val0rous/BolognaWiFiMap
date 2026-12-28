@@ -624,13 +624,16 @@ function startAmbientLoop() {
         zonePhases.set(z.zoneId, phase);
 
         const breathe = (Math.sin(phase * Math.PI * 2) + 1) / 2;
+        const glowRadiusM =
+          z.radiusMeters * (1.15 + 0.45 * z.intensity + breathe * (0.22 + 0.18 * z.intensity));
 
         features.push({
           type: "Feature",
           properties: {
             kind: "glow",
             color: z.color,
-            radius: 10 + z.intensity * 22 + breathe * (5 + z.intensity * 8),
+            radius: 7 + z.intensity * 12 + breathe * (2.5 + z.intensity * 4.5),
+            radius_m: Math.round(glowRadiusM * 10) / 10,
             opacity: (0.12 + z.intensity * 0.22) * (0.55 + 0.45 * breathe),
           },
           geometry: { type: "Point", coordinates: z.coord },
@@ -656,10 +659,14 @@ function startAmbientLoop() {
         const phase = (prevPhase + dtMs / periodMs) % 1;
         zonePhases.set(z.zoneId, phase);
 
+        const minRadiusM = z.radiusMeters * 0.22;
+        const maxRadiusM = z.radiusMeters * (1.15 + 0.55 * z.intensity);
+
         for (let r = 0; r < ringCount; r++) {
           const p = (phase + r / ringCount) % 1;
           const eased = 1 - Math.pow(1 - p, 2);
-          const maxRadius = 10 + z.intensity * 24;
+          const maxRadius = 8 + z.intensity * 16;
+          const rippleRadiusM = minRadiusM + eased * (maxRadiusM - minRadiusM);
           const fade = Math.sin(p * Math.PI) * (1 - p * 0.6);
 
           features.push({
@@ -667,7 +674,8 @@ function startAmbientLoop() {
             properties: {
               kind: "ripple",
               color: z.color,
-              radius: 3 + eased * maxRadius,
+              radius: 2.5 + eased * maxRadius,
+              radius_m: Math.round(rippleRadiusM * 10) / 10,
               opacity: Math.max(0, fade * (0.28 + z.intensity * 0.48)),
             },
             geometry: { type: "Point", coordinates: z.coord },
@@ -797,7 +805,7 @@ function mountDataLayers(m: maplibregl.Map) {
     });
   }
 
-  // Crowding warm breathing glow (drawn softly beneath polygons/outlines)
+  // Crowding warm breathing glow (drawn softly beneath polygons/outlines, base-2 real-world zoom scaling)
   if (!m.getLayer("areas-crowding-glow")) {
     m.addLayer({
       id: "areas-crowding-glow",
@@ -807,16 +815,63 @@ function mountDataLayers(m: maplibregl.Map) {
       paint: {
         "circle-radius": [
           "interpolate",
-          ["linear"],
+          ["exponential", 2],
           ["zoom"],
+          10,
+          [
+            "case",
+            [">", ["coalesce", ["get", "radius_m"], 0], 0],
+            ["min", 14, ["max", ["*", ["get", "radius"], 0.24], ["*", ["get", "radius_m"], 0.0183]]],
+            ["*", ["get", "radius"], 0.24],
+          ],
+          11.5,
+          [
+            "case",
+            [">", ["coalesce", ["get", "radius_m"], 0], 0],
+            ["min", 28, ["max", ["*", ["get", "radius"], 0.52], ["*", ["get", "radius_m"], 0.0519]]],
+            ["*", ["get", "radius"], 0.52],
+          ],
           12.6,
-          ["get", "radius"],
-          16,
-          ["*", ["get", "radius"], 1.85],
+          [
+            "case",
+            [">", ["coalesce", ["get", "radius_m"], 0], 0],
+            ["min", 54, ["max", ["get", "radius"], ["*", ["get", "radius_m"], 0.1112]]],
+            ["get", "radius"],
+          ],
+          14.5,
+          [
+            "case",
+            [">", ["coalesce", ["get", "radius_m"], 0], 0],
+            ["min", 130, ["max", ["*", ["get", "radius"], 1.35], ["*", ["get", "radius_m"], 0.415]]],
+            ["*", ["get", "radius"], 1.35],
+          ],
+          16.5,
+          [
+            "case",
+            [">", ["coalesce", ["get", "radius_m"], 0], 0],
+            ["min", 210, ["*", ["get", "radius_m"], 1.66]],
+            ["*", ["get", "radius"], 1.8],
+          ],
+          18,
+          [
+            "case",
+            [">", ["coalesce", ["get", "radius_m"], 0], 0],
+            ["min", 260, ["*", ["get", "radius_m"], 4.695]],
+            ["*", ["get", "radius"], 2.3],
+          ],
+          19.5,
+          [
+            "case",
+            [">", ["coalesce", ["get", "radius_m"], 0], 0],
+            ["min", 300, ["*", ["get", "radius_m"], 13.28]],
+            ["*", ["get", "radius"], 2.8],
+          ],
         ],
         "circle-color": ["get", "color"],
         "circle-opacity": ["get", "opacity"],
         "circle-blur": 0.9,
+        "circle-pitch-alignment": "map",
+        "circle-pitch-scale": "map",
       },
     });
   }
@@ -893,7 +948,7 @@ function mountDataLayers(m: maplibregl.Map) {
     });
   }
 
-  // Attendance expanding ripple rings
+  // Attendance expanding ripple rings (base-2 real-world zoom scaling + zoom-scaled stroke)
   if (!m.getLayer("areas-attendance-ripples")) {
     m.addLayer({
       id: "areas-attendance-ripples",
@@ -903,17 +958,76 @@ function mountDataLayers(m: maplibregl.Map) {
       paint: {
         "circle-radius": [
           "interpolate",
-          ["linear"],
+          ["exponential", 2],
           ["zoom"],
+          10,
+          [
+            "case",
+            [">", ["coalesce", ["get", "radius_m"], 0], 0],
+            ["min", 12, ["max", ["*", ["get", "radius"], 0.24], ["*", ["get", "radius_m"], 0.0183]]],
+            ["*", ["get", "radius"], 0.24],
+          ],
+          11.5,
+          [
+            "case",
+            [">", ["coalesce", ["get", "radius_m"], 0], 0],
+            ["min", 24, ["max", ["*", ["get", "radius"], 0.52], ["*", ["get", "radius_m"], 0.0519]]],
+            ["*", ["get", "radius"], 0.52],
+          ],
           12.6,
-          ["get", "radius"],
-          16,
-          ["*", ["get", "radius"], 1.8],
+          [
+            "case",
+            [">", ["coalesce", ["get", "radius_m"], 0], 0],
+            ["min", 48, ["max", ["get", "radius"], ["*", ["get", "radius_m"], 0.1112]]],
+            ["get", "radius"],
+          ],
+          14.5,
+          [
+            "case",
+            [">", ["coalesce", ["get", "radius_m"], 0], 0],
+            ["min", 120, ["max", ["*", ["get", "radius"], 1.25], ["*", ["get", "radius_m"], 0.415]]],
+            ["*", ["get", "radius"], 1.25],
+          ],
+          16.5,
+          [
+            "case",
+            [">", ["coalesce", ["get", "radius_m"], 0], 0],
+            ["min", 195, ["*", ["get", "radius_m"], 1.66]],
+            ["*", ["get", "radius"], 1.7],
+          ],
+          18,
+          [
+            "case",
+            [">", ["coalesce", ["get", "radius_m"], 0], 0],
+            ["min", 245, ["*", ["get", "radius_m"], 4.695]],
+            ["*", ["get", "radius"], 2.2],
+          ],
+          19.5,
+          [
+            "case",
+            [">", ["coalesce", ["get", "radius_m"], 0], 0],
+            ["min", 280, ["*", ["get", "radius_m"], 13.28]],
+            ["*", ["get", "radius"], 2.6],
+          ],
         ],
         "circle-color": "transparent",
         "circle-stroke-color": ["get", "color"],
-        "circle-stroke-width": 1.6,
+        "circle-stroke-width": [
+          "interpolate",
+          ["linear"],
+          ["zoom"],
+          10,
+          1.0,
+          12.6,
+          1.5,
+          16,
+          2.2,
+          19.5,
+          3.0,
+        ],
         "circle-stroke-opacity": ["get", "opacity"],
+        "circle-pitch-alignment": "map",
+        "circle-pitch-scale": "map",
       },
     });
   }

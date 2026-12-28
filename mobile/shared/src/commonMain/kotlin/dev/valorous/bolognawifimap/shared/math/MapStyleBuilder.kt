@@ -33,7 +33,8 @@ object MapStyleBuilder {
     const val LAYER_AREAS_SELECTED_LINE = "bologna-areas-selected-line"
     const val LAYER_MOVEMENTS_LINE = "bologna-movements-line"
     const val LAYER_MOVEMENTS_SELECTED_LINE = "bologna-movements-selected-line"
-    const val LAYER_AMBIENT_CIRCLE = "bologna-ambient-circle"
+    const val LAYER_CROWDING_GLOW = "areas-crowding-glow"
+    const val LAYER_ATTENDANCE_RIPPLES = "areas-attendance-ripples"
     const val LAYER_PACKETS_CIRCLE = "bologna-packets-circle"
 
     private val EMPTY_GEOJSON = buildJsonObject {
@@ -256,6 +257,26 @@ object MapStyleBuilder {
         val selectedOutline = if (dark) "#ffffff" else "#111827"
         val layers = ArrayList<JsonObject>()
 
+        // 0. Crowding warm breathing glow (drawn softly beneath polygons/outlines, base-2 real-world zoom scaling)
+        layers.add(buildJsonObject {
+            put("id", LAYER_CROWDING_GLOW)
+            put("type", "circle")
+            put("source", AMBIENT_SOURCE)
+            put("filter", buildJsonArray {
+                add(JsonPrimitive("=="))
+                add(buildJsonArray { add(JsonPrimitive("get")); add(JsonPrimitive("kind")) })
+                add(JsonPrimitive("glow"))
+            })
+            put("paint", buildJsonObject {
+                put("circle-color", buildJsonArray { add(JsonPrimitive("get")); add(JsonPrimitive("color")) })
+                put("circle-radius", buildAmbientRadiusExpr(isGlow = true))
+                put("circle-opacity", buildJsonArray { add(JsonPrimitive("get")); add(JsonPrimitive("opacity")) })
+                put("circle-blur", 0.9)
+                put("circle-pitch-alignment", "map")
+                put("circle-pitch-scale", "map")
+            })
+        })
+
         // 1. Area polygons (2D flat fill OR 3D Living Skyline extrusion)
         if (!is3d) {
             layers.add(buildJsonObject {
@@ -314,19 +335,37 @@ object MapStyleBuilder {
             })
         })
 
-        // 4. Ambient Crowding glow & Attendance ripples
+        // 4. Attendance expanding ripple rings (above polygon borders, base-2 real-world zoom scaling)
         layers.add(buildJsonObject {
-            put("id", LAYER_AMBIENT_CIRCLE)
+            put("id", LAYER_ATTENDANCE_RIPPLES)
             put("type", "circle")
             put("source", AMBIENT_SOURCE)
+            put("filter", buildJsonArray {
+                add(JsonPrimitive("=="))
+                add(buildJsonArray { add(JsonPrimitive("get")); add(JsonPrimitive("kind")) })
+                add(JsonPrimitive("ripple"))
+            })
             put("paint", buildJsonObject {
-                put("circle-color", buildJsonArray { add(JsonPrimitive("get")); add(JsonPrimitive("color")) })
-                put("circle-radius", buildJsonArray { add(JsonPrimitive("get")); add(JsonPrimitive("radius")) })
-                put("circle-opacity", buildJsonArray { add(JsonPrimitive("get")); add(JsonPrimitive("opacity")) })
-                put("circle-blur", buildJsonArray { add(JsonPrimitive("get")); add(JsonPrimitive("blur")) })
+                put("circle-color", "rgba(0, 0, 0, 0)")
+                put("circle-opacity", 0.0)
+                put("circle-radius", buildAmbientRadiusExpr(isGlow = false))
                 put("circle-stroke-color", buildJsonArray { add(JsonPrimitive("get")); add(JsonPrimitive("color")) })
-                put("circle-stroke-width", buildJsonArray { add(JsonPrimitive("get")); add(JsonPrimitive("strokeWidth")) })
-                put("circle-stroke-opacity", buildJsonArray { add(JsonPrimitive("get")); add(JsonPrimitive("strokeOpacity")) })
+                put("circle-stroke-width", buildJsonArray {
+                    add(JsonPrimitive("interpolate"))
+                    add(buildJsonArray { add(JsonPrimitive("linear")) })
+                    add(buildJsonArray { add(JsonPrimitive("zoom")) })
+                    add(JsonPrimitive(10.0))
+                    add(JsonPrimitive(1.0))
+                    add(JsonPrimitive(12.6))
+                    add(JsonPrimitive(1.5))
+                    add(JsonPrimitive(16.0))
+                    add(JsonPrimitive(2.2))
+                    add(JsonPrimitive(19.5))
+                    add(JsonPrimitive(3.0))
+                })
+                put("circle-stroke-opacity", buildJsonArray { add(JsonPrimitive("get")); add(JsonPrimitive("opacity")) })
+                put("circle-pitch-alignment", "map")
+                put("circle-pitch-scale", "map")
             })
         })
 
@@ -409,6 +448,91 @@ object MapStyleBuilder {
         })
 
         return layers
+    }
+
+    /**
+     * Exponential base-2 zoom-interpolated radius for Crowding glow (`isGlow = true`)
+     * and Attendance ripple rings (`isGlow = false`), matching Bologna's real-world
+     * meters-per-pixel scale (`radius_m`) with compact low-zoom readability floors and
+     * high-zoom GPU fill-rate caps (1:1 parity with Web).
+     */
+    private fun buildAmbientRadiusExpr(isGlow: Boolean): JsonArray {
+        val getRadius = buildJsonArray { add(JsonPrimitive("get")); add(JsonPrimitive("radius")) }
+        val getRadiusM = buildJsonArray {
+            add(JsonPrimitive("coalesce"))
+            add(buildJsonArray { add(JsonPrimitive("get")); add(JsonPrimitive("radius_m")) })
+            add(JsonPrimitive(0))
+        }
+        val hasRealScale = buildJsonArray {
+            add(JsonPrimitive(">"))
+            add(getRadiusM)
+            add(JsonPrimitive(0))
+        }
+        fun scaledStd(mult: Double): JsonArray =
+            if (mult == 1.0) getRadius else buildJsonArray {
+                add(JsonPrimitive("*")); add(getRadius); add(JsonPrimitive(mult))
+            }
+        fun realPx(pxPerMeter: Double): JsonArray = buildJsonArray {
+            add(JsonPrimitive("*")); add(getRadiusM); add(JsonPrimitive(pxPerMeter))
+        }
+        fun cappedRealWithFloor(pxPerMeter: Double, stdMult: Double, maxPx: Double): JsonArray = buildJsonArray {
+            add(JsonPrimitive("min"))
+            add(JsonPrimitive(maxPx))
+            add(buildJsonArray { add(JsonPrimitive("max")); add(scaledStd(stdMult)); add(realPx(pxPerMeter)) })
+        }
+        fun cappedReal(pxPerMeter: Double, maxPx: Double): JsonArray = buildJsonArray {
+            add(JsonPrimitive("min"))
+            add(JsonPrimitive(maxPx))
+            add(realPx(pxPerMeter))
+        }
+        fun stopExpr(realExpr: JsonArray, stdExpr: JsonArray): JsonArray = buildJsonArray {
+            add(JsonPrimitive("case"))
+            add(hasRealScale)
+            add(realExpr)
+            add(stdExpr)
+        }
+
+        val midMult = if (isGlow) 1.35 else 1.25
+        return buildJsonArray {
+            add(JsonPrimitive("interpolate"))
+            add(buildJsonArray { add(JsonPrimitive("exponential")); add(JsonPrimitive(2)) })
+            add(buildJsonArray { add(JsonPrimitive("zoom")) })
+            add(JsonPrimitive(10.0))
+            add(stopExpr(
+                cappedRealWithFloor(0.0183, 0.24, if (isGlow) 14.0 else 12.0),
+                scaledStd(0.24),
+            ))
+            add(JsonPrimitive(11.5))
+            add(stopExpr(
+                cappedRealWithFloor(0.0519, 0.52, if (isGlow) 28.0 else 24.0),
+                scaledStd(0.52),
+            ))
+            add(JsonPrimitive(12.6))
+            add(stopExpr(
+                cappedRealWithFloor(0.1112, 1.0, if (isGlow) 54.0 else 48.0),
+                scaledStd(1.0),
+            ))
+            add(JsonPrimitive(14.5))
+            add(stopExpr(
+                cappedRealWithFloor(0.415, midMult, if (isGlow) 130.0 else 120.0),
+                scaledStd(midMult),
+            ))
+            add(JsonPrimitive(16.5))
+            add(stopExpr(
+                cappedReal(1.66, if (isGlow) 210.0 else 195.0),
+                scaledStd(if (isGlow) 1.8 else 1.7),
+            ))
+            add(JsonPrimitive(18.0))
+            add(stopExpr(
+                cappedReal(4.695, if (isGlow) 260.0 else 245.0),
+                scaledStd(if (isGlow) 2.3 else 2.2),
+            ))
+            add(JsonPrimitive(19.5))
+            add(stopExpr(
+                cappedReal(13.28, if (isGlow) 300.0 else 280.0),
+                scaledStd(if (isGlow) 2.8 else 2.6),
+            ))
+        }
     }
 
     /**

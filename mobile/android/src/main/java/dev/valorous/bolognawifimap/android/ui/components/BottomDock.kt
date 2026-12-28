@@ -31,7 +31,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Map
-import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -164,7 +164,7 @@ fun BottomDock(
                         ViewType.Crowding -> Icons.Rounded.Groups
                         ViewType.Attendance -> footprintsIcon
                         ViewType.Movements -> Icons.AutoMirrored.Rounded.DirectionsWalk
-                        ViewType.Medians -> Icons.Rounded.Speed
+                        ViewType.Medians -> Icons.Rounded.Timer
                         ViewType.Areas -> Icons.Rounded.Map
                     }
                 }

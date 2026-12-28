@@ -364,6 +364,7 @@ data class ActiveZonePulse(
     val coord: LonLat,
     val color: String,
     val intensity: Double,
+    val radiusMeters: Double = 44.0,
 )
 
 data class ResolvedStreetPolyline(

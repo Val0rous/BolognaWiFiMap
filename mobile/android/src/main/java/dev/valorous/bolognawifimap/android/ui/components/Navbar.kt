@@ -19,7 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Map
-import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -78,7 +78,7 @@ fun Navbar(
                     ViewType.Crowding -> Icons.Rounded.Groups
                     ViewType.Attendance -> footprintsIcon
                     ViewType.Movements -> Icons.AutoMirrored.Rounded.DirectionsWalk
-                    ViewType.Medians -> Icons.Rounded.Speed
+                    ViewType.Medians -> Icons.Rounded.Timer
                 }
                 val selected = view == activeView
                 val container = BolognaColors.containerFor(view, isDark)

@@ -801,7 +801,7 @@ struct GuideAboutSheet: View {
                             centeredRow("person.3.fill", ViewTheme.accent(for: .crowding, dark: isDark), ViewTheme.container(for: .crowding, dark: isDark), s.viewCrowding, s.crowdingDesc)
                             centeredRow("shoeprints.fill", ViewTheme.accent(for: .attendance, dark: isDark), ViewTheme.container(for: .attendance, dark: isDark), s.viewAttendance, s.attendanceDesc)
                             centeredRow("figure.walk", ViewTheme.accent(for: .movements, dark: isDark), ViewTheme.container(for: .movements, dark: isDark), s.viewMovements, s.passengersDesc)
-                            centeredRow("speedometer", ViewTheme.accent(for: .medians, dark: isDark), ViewTheme.container(for: .medians, dark: isDark), s.viewMedians, s.mediansDesc)
+                            centeredRow("timer", ViewTheme.accent(for: .medians, dark: isDark), ViewTheme.container(for: .medians, dark: isDark), s.viewMedians, s.mediansDesc)
                         }
 
                         modalCard(heading: s.controlsTitle) {
