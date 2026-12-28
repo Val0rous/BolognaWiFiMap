@@ -331,7 +331,7 @@ export function fetchWeekdayZoneProfiles(): Promise<WeekdayZonesPayload | null> 
   const fallbackUrl = "/api/yearly?weekday=zones";
   return deduplicateInFlight<WeekdayZonesPayload | null>(fallbackUrl, async () => {
     const cached = await readCachedJson<WeekdayZonesPayload>(fallbackUrl);
-    if (cached && Object.keys(cached.zones ?? {}).length > 0) return cached;
+    if (cached && cached.city !== undefined && Object.keys(cached.zones ?? {}).length > 0) return cached;
 
     try {
       const result = await fetchStatsWithFallback<WeekdayZonesPayload>(

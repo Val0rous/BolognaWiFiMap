@@ -1393,7 +1393,10 @@ const hourlyRibbonData = computed<{
         ? attendance.value
         : crowding.value;
 
-  const cachedDates = Object.keys(sourceCache).sort();
+  const cachedDates =
+    !selMov && view.value === View.Areas
+      ? Array.from(new Set([...Object.keys(crowding.value), ...Object.keys(attendance.value)])).sort()
+      : Object.keys(sourceCache).sort();
   const rawPoints: { epochMs: number; value: number }[] = [];
   let peak = 0;
 
@@ -1689,14 +1692,25 @@ const hourlyRibbonData = computed<{
       for (let dow = 0; dow < 7; dow++) {
         const sums = new Array<number>(24).fill(0);
         for (const zp of zones) {
-          const row =
-            view.value === View.Attendance
-              ? zp.a[dow]
-              : view.value === View.Movements
-                ? zp.f[dow]
-                : zp.c[dow];
-          if (!row) continue;
-          for (let h = 0; h < 24; h++) sums[h] = (sums[h] ?? 0) + (row[h] ?? 0);
+          if (view.value === View.Areas) {
+            const cRow = zp.c[dow];
+            const aRow = zp.a[dow];
+            for (let h = 0; h < 24; h++) {
+              sums[h] =
+                (sums[h] ?? 0) +
+                0.5 * ((cRow?.[h] ?? 0) / AREA_SCALE_REF.Crowding) +
+                0.5 * ((aRow?.[h] ?? 0) / AREA_SCALE_REF.Attendance);
+            }
+          } else {
+            const row =
+              view.value === View.Attendance
+                ? zp.a[dow]
+                : view.value === View.Movements
+                  ? zp.f[dow]
+                  : zp.c[dow];
+            if (!row) continue;
+            for (let h = 0; h < 24; h++) sums[h] = (sums[h] ?? 0) + (row[h] ?? 0);
+          }
         }
         rawBaseline[dow] = sums;
         for (let h = 0; h < 24; h++) {

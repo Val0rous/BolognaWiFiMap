@@ -299,7 +299,7 @@ class BolognaApiClient(
     suspend fun fetchWeekdayZoneProfiles(): WeekdayZonesPayload? {
         val key = "/api/yearly?weekday=zones"
         return deduplicated(key) {
-            readCache(key, WeekdayZonesPayload.serializer())?.takeIf { it.zones.isNotEmpty() }?.let { return@deduplicated it }
+            readCache(key, WeekdayZonesPayload.serializer())?.takeIf { it.city != null && it.zones.isNotEmpty() }?.let { return@deduplicated it }
 
             val result = fetchStatsWithFallback(
                 r2Path = "profiles/weekday_zones.json",

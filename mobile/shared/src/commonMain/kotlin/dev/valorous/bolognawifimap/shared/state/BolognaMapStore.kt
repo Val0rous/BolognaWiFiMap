@@ -2357,13 +2357,22 @@ class BolognaMapStore(
                     for (dow in 0 until 7) {
                         val row = DoubleArray(24)
                         for (zp in zones) {
-                            val src = when (s.view) {
-                                ViewType.Attendance -> zp.a.getOrNull(dow)
-                                ViewType.Movements -> zp.f.getOrNull(dow)
-                                else -> zp.c.getOrNull(dow)
-                            } ?: continue
-                            for (h in 0 until minOf(24, src.size)) {
-                                row[h] += maxOf(0.0, src[h])
+                            if (s.view == ViewType.Areas) {
+                                val cSrc = zp.c.getOrNull(dow)
+                                val aSrc = zp.a.getOrNull(dow)
+                                for (h in 0 until 24) {
+                                    row[h] += 0.5 * (maxOf(0.0, cSrc?.getOrNull(h) ?: 0.0) / crowdRef) +
+                                        0.5 * (maxOf(0.0, aSrc?.getOrNull(h) ?: 0.0) / attRef)
+                                }
+                            } else {
+                                val src = when (s.view) {
+                                    ViewType.Attendance -> zp.a.getOrNull(dow)
+                                    ViewType.Movements -> zp.f.getOrNull(dow)
+                                    else -> zp.c.getOrNull(dow)
+                                } ?: continue
+                                for (h in 0 until minOf(24, src.size)) {
+                                    row[h] += maxOf(0.0, src[h])
+                                }
                             }
                         }
                         rawBaseline[dow] = row
