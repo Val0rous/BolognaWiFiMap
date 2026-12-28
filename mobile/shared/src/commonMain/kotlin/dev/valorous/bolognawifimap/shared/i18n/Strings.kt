@@ -102,8 +102,6 @@ abstract class AppStrings {
     abstract val languageDesc: String
     abstract val use24HourTimeLabel: String
     abstract val use24HourTimeDesc: String
-    abstract val showFeelsLikeTildeLabel: String
-    abstract val showFeelsLikeTildeDesc: String
     abstract val dataModeLabel: String
     abstract val dataModeDesc: String
     abstract val rawHourly: String
@@ -263,27 +261,13 @@ abstract class AppStrings {
     abstract val weatherAlertModerate: String
     abstract val weatherAlertSevere: String
     abstract val weatherAlertExtreme: String
-    abstract val weatherAlertHeatModerate: String
-    abstract val weatherAlertHeatSevere: String
-    abstract val weatherAlertHeatExtreme: String
-    abstract val weatherAlertRainModerate: String
-    abstract val weatherAlertRainSevere: String
-    abstract val weatherAlertRainExtreme: String
-    abstract val weatherAlertStormModerate: String
-    abstract val weatherAlertStormSevere: String
-    abstract val weatherAlertStormExtreme: String
-    abstract val weatherAlertWindModerate: String
-    abstract val weatherAlertWindSevere: String
-    abstract val weatherAlertWindExtreme: String
-    abstract val weatherAlertColdModerate: String
-    abstract val weatherAlertColdSevere: String
-    abstract val weatherAlertColdExtreme: String
-    abstract val weatherAlertSnowModerate: String
-    abstract val weatherAlertSnowSevere: String
-    abstract val weatherAlertSnowExtreme: String
-    abstract val weatherAlertAqiModerate: String
-    abstract val weatherAlertAqiSevere: String
-    abstract val weatherAlertAqiExtreme: String
+    abstract val weatherAlertHeat: String
+    abstract val weatherAlertRain: String
+    abstract val weatherAlertStorm: String
+    abstract val weatherAlertWind: String
+    abstract val weatherAlertCold: String
+    abstract val weatherAlertSnow: String
+    abstract val weatherAlertAqi: String
     abstract val shareButton: String
     abstract val shareMapTooltip: String
     abstract val shareDetailsTooltip: String
@@ -373,42 +357,14 @@ abstract class AppStrings {
         WeatherAlertSeverity.Extreme -> weatherAlertExtreme
     }
 
-    fun weatherAlertTitle(kind: WeatherAlertKind, severity: WeatherAlertSeverity): String = when (kind) {
-        WeatherAlertKind.Heat -> when (severity) {
-            WeatherAlertSeverity.Moderate -> weatherAlertHeatModerate
-            WeatherAlertSeverity.Severe -> weatherAlertHeatSevere
-            WeatherAlertSeverity.Extreme -> weatherAlertHeatExtreme
-        }
-        WeatherAlertKind.Rain -> when (severity) {
-            WeatherAlertSeverity.Moderate -> weatherAlertRainModerate
-            WeatherAlertSeverity.Severe -> weatherAlertRainSevere
-            WeatherAlertSeverity.Extreme -> weatherAlertRainExtreme
-        }
-        WeatherAlertKind.Storm -> when (severity) {
-            WeatherAlertSeverity.Moderate -> weatherAlertStormModerate
-            WeatherAlertSeverity.Severe -> weatherAlertStormSevere
-            WeatherAlertSeverity.Extreme -> weatherAlertStormExtreme
-        }
-        WeatherAlertKind.Wind -> when (severity) {
-            WeatherAlertSeverity.Moderate -> weatherAlertWindModerate
-            WeatherAlertSeverity.Severe -> weatherAlertWindSevere
-            WeatherAlertSeverity.Extreme -> weatherAlertWindExtreme
-        }
-        WeatherAlertKind.Cold -> when (severity) {
-            WeatherAlertSeverity.Moderate -> weatherAlertColdModerate
-            WeatherAlertSeverity.Severe -> weatherAlertColdSevere
-            WeatherAlertSeverity.Extreme -> weatherAlertColdExtreme
-        }
-        WeatherAlertKind.Snow -> when (severity) {
-            WeatherAlertSeverity.Moderate -> weatherAlertSnowModerate
-            WeatherAlertSeverity.Severe -> weatherAlertSnowSevere
-            WeatherAlertSeverity.Extreme -> weatherAlertSnowExtreme
-        }
-        WeatherAlertKind.Aqi -> when (severity) {
-            WeatherAlertSeverity.Moderate -> weatherAlertAqiModerate
-            WeatherAlertSeverity.Severe -> weatherAlertAqiSevere
-            WeatherAlertSeverity.Extreme -> weatherAlertAqiExtreme
-        }
+    fun weatherAlertTitle(kind: WeatherAlertKind): String = when (kind) {
+        WeatherAlertKind.Heat -> weatherAlertHeat
+        WeatherAlertKind.Rain -> weatherAlertRain
+        WeatherAlertKind.Storm -> weatherAlertStorm
+        WeatherAlertKind.Wind -> weatherAlertWind
+        WeatherAlertKind.Cold -> weatherAlertCold
+        WeatherAlertKind.Snow -> weatherAlertSnow
+        WeatherAlertKind.Aqi -> weatherAlertAqi
     }
 
     fun formatDisplayDate(isoDate: String): String {
@@ -514,8 +470,6 @@ object Strings {
         override val languageDesc = "Defaults to your device language"
         override val use24HourTimeLabel = "24-hour time"
         override val use24HourTimeDesc = "Show 24-hour times (14:00) instead of 12-hour format (2 PM)"
-        override val showFeelsLikeTildeLabel = "Mark feels-like temperature"
-        override val showFeelsLikeTildeDesc = "Prefix feels-like temperature with ~ on weather badges (e.g. ~39°C)"
         override val dataModeLabel = "Data transitions"
         override val dataModeDesc = "Interpolate smoothly minute-by-minute between hours or show raw hourly values"
         override val rawHourly = "Raw hourly"
@@ -673,27 +627,13 @@ object Strings {
         override val weatherAlertModerate = "Moderate"
         override val weatherAlertSevere = "Severe"
         override val weatherAlertExtreme = "Extreme"
-        override val weatherAlertHeatModerate = "Heat advisory"
-        override val weatherAlertHeatSevere = "Heatwave"
-        override val weatherAlertHeatExtreme = "Extreme heat"
-        override val weatherAlertRainModerate = "Heavy rain"
-        override val weatherAlertRainSevere = "Severe rainfall"
-        override val weatherAlertRainExtreme = "Extreme rainfall"
-        override val weatherAlertStormModerate = "Thunderstorm"
-        override val weatherAlertStormSevere = "Severe storm"
-        override val weatherAlertStormExtreme = "Extreme storm"
-        override val weatherAlertWindModerate = "Strong wind"
-        override val weatherAlertWindSevere = "Severe wind"
-        override val weatherAlertWindExtreme = "Extreme wind"
-        override val weatherAlertColdModerate = "Freeze advisory"
-        override val weatherAlertColdSevere = "Severe freeze"
-        override val weatherAlertColdExtreme = "Extreme cold"
-        override val weatherAlertSnowModerate = "Snowfall"
-        override val weatherAlertSnowSevere = "Heavy snow"
-        override val weatherAlertSnowExtreme = "Extreme snow"
-        override val weatherAlertAqiModerate = "Poor air quality"
-        override val weatherAlertAqiSevere = "Very poor air quality"
-        override val weatherAlertAqiExtreme = "Hazardous air quality"
+        override val weatherAlertHeat = "Heat alert"
+        override val weatherAlertRain = "Rain alert"
+        override val weatherAlertStorm = "Storm alert"
+        override val weatherAlertWind = "Wind alert"
+        override val weatherAlertCold = "Cold alert"
+        override val weatherAlertSnow = "Snow alert"
+        override val weatherAlertAqi = "Air quality alert"
         override val shareButton = "Share"
         override val shareMapTooltip = "Share current map view"
         override val shareDetailsTooltip = "Share link"
@@ -811,8 +751,6 @@ object Strings {
         override val languageDesc = "Segue automaticamente la lingua del dispositivo"
         override val use24HourTimeLabel = "Formato 24 ore"
         override val use24HourTimeDesc = "Mostra l'orario a 24 ore (14:00) invece del formato a 12 ore (2 PM)"
-        override val showFeelsLikeTildeLabel = "Indica temperatura percepita"
-        override val showFeelsLikeTildeDesc = "Mostra ~ davanti alla temperatura percepita nei badge meteo (es. ~39°C)"
         override val dataModeLabel = "Transizioni dati"
         override val dataModeDesc = "Interpola fluidamente minuto per minuto oppure mostra i valori orari grezzi"
         override val rawHourly = "Orari grezzi"
@@ -970,27 +908,13 @@ object Strings {
         override val weatherAlertModerate = "Moderata"
         override val weatherAlertSevere = "Forte"
         override val weatherAlertExtreme = "Estrema"
-        override val weatherAlertHeatModerate = "Caldo intenso"
-        override val weatherAlertHeatSevere = "Ondata di calore"
-        override val weatherAlertHeatExtreme = "Caldo estremo"
-        override val weatherAlertRainModerate = "Pioggia intensa"
-        override val weatherAlertRainSevere = "Forte nubifragio"
-        override val weatherAlertRainExtreme = "Pioggia estrema"
-        override val weatherAlertStormModerate = "Temporale"
-        override val weatherAlertStormSevere = "Forte temporale"
-        override val weatherAlertStormExtreme = "Temporale estremo"
-        override val weatherAlertWindModerate = "Vento forte"
-        override val weatherAlertWindSevere = "Vento molto forte"
-        override val weatherAlertWindExtreme = "Vento estremo"
-        override val weatherAlertColdModerate = "Gelo"
-        override val weatherAlertColdSevere = "Gelo intenso"
-        override val weatherAlertColdExtreme = "Freddo estremo"
-        override val weatherAlertSnowModerate = "Nevicata"
-        override val weatherAlertSnowSevere = "Forte nevicata"
-        override val weatherAlertSnowExtreme = "Nevicata estrema"
-        override val weatherAlertAqiModerate = "Aria scarsa"
-        override val weatherAlertAqiSevere = "Aria molto scarsa"
-        override val weatherAlertAqiExtreme = "Aria pessima"
+        override val weatherAlertHeat = "Allerta caldo"
+        override val weatherAlertRain = "Allerta pioggia"
+        override val weatherAlertStorm = "Allerta temporali"
+        override val weatherAlertWind = "Allerta vento"
+        override val weatherAlertCold = "Allerta gelo"
+        override val weatherAlertSnow = "Allerta neve"
+        override val weatherAlertAqi = "Allerta qualità aria"
         override val shareButton = "Condividi"
         override val shareMapTooltip = "Condividi vista mappa"
         override val shareDetailsTooltip = "Condividi link"

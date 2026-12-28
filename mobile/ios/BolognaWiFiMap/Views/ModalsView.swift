@@ -550,20 +550,6 @@ struct SettingsSheet: View {
                         .tint(accent)
                     }
 
-                    // 1c. Mark feels-like temperature (~) toggle
-                    modalCard(heading: nil) {
-                        Toggle(isOn: Binding(
-                            get: { cfg.showFeelsLikeTilde },
-                            set: { store.setShowFeelsLikeTilde(enabled: $0) }
-                        )) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(s.showFeelsLikeTildeLabel).font(.system(size: 13.5, weight: .bold))
-                                Text(s.showFeelsLikeTildeDesc).font(.caption).foregroundStyle(.secondary)
-                            }
-                        }
-                        .tint(accent)
-                    }
-
                     // 2. Appearance
                     settingSquircleCard(title: s.themeLabel, desc: s.themeDesc) {
                         IconSegmentedControl(
@@ -1618,9 +1604,22 @@ private struct WeatherAlertBannerView: View {
             }
         }()
 
+        let symbolName: String = {
+            switch alert.kind {
+            case .heat: return "thermometer.high"
+            case .rain: return "drop.fill"
+            case .storm: return "cloud.bolt.rain.fill"
+            case .wind: return "wind"
+            case .cold: return "thermometer.snowflake"
+            case .snow: return "snowflake"
+            case .aqi: return "facemask.fill"
+            default: return "exclamationmark.triangle.fill"
+            }
+        }()
+
         HStack(alignment: .center, spacing: 11) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .font(.system(size: 13.5, weight: .bold))
+            Image(systemName: symbolName)
+                .font(.system(size: 14, weight: .bold))
                 .foregroundStyle(iconTint)
                 .frame(width: 30, height: 30)
                 .background(iconBg, in: Circle())

@@ -319,7 +319,6 @@ data class AppSettings(
     val locale: AppLocale? = null, // null = follow device language
     val use24HourTime: Boolean? = null, // null = follow device 12/24h setting
     val useFeelsLikeTemp: Boolean = false,
-    val showFeelsLikeTilde: Boolean = true,
     val mapStyle: MapStyleType = MapStyleType.Default,
     val dataMode: DataDisplayMode = DataDisplayMode.Interpolated,
     val timeScrubMode: TimeScrubMode = TimeScrubMode.Continuous,

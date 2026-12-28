@@ -86,46 +86,36 @@ function alertSeverityLabel(severity: WeatherAlertSeverity): string {
   }
 }
 
-const ALERT_TITLE_KEYS: Record<WeatherAlertKind, Record<WeatherAlertSeverity, TranslationKey>> = {
-  heat: {
-    moderate: "weather.alertHeatModerate",
-    severe: "weather.alertHeatSevere",
-    extreme: "weather.alertHeatExtreme",
-  },
-  rain: {
-    moderate: "weather.alertRainModerate",
-    severe: "weather.alertRainSevere",
-    extreme: "weather.alertRainExtreme",
-  },
-  storm: {
-    moderate: "weather.alertStormModerate",
-    severe: "weather.alertStormSevere",
-    extreme: "weather.alertStormExtreme",
-  },
-  wind: {
-    moderate: "weather.alertWindModerate",
-    severe: "weather.alertWindSevere",
-    extreme: "weather.alertWindExtreme",
-  },
-  cold: {
-    moderate: "weather.alertColdModerate",
-    severe: "weather.alertColdSevere",
-    extreme: "weather.alertColdExtreme",
-  },
-  snow: {
-    moderate: "weather.alertSnowModerate",
-    severe: "weather.alertSnowSevere",
-    extreme: "weather.alertSnowExtreme",
-  },
-  aqi: {
-    moderate: "weather.alertAqiModerate",
-    severe: "weather.alertAqiSevere",
-    extreme: "weather.alertAqiExtreme",
-  },
+const ALERT_TITLE_KEYS: Record<WeatherAlertKind, TranslationKey> = {
+  heat: "weather.alertHeat",
+  rain: "weather.alertRain",
+  storm: "weather.alertStorm",
+  wind: "weather.alertWind",
+  cold: "weather.alertCold",
+  snow: "weather.alertSnow",
+  aqi: "weather.alertAqi",
+};
+
+/** Official Google Material Symbols (`0 -960 960 960`) icon paths per weather advisory kind */
+const ALERT_ICON_PATHS: Record<WeatherAlertKind, string> = {
+  // device_thermostat
+  heat: "M480-120q-83 0-141.5-58.5T280-320q0-48 21-89.5t59-70.5v-240q0-50 35-85t85-35q50 0 85 35t35 85v240q38 29 59 70.5t21 89.5q0 83-58.5 141.5T480-120Zm-40-440h80v-40h-40v-40h40v-80q0-17-11.5-28.5T480-760q-17 0-28.5 11.5T440-720v160Z",
+  // water_drop
+  rain: "M480-80q-137 0-228.5-94T160-408q0-100 79.5-217.5T480-880q161 137 240.5 254.5T800-408q0 140-91.5 234T480-80Z",
+  // thunderstorm
+  storm: "M240-360q-83 0-141.5-58.5T40-560q0-75 49-131t122-67q31-67 93-104.5T440-900q99 0 171.5 64T696-676q67 6 115.5 55T860-500q0 58-41 99t-99 41H240Zm188 320 40-140h-96l92-140h108l-56 100h96L428-40Z",
+  // air
+  wind: "M460-160q-50 0-85-35t-35-85h80q0 17 11.5 28.5T460-240q17 0 28.5-11.5T500-280q0-17-11.5-28.5T460-320H80v-80h380q50 0 85 35t35 85q0 50-35 85t-85 35ZM80-560v-80h540q26 0 43-17t17-43q0-26-17-43t-43-17q-26 0-43 17t-17 43h-80q0-59 40.5-99.5T620-840q59 0 99.5 40.5T760-700q0 59-40.5 99.5T620-560H80Zm660 320v-80q26 0 43-17t17-43q0-26-17-43t-43-17H80v-80h660q59 0 99.5 40.5T880-380q0 59-40.5 99.5T740-240Z",
+  // severe_cold
+  cold: "M440-80v-166L310-118l-56-56 186-186v-80h-80L174-254l-56-56 128-130H80v-80h166L118-650l56-56 186 186h80v-80L254-786l56-56 130 128v-166h80v166l130-128 56 56-186 186v80h80v80h-80v80l186 186-56 56-130-128v166h-80Zm320-440v-280h80v280h-80Zm0 120v-80h80v80h-80Z",
+  // ac_unit
+  snow: "M440-80v-166L310-118l-56-56 186-186v-80h-80L174-254l-56-56 128-130H80v-80h166L118-650l56-56 186 186h80v-80L254-786l56-56 130 128v-166h80v166l130-128 56 56-186 186v80h80l186-186 56 56-128 130h166v80H714l128 130-56 56-186-186h-80v80l186 186-56 56-130-128v166h-80Z",
+  // masks
+  aqi: "M240-200q-75 0-127.5-46.5T60-360v-160q0-50 35-85t85-35h60v-80q0-33 23.5-56.5T320-800h320q33 0 56.5 23.5T720-720v80h60q50 0 85 35t35 85v160q0 67-52.5 113.5T720-200H240Zm0-80v-280h-60q-17 0-28.5 11.5T140-520v160q0 33 27 56.5T240-280Zm480 0q46 0 73-23.5t27-56.5v-160q0-17-11.5-28.5T780-560h-60v280Zm-320-120h160v-80H400v80Zm0-160h160v-80H400v80Z",
 };
 
 function alertTitle(alert: WeatherAlert): string {
-  return t(ALERT_TITLE_KEYS[alert.kind][alert.severity]);
+  return t(ALERT_TITLE_KEYS[alert.kind]);
 }
 
 function alertSubtitle(alert: WeatherAlert): string {
@@ -259,8 +249,8 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
                 role="status"
               >
                 <span class="alert-icon-wrap" aria-hidden="true">
-                  <svg width="16" height="16" viewBox="0 -960 960 960" fill="currentColor">
-                    <path d="m40-120 440-760 440 760H40Zm138-80h604L480-720 178-200Zm302-40q17 0 28.5-11.5T520-280q0-17-11.5-28.5T480-320q-17 0-28.5 11.5T440-280q0 17 11.5 28.5T480-240Zm-40-120h80v-200h-80v200Z"/>
+                  <svg width="17" height="17" viewBox="0 -960 960 960" fill="currentColor" fill-rule="evenodd">
+                    <path :d="ALERT_ICON_PATHS[alert.kind]" />
                   </svg>
                 </span>
                 <div class="alert-text">

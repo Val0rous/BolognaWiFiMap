@@ -108,23 +108,6 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
               </span>
             </button>
 
-            <!-- Feels-like temperature ~ prefix toggle -->
-            <button
-              type="button"
-              role="switch"
-              :aria-checked="settings.showFeelsLikeTilde"
-              class="setting-row"
-              @click="settings.showFeelsLikeTilde = !settings.showFeelsLikeTilde"
-            >
-              <div class="setting-copy">
-                <span class="setting-title">{{ t("settings.showFeelsLikeTilde") }}</span>
-                <span class="setting-desc">{{ t("settings.showFeelsLikeTildeDesc") }}</span>
-              </div>
-              <span class="m3e-switch" :class="{ checked: settings.showFeelsLikeTilde }">
-                <span class="m3e-thumb" />
-              </span>
-            </button>
-
             <!-- Appearance: Auto / Light / Dark -->
             <div class="setting-block">
               <div class="setting-copy">

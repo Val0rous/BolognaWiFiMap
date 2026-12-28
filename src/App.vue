@@ -488,8 +488,7 @@ const activeWeather = computed(() =>
     hour.value,
     minute.value,
     settings.dataMode === "interpolated",
-    settings.useFeelsLikeTemp,
-    settings.showFeelsLikeTilde
+    settings.useFeelsLikeTemp
   )
 );
 
@@ -500,8 +499,7 @@ const activeWeatherDetail = computed(() =>
     hour.value,
     minute.value,
     settings.dataMode === "interpolated",
-    settings.useFeelsLikeTemp,
-    settings.showFeelsLikeTilde
+    settings.useFeelsLikeTemp
   )
 );
 

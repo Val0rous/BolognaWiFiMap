@@ -76,7 +76,7 @@ export interface ActiveWeatherSample {
   category: WeatherCategory;
   /** i18n key under `weather.*` */
   labelKey: WeatherLabelKey;
-  /** Formatted compact temperature (e.g. "11°C", or "~39°C" in feels-like mode when marked) */
+  /** Formatted compact temperature (e.g. "11°C") */
   tempLabel: string;
   /** Formatted actual air temperature (e.g. "33°C") */
   actualTempLabel: string;
@@ -146,8 +146,7 @@ export function sampleActiveWeather(
   hour: number,
   minute: number,
   interpolated: boolean,
-  useFeelsLike = false,
-  showFeelsLikeTilde = true
+  useFeelsLike = false
 ): ActiveWeatherSample | null {
   const year = Number.parseInt(date.slice(0, 4), 10);
   if (!Number.isInteger(year)) return null;
@@ -225,9 +224,7 @@ export function sampleActiveWeather(
   const tempC = isFeelsLike ? feelsLikeC! : actualTempC;
   const actualTempLabel = fmtDegC(actualTempC);
   const feelsLikeLabel = feelsLikeC !== null ? fmtDegC(feelsLikeC) : null;
-  const tempLabel = isFeelsLike
-    ? `${showFeelsLikeTilde ? "~" : ""}${fmtDegC(tempC)}`
-    : actualTempLabel;
+  const tempLabel = isFeelsLike ? fmtDegC(tempC) : actualTempLabel;
 
   const humidity =
     humidRaw !== null && Number.isFinite(humidRaw)
@@ -425,8 +422,7 @@ export function buildDailyWeatherDetail(
   hour: number,
   minute: number,
   interpolated: boolean,
-  useFeelsLike = false,
-  showFeelsLikeTilde = true
+  useFeelsLike = false
 ): DailyWeatherDetail | null {
   const active = sampleActiveWeather(
     weatherByYear,
@@ -434,8 +430,7 @@ export function buildDailyWeatherDetail(
     hour,
     minute,
     interpolated,
-    useFeelsLike,
-    showFeelsLikeTilde
+    useFeelsLike
   );
   if (!active) return null;
   const year = Number.parseInt(date.slice(0, 4), 10);

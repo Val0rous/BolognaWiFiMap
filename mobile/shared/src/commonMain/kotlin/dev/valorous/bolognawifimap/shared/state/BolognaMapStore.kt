@@ -266,11 +266,7 @@ data class BolognaUiState(
         val displayTempC = if (isFeelsLike) feelsLikeC else actualTempC
         val actualTempLabel = "${actualTempC.roundToInt()}°C"
         val feelsLikeLabel = feelsLikeC?.let { "${it.roundToInt()}°C" }
-        val tempLabel = if (isFeelsLike) {
-            "${if (settings.showFeelsLikeTilde) "~" else ""}${displayTempC.roundToInt()}°C"
-        } else {
-            actualTempLabel
-        }
+        val tempLabel = "${displayTempC.roundToInt()}°C"
         val humidityVal = humidRaw?.takeIf { it.isFinite() }?.roundToInt()?.coerceIn(0, 100) ?: -1
         val windVal = windRaw?.takeIf { it.isFinite() }?.roundToInt()?.coerceAtLeast(0) ?: -1
         val precipTenths = (precipMm * 10.0).roundToInt()
@@ -433,7 +429,7 @@ data class BolognaUiState(
             alerts += WeatherAlert(
                 kind = kind,
                 severity = severity,
-                title = strings.weatherAlertTitle(kind, severity),
+                title = strings.weatherAlertTitle(kind),
                 severityLabel = strings.weatherAlertSeverityLabel(severity),
                 detailText = desc,
             )
@@ -1225,7 +1221,6 @@ class BolognaMapStore(
     fun setLocale(locale: AppLocale?) = updateSettings { it.copy(locale = locale) }
     fun setUse24HourTime(enabled: Boolean) = updateSettings { it.copy(use24HourTime = enabled) }
     fun setUseFeelsLikeTemp(enabled: Boolean) = updateSettings { it.copy(useFeelsLikeTemp = enabled) }
-    fun setShowFeelsLikeTilde(enabled: Boolean) = updateSettings { it.copy(showFeelsLikeTilde = enabled) }
     fun setDataMode(mode: DataDisplayMode) = updateSettings { it.copy(dataMode = mode) }
     fun setTimeScrubMode(mode: TimeScrubMode) = updateSettings { it.copy(timeScrubMode = mode) }
     fun setMovementPathMode(mode: MovementPathMode) = updateSettings { it.copy(movementPathMode = mode) }

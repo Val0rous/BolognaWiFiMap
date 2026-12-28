@@ -50,6 +50,8 @@ import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.ShowChart
 import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.rounded.AcUnit
+import androidx.compose.material.icons.rounded.Air
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.CalendarMonth
@@ -61,6 +63,7 @@ import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Contrast
 import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.DeviceThermostat
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Gesture
 import androidx.compose.material.icons.rounded.Groups
@@ -71,13 +74,15 @@ import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.LinearScale
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Map
+import androidx.compose.material.icons.rounded.Masks
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Percent
 import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SevereCold
 import androidx.compose.material.icons.rounded.SwapHoriz
-import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material.icons.rounded.Thunderstorm
 import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.Button
@@ -149,6 +154,7 @@ import dev.valorous.bolognawifimap.shared.model.NotableMoments
 import dev.valorous.bolognawifimap.shared.model.ThemeMode
 import dev.valorous.bolognawifimap.shared.model.TimeScrubMode
 import dev.valorous.bolognawifimap.shared.model.ViewType
+import dev.valorous.bolognawifimap.shared.model.WeatherAlertKind
 import dev.valorous.bolognawifimap.shared.model.WeatherAlertSeverity
 import dev.valorous.bolognawifimap.shared.platform.PlatformContext
 import dev.valorous.bolognawifimap.shared.state.BolognaMapStore
@@ -1552,25 +1558,6 @@ fun SettingsModal(
                 }
             }
 
-            // 1c. Mark feels-like temperature (~) toggle
-            M3eCard {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                        Text(s.showFeelsLikeTildeLabel, fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-                        Text(s.showFeelsLikeTildeDesc, fontSize = 12.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Switch(
-                        checked = cfg.showFeelsLikeTilde,
-                        onCheckedChange = { store.setShowFeelsLikeTilde(it) },
-                        colors = SwitchDefaults.colors(checkedTrackColor = accent),
-                    )
-                }
-            }
-
             // 2. Appearance
             SettingCard(s.themeLabel, s.themeDesc) {
                 SegmentedPillRow(
@@ -2238,6 +2225,15 @@ fun WeatherModal(
                             .border(1.dp, borderCol, alertShape)
                             .padding(horizontal = 13.dp, vertical = 10.dp),
                     ) {
+                        val alertIcon = when (alert.kind) {
+                            WeatherAlertKind.Heat -> Icons.Rounded.DeviceThermostat
+                            WeatherAlertKind.Rain -> Icons.Rounded.WaterDrop
+                            WeatherAlertKind.Storm -> Icons.Rounded.Thunderstorm
+                            WeatherAlertKind.Wind -> Icons.Rounded.Air
+                            WeatherAlertKind.Cold -> Icons.Rounded.SevereCold
+                            WeatherAlertKind.Snow -> Icons.Rounded.AcUnit
+                            WeatherAlertKind.Aqi -> Icons.Rounded.Masks
+                        }
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
@@ -2246,10 +2242,10 @@ fun WeatherModal(
                                 .background(iconBg),
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.Warning,
+                                imageVector = alertIcon,
                                 contentDescription = null,
                                 tint = iconTint,
-                                modifier = Modifier.size(16.dp),
+                                modifier = Modifier.size(17.dp),
                             )
                         }
                         Column(
