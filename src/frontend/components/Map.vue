@@ -28,7 +28,12 @@ import {
   type SelectedMovement,
 } from "@/scripts/polygons";
 import {
+  overviewAreaOptionsFactory,
+  overviewPathOptionsFactory,
+} from "@/scripts/mapOptionsFactory";
+import {
   evaluatePolyline,
+  getStreetRoute,
   getStreetRoutePolyline,
   loadStreetRoutes,
   streetRoutes,
@@ -36,6 +41,7 @@ import {
 import {
   calculateDate,
   formatDurationSeconds,
+  haversineDistanceMeters,
   sampleHourlyMedian,
   sampleHourlyValue,
 } from "@/utils/utils";
@@ -107,6 +113,7 @@ type HoverTarget =
       toId: string;
       value: number;
       medianSec?: number;
+      speedKmh?: number;
       x: number;
       y: number;
     };
@@ -132,6 +139,13 @@ const hoverTooltip = computed(() => {
     const fromName = areaById.value.get(target.fromId)?.zone_name ?? target.fromId;
     const toName = areaById.value.get(target.toId)?.zone_name ?? target.toId;
     const streetTitle = target.streetName || t("popup.unnamedStreet");
+    const spdKmh = target.speedKmh ?? 0;
+    const spdStr =
+      spdKmh > 0
+        ? spdKmh < 10
+          ? `${spdKmh.toFixed(1)} km/h`
+          : `${Math.round(spdKmh)} km/h`
+        : "";
     const badge =
       props.view === View.Medians
         ? target.value > 0
@@ -140,9 +154,17 @@ const hoverTooltip = computed(() => {
         : `${target.value}`;
     const detail =
       props.view === View.Medians
-        ? `${fromName} → ${toName}`
-        : props.view === View.Areas && (target.medianSec ?? 0) > 0
-          ? `${formatDurationSeconds(target.medianSec!)} · ${fromName} → ${toName}`
+        ? spdStr
+          ? `${spdStr} · ${fromName} → ${toName}`
+          : `${fromName} → ${toName}`
+        : props.view === View.Areas
+          ? [
+              (target.medianSec ?? 0) > 0 ? formatDurationSeconds(target.medianSec!) : "",
+              spdStr,
+              `${fromName} → ${toName}`,
+            ]
+              .filter(Boolean)
+              .join(" · ")
           : `${t("popup.corridorFlow")} · ${fromName} → ${toName}`;
 
     return {
@@ -153,7 +175,7 @@ const hoverTooltip = computed(() => {
         props.view === View.Medians
           ? "var(--view-medians)"
           : props.view === View.Areas
-            ? "var(--view-areas)"
+            ? overviewPathOptionsFactory(target.value, spdKmh).color
             : "var(--view-movements)",
       x: clampedX,
       y: clampedY,
@@ -162,8 +184,10 @@ const hoverTooltip = computed(() => {
   }
 
   if (target.kind === "movement") {
-    const fromName = areaById.value.get(target.fromId)?.zone_name ?? target.fromId;
-    const toName = areaById.value.get(target.toId)?.zone_name ?? target.toId;
+    const fromAreaObj = areaById.value.get(target.fromId);
+    const toAreaObj = areaById.value.get(target.toId);
+    const fromName = fromAreaObj?.zone_name ?? target.fromId;
+    const toName = toAreaObj?.zone_name ?? target.toId;
     const passVal = sampleHourlyValue(
       props.movements[props.date]?.[target.fromId]?.[target.toId],
       props.hour,
@@ -180,17 +204,44 @@ const hoverTooltip = computed(() => {
     );
     const pass = Number.isFinite(passVal) && passVal > 0 ? Math.round(passVal) : 0;
     const med = Number.isFinite(medVal) && medVal > 0 ? Math.round(medVal) : 0;
+    const routeDistM =
+      (streetRoutes.value
+        ? getStreetRoute(target.fromId, target.toId, streetRoutes.value)?.distMeters
+        : undefined) ??
+      (fromAreaObj && toAreaObj
+        ? haversineDistanceMeters(
+            fromAreaObj.latitude,
+            fromAreaObj.longitude,
+            toAreaObj.latitude,
+            toAreaObj.longitude
+          )
+        : 0);
+    const movSpeedKmh = routeDistM > 0 && med > 0 ? (routeDistM / med) * 3.6 : 0;
+    const spdStr =
+      movSpeedKmh > 0
+        ? movSpeedKmh < 10
+          ? `${movSpeedKmh.toFixed(1)} km/h`
+          : `${Math.round(movSpeedKmh)} km/h`
+        : "";
 
     let badge = "";
     let detail = "";
     if (props.view === View.Medians) {
       badge = med > 0 ? formatDurationSeconds(med) : t("sheet.noData");
-      detail = pass > 0 ? `${pass} ${t("sheet.passengers").toLowerCase()}` : "";
+      detail = [spdStr, pass > 0 ? `${pass} ${t("sheet.passengers").toLowerCase()}` : ""]
+        .filter(Boolean)
+        .join(" · ");
     } else {
       badge = pass > 0 ? `${pass}` : t("sheet.noData");
       detail =
         pass > 0
-          ? `${t("sheet.passengers").toLowerCase()}${med > 0 ? ` · ${formatDurationSeconds(med)}` : ""}`
+          ? [
+              t("sheet.passengers").toLowerCase(),
+              med > 0 ? formatDurationSeconds(med) : "",
+              props.view === View.Areas ? spdStr : "",
+            ]
+              .filter(Boolean)
+              .join(" · ")
           : "";
     }
 
@@ -202,7 +253,7 @@ const hoverTooltip = computed(() => {
         props.view === View.Medians
           ? "var(--view-medians)"
           : props.view === View.Areas
-            ? "var(--view-areas)"
+            ? overviewPathOptionsFactory(pass, movSpeedKmh).color
             : "var(--view-movements)",
       x: clampedX,
       y: clampedY,
@@ -315,7 +366,7 @@ const hoverTooltip = computed(() => {
       detail = t("sheet.avgTrip");
     }
   } else {
-    accent = "var(--view-areas)";
+    accent = overviewAreaOptionsFactory(crowd, att).color;
     const daily = props.movements[props.date];
     const nextDay = nextDate ? props.movements[nextDate] : undefined;
     let inflow = 0;
@@ -1805,6 +1856,7 @@ onMounted(() => {
               toId,
               value: Number(hit.properties["value"] ?? 0),
               medianSec: Number(hit.properties["median_sec"] ?? 0),
+              speedKmh: Number(hit.properties["speed_kmh"] ?? 0),
               x: e.point.x,
               y: e.point.y,
             };
@@ -1924,6 +1976,7 @@ onMounted(() => {
                   toId,
                   value: Number(hit.properties["value"] ?? 0),
                   medianSec: Number(hit.properties["median_sec"] ?? 0),
+                  speedKmh: Number(hit.properties["speed_kmh"] ?? 0),
                   x: px,
                   y: tipY,
                 };

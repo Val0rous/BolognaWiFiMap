@@ -41,11 +41,7 @@ object ColorScale {
         0xE91E63, 0xD81B60, 0xC2185B, 0xAD1457, 0x880E4F,
     )
 
-    private val blueShades = intArrayOf(
-        0xE3F2FD, 0xBBDEFB, 0x90CAF9, 0x64B5F6, 0x42A5F5,
-        0x2196F3, 0x1E88E5, 0x1976D2, 0x1565C0, 0x0D47A1,
-    )
-    private val overviewLines = intArrayOf(0x00E5FF, 0x40C4FF, 0xE040FB, 0xF50057)
+    private val overviewLines = intArrayOf(0x651FFF, 0x7C4DFF, 0xE040FB, 0xF50057)
 
     private val orangeLines = intArrayOf(0xFFD180, 0xFFAB40, 0xFF9100, 0xFF6D00)
     private val redLines = intArrayOf(0xFF8A80, 0xFF5252, 0xFF1744, 0xD50000)
@@ -72,11 +68,15 @@ object ColorScale {
     private fun hexByte(v: Double): String =
         v.roundToInt().coerceIn(0, 255).toString(16).padStart(2, '0').uppercase()
 
-    private fun interpolateRamp(stops: IntArray, t: Double): String {
-        if (stops.isEmpty()) return GRAY_500
+    private fun interpolateRampRgb(stops: IntArray, t: Double): Triple<Double, Double, Double> {
+        if (stops.isEmpty()) return Triple(158.0, 158.0, 158.0)
         if (stops.size == 1) {
             val c = stops[0]
-            return "#${hexByte(((c shr 16) and 0xFF).toDouble())}${hexByte(((c shr 8) and 0xFF).toDouble())}${hexByte((c and 0xFF).toDouble())}"
+            return Triple(
+                ((c shr 16) and 0xFF).toDouble(),
+                ((c shr 8) and 0xFF).toDouble(),
+                (c and 0xFF).toDouble(),
+            )
         }
         val clamped = t.coerceIn(0.0, 1.0)
         val scaled = clamped * (stops.size - 1)
@@ -91,10 +91,34 @@ object ColorScale {
         val r1 = (c1 shr 16) and 0xFF
         val g1 = (c1 shr 8) and 0xFF
         val b1 = c1 and 0xFF
-        val r = r0 + (r1 - r0) * frac
-        val g = g0 + (g1 - g0) * frac
-        val b = b0 + (b1 - b0) * frac
-        return "#${hexByte(r)}${hexByte(g)}${hexByte(b)}"
+        return Triple(
+            r0 + (r1 - r0) * frac,
+            g0 + (g1 - g0) * frac,
+            b0 + (b1 - b0) * frac,
+        )
+    }
+
+    private fun rgbToHex(rgb: Triple<Double, Double, Double>): String =
+        "#${hexByte(rgb.first)}${hexByte(rgb.second)}${hexByte(rgb.third)}"
+
+    private fun interpolateRamp(stops: IntArray, t: Double): String {
+        if (stops.isEmpty()) return GRAY_500
+        return rgbToHex(interpolateRampRgb(stops, t))
+    }
+
+    private fun blendRgb(
+        a: Triple<Double, Double, Double>,
+        b: Triple<Double, Double, Double>,
+        mix: Double,
+    ): String {
+        val m = mix.coerceIn(0.0, 1.0)
+        return rgbToHex(
+            Triple(
+                a.first + (b.first - a.first) * m,
+                a.second + (b.second - a.second) * m,
+                a.third + (b.third - a.third) * m,
+            )
+        )
     }
 
     private fun weightFor(view: ViewType, value: Double): Double {
@@ -125,10 +149,10 @@ object ColorScale {
     fun optionsFor(view: ViewType, value: Double, isPolyline: Boolean = false): MapStyleOptions {
         if (view == ViewType.Areas) {
             return MapStyleOptions(
-                color = BLUE_600,
-                fillColor = BLUE_600,
-                fillOpacity = if (isPolyline) 1.0 else 0.5,
-                weight = 1.5,
+                color = GRAY_500,
+                fillColor = GRAY_500,
+                fillOpacity = if (isPolyline) 1.0 else 0.3,
+                weight = if (isPolyline) 1.5 else 1.2,
             )
         }
         if (!value.isFinite() || value <= 0.0) {
@@ -203,11 +227,29 @@ object ColorScale {
     }
 
     /**
-     * Generates Blue 50..900 polygon styling for Overview (`ViewType.Areas`) from a blended
-     * Crowding + Attendance presence ratio (`0..1+`, where 1.0 = p99.5 historical presence).
+     * Normalize estimated urban travel speed (`km/h`) across Bologna's real O-D distribution
+     * (`p05 ≈ 1.5 km/h` slow stroll/congestion -> `p50 ≈ 6.7 km/h` -> `p95 ≈ 20+ km/h` fast transit)
+     * onto a smooth `0..1` score (0 = slow or missing, 1 = fast).
      */
-    fun overviewAreaOptions(presenceRatio: Double): MapStyleOptions {
-        if (!presenceRatio.isFinite() || presenceRatio <= 0.0) {
+    fun normalizeSpeedKmh(speedKmh: Double): Double {
+        if (!speedKmh.isFinite() || speedKmh <= 0.0) return 0.0
+        val clamped = ((speedKmh - 1.5) / 18.5).coerceIn(0.0, 1.0)
+        return sqrt(clamped)
+    }
+
+    /**
+     * Generates Crowding (Orange) -> Attendance (Red) polygon styling for Overview (`ViewType.Areas`):
+     * - Brightness, 2D opacity, and 3D height reflect total normalized presence `(c/1800 + a/1200) / 2`
+     * - Hue compares normalized Crowding vs. normalized Attendance (`attShare = aNorm / (cNorm + aNorm)`):
+     *   - Crowding stronger (`attShare <= 0.45`): pure Crowding Yellow/Orange (`Orange 50..900`)
+     *   - Neck-and-neck (`attShare ≈ 0.50`): warm Orange-Coral blend
+     *   - Attendance stronger (`attShare >= 0.58`): progressively shifts to pure Attendance Red (`Red 50..900`)
+     */
+    fun overviewAreaOptions(crowding: Double, attendance: Double): MapStyleOptions {
+        val cNorm = if (crowding.isFinite() && crowding > 0.0) crowding / MaxValues.CROWDING_AREA_REF else 0.0
+        val aNorm = if (attendance.isFinite() && attendance > 0.0) attendance / MaxValues.ATTENDANCE_AREA_REF else 0.0
+        val totalNorm = cNorm + aNorm
+        if (totalNorm <= 0.0) {
             return MapStyleOptions(
                 color = GRAY_500,
                 fillColor = GRAY_500,
@@ -215,9 +257,24 @@ object ColorScale {
                 weight = 1.2,
             )
         }
+
+        val presenceRatio = totalNorm / 2.0
         val pseudoLog = sqrt(min(1.0, presenceRatio))
-        val fillShade = interpolateRamp(blueShades, pseudoLog)
-        val strokeShade = interpolateRamp(blueShades, maxOf(0.25, pseudoLog))
+        val strokeT = maxOf(0.25, pseudoLog)
+        val attShare = aNorm / totalNorm
+        val mix = ((attShare - 0.45) / 0.13).coerceIn(0.0, 1.0)
+
+        val fillShade = blendRgb(
+            interpolateRampRgb(orangeShades, pseudoLog),
+            interpolateRampRgb(redShades, pseudoLog),
+            mix,
+        )
+        val strokeShade = blendRgb(
+            interpolateRampRgb(orangeShades, strokeT),
+            interpolateRampRgb(redShades, strokeT),
+            mix,
+        )
+
         return MapStyleOptions(
             color = strokeShade,
             fillColor = fillShade,
@@ -229,21 +286,34 @@ object ColorScale {
     /**
      * Generates multivariate O-D path styling for Overview (`ViewType.Areas`):
      * - Width (`weight`) reflects passenger trip volume
-     * - Color reflects travel time along a high-contrast Cyan -> Pink ramp
+     * - Color reflects estimated speed (`km/h`) along Movements Violet (slow/missing) -> Travel-time Pink (fast)
      */
-    fun overviewPathOptions(passengers: Double, medianSeconds: Double): MapStyleOptions {
+    fun overviewPathOptions(passengers: Double, speedKmh: Double): MapStyleOptions {
         val weight = weightFor(ViewType.Movements, passengers)
-        val colorT = if (medianSeconds.isFinite() && medianSeconds > 0.0) {
-            sqrt(min(1.0, medianSeconds / MaxValues.MEDIANS))
-        } else {
-            0.25
-        }
+        val colorT = normalizeSpeedKmh(speedKmh)
         val shade = interpolateRamp(overviewLines, colorT)
         return MapStyleOptions(
             color = shade,
             fillColor = shade,
             fillOpacity = 1.0,
             weight = weight,
+        )
+    }
+
+    /**
+     * Generates estimated-speed O-D path styling for Travel time (`ViewType.Medians`):
+     * - Anchored to estimated speed (`km/h`), shifting along Pink A100 (slow/missing) -> Pink A700 (fast)
+     * - Weight scales smoothly with speed so fast corridors stand out crisply
+     */
+    fun travelTimePathOptions(speedKmh: Double): MapStyleOptions {
+        val hasSpeed = speedKmh.isFinite() && speedKmh > 0.0
+        val speedT = if (hasSpeed) normalizeSpeedKmh(speedKmh) else 0.0
+        val shade = interpolateRamp(pinkLines, speedT)
+        return MapStyleOptions(
+            color = shade,
+            fillColor = shade,
+            fillOpacity = 1.0,
+            weight = if (hasSpeed) 1.8 + speedT * 4.2 else 1.5,
         )
     }
 }

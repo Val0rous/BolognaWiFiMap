@@ -249,7 +249,7 @@ object MapDataBuilder {
                         val aRatio = if (aVal.isFinite() && aVal > 0.0) aVal / MaxValues.ATTENDANCE_AREA_REF else 0.0
                         val presenceRatio = if (cRatio > 0.0 || aRatio > 0.0) (cRatio + aRatio) / 2.0 else Double.NaN
                         value = presenceRatio
-                        opts = ColorScale.overviewAreaOptions(presenceRatio)
+                        opts = ColorScale.overviewAreaOptions(cVal, aVal)
                         if (presenceRatio.isFinite() && presenceRatio > 0.0) {
                             intensity = min(1.0, sqrt(presenceRatio))
                             extrusionHeight = ColorScale.computeExtrusionHeight(presenceRatio, 1.0)
@@ -335,6 +335,7 @@ object MapDataBuilder {
         val streetWidthMeters: Double = 0.0,
         val value: Double,
         val medianSec: Double = 0.0,
+        val speedKmh: Double = 0.0,
         val selected: Boolean,
         val dimmed: Boolean,
         val coords: List<LonLat>,
@@ -392,6 +393,8 @@ object MapDataBuilder {
         var passengers: Double = 0.0,
         var weightedMedianSum: Double = 0.0,
         var medianWeight: Double = 0.0,
+        var weightedSpeedSum: Double = 0.0,
+        var speedWeight: Double = 0.0,
         var topFromId: String = "",
         var topToId: String = "",
         var topFromName: String = "",
@@ -502,6 +505,9 @@ object MapDataBuilder {
 
                     if (!value.isFinite() || value <= 0.5) continue
                     val route = router.getStreetRoute(fromId, toId, streetRoutes) ?: continue
+                    val routeSpeedKmh = if (route.distMeters > 0.0 && medianSeconds > 0.0) {
+                        (route.distMeters / medianSeconds) * 3.6
+                    } else 0.0
 
                     for (signed in route.signedSegs) {
                         val segIdx = abs(signed) - 1
@@ -511,6 +517,10 @@ object MapDataBuilder {
                             val w = maxOf(1.0, passengers)
                             b.weightedMedianSum += medianSeconds * w
                             b.medianWeight += w
+                            if (routeSpeedKmh > 0.0) {
+                                b.weightedSpeedSum += routeSpeedKmh * w
+                                b.speedWeight += w
+                            }
                         }
                         val score = if (view == ViewType.Medians) medianSeconds else passengers
                         if (score > b.topScore) {
@@ -526,10 +536,10 @@ object MapDataBuilder {
                     if (!hasSelection) {
                         val poly = router.getStreetRoutePolyline(fromId, toId, streetRoutes)
                         if (poly != null) {
-                            val opts = if (view == ViewType.Areas) {
-                                ColorScale.overviewPathOptions(passengers, medianSeconds)
-                            } else {
-                                ColorScale.optionsFor(view, value, isPolyline = true)
+                            val opts = when (view) {
+                                ViewType.Areas -> ColorScale.overviewPathOptions(passengers, routeSpeedKmh)
+                                ViewType.Medians -> ColorScale.travelTimePathOptions(routeSpeedKmh)
+                                else -> ColorScale.optionsFor(view, value, isPolyline = true)
                             }
                             packetCandidates.add(
                                 ActiveMovementArc(
@@ -576,6 +586,7 @@ object MapDataBuilder {
                 val seg = streetRoutes.segments.getOrNull(segIdx) ?: continue
                 if (seg.c.size < 2) continue
                 val avgMed = if (b.medianWeight > 0.0) b.weightedMedianSum / b.medianWeight else 0.0
+                val avgSpeedKmh = if (b.speedWeight > 0.0) b.weightedSpeedSum / b.speedWeight else 0.0
                 val metricVal = if (view == ViewType.Medians) avgMed else b.passengers
                 if (metricVal <= 0.5) continue
 
@@ -584,10 +595,10 @@ object MapDataBuilder {
                 } else {
                     (b.passengers / peakCorridorPass) * MaxValues.MOVEMENTS
                 }
-                val opts = if (view == ViewType.Areas) {
-                    ColorScale.overviewPathOptions(scaledVal, avgMed)
-                } else {
-                    ColorScale.optionsFor(view, scaledVal, isPolyline = true)
+                val opts = when (view) {
+                    ViewType.Areas -> ColorScale.overviewPathOptions(scaledVal, avgSpeedKmh)
+                    ViewType.Medians -> ColorScale.travelTimePathOptions(avgSpeedKmh)
+                    else -> ColorScale.optionsFor(view, scaledVal, isPolyline = true)
                 }
                 val segCoords = seg.c.filter { it.size >= 2 }.map { LonLat(it[0], it[1]) }
                 if (segCoords.size < 2) continue
@@ -608,6 +619,7 @@ object MapDataBuilder {
                         } else 0.0,
                         value = metricVal.roundToInt().toDouble(),
                         medianSec = avgMed.roundToInt().toDouble(),
+                        speedKmh = (avgSpeedKmh * 10.0).roundToInt() / 10.0,
                         selected = false,
                         dimmed = hasSelection,
                         coords = segCoords,
@@ -624,10 +636,17 @@ object MapDataBuilder {
                     fromCoord,
                     toCoord,
                 )
-                val opts = if (view == ViewType.Areas) {
-                    ColorScale.overviewPathOptions(if (se.passengers > 0.0) se.passengers else 1.0, se.medianSeconds)
-                } else {
-                    ColorScale.optionsFor(view, if (se.value > 0.0) se.value else 1.0, isPolyline = true)
+                val selDistMeters = polyline?.distMeters ?: GeoMath.haversineDistanceMeters(
+                    se.fromArea.latitude, se.fromArea.longitude,
+                    se.toArea.latitude, se.toArea.longitude,
+                )
+                val selSpeedKmh = if (selDistMeters > 0.0 && se.medianSeconds > 0.0) {
+                    (selDistMeters / se.medianSeconds) * 3.6
+                } else 0.0
+                val opts = when (view) {
+                    ViewType.Areas -> ColorScale.overviewPathOptions(if (se.passengers > 0.0) se.passengers else 1.0, selSpeedKmh)
+                    ViewType.Medians -> ColorScale.travelTimePathOptions(selSpeedKmh)
+                    else -> ColorScale.optionsFor(view, if (se.value > 0.0) se.value else 1.0, isPolyline = true)
                 }
                 val arcKey = "${se.fromId}::${se.toId}"
 
@@ -647,6 +666,7 @@ object MapDataBuilder {
                         } else 0.0,
                         value = se.value,
                         medianSec = se.medianSeconds.roundToInt().toDouble(),
+                        speedKmh = (selSpeedKmh * 10.0).roundToInt() / 10.0,
                         selected = true,
                         dimmed = false,
                         coords = polyline?.coords ?: StreetRouter.buildCurvedLine(fromCoord, toCoord),
@@ -728,15 +748,6 @@ object MapDataBuilder {
                     interpolated,
                     nextDate?.let { mediansByDate[it]?.get(fromId)?.get(toId)?.firstOrNull() },
                 )
-                val opts = if (view == ViewType.Areas) {
-                    ColorScale.overviewPathOptions(
-                        if (passengers.isFinite() && passengers > 0.0) passengers else safeVal,
-                        if (medianSeconds.isFinite() && medianSeconds > 0.0) medianSeconds else 0.0,
-                    )
-                } else {
-                    ColorScale.optionsFor(view, safeVal, isPolyline = true)
-                }
-
                 val useStreet = effectiveMode == MovementPathMode.Hybrid && isSelected && streetRoutes != null
                 val polyline = if (useStreet) {
                     StreetRouter.anchorPolylineToCentroids(
@@ -746,9 +757,21 @@ object MapDataBuilder {
                     )
                 } else null
 
-                val distMeters = polyline?.distMeters ?: GeoMath.haversineDistanceMeters(
-                    fromArea.latitude, fromArea.longitude, toArea.latitude, toArea.longitude,
-                )
+                val distMeters = polyline?.distMeters
+                    ?: streetRoutes?.let { router.getStreetRoute(fromId, toId, it)?.distMeters }
+                    ?: GeoMath.haversineDistanceMeters(
+                        fromArea.latitude, fromArea.longitude, toArea.latitude, toArea.longitude,
+                    )
+                val safeMedSec = if (medianSeconds.isFinite() && medianSeconds > 0.0) medianSeconds else 0.0
+                val speedKmh = if (distMeters > 0.0 && safeMedSec > 0.0) (distMeters / safeMedSec) * 3.6 else 0.0
+                val opts = when (view) {
+                    ViewType.Areas -> ColorScale.overviewPathOptions(
+                        if (passengers.isFinite() && passengers > 0.0) passengers else safeVal,
+                        speedKmh,
+                    )
+                    ViewType.Medians -> ColorScale.travelTimePathOptions(speedKmh)
+                    else -> ColorScale.optionsFor(view, safeVal, isPolyline = true)
+                }
 
                 drafts.add(
                     MovementFeatureDraft(
@@ -765,7 +788,8 @@ object MapDataBuilder {
                             estimateStreetWidthMeters("", polyline.distMeters, isCorridor = false)
                         } else 0.0,
                         value = if (value.isFinite()) value else 0.0,
-                        medianSec = if (medianSeconds.isFinite() && medianSeconds > 0.0) medianSeconds.roundToInt().toDouble() else 0.0,
+                        medianSec = if (safeMedSec > 0.0) safeMedSec.roundToInt().toDouble() else 0.0,
+                        speedKmh = (speedKmh * 10.0).roundToInt() / 10.0,
                         selected = isSelected,
                         dimmed = isDimmed,
                         coords = polyline?.coords ?: StreetRouter.buildCurvedLine(fromCoord, toCoord),
@@ -803,10 +827,10 @@ object MapDataBuilder {
                     fromCoord,
                     toCoord,
                 )
-                val opts = if (view == ViewType.Areas) {
-                    ColorScale.overviewPathOptions(1.0, 0.0)
-                } else {
-                    ColorScale.optionsFor(view, 1.0, isPolyline = true)
+                val opts = when (view) {
+                    ViewType.Areas -> ColorScale.overviewPathOptions(1.0, 0.0)
+                    ViewType.Medians -> ColorScale.travelTimePathOptions(0.0)
+                    else -> ColorScale.optionsFor(view, 1.0, isPolyline = true)
                 }
                 drafts.add(
                     MovementFeatureDraft(
@@ -854,6 +878,7 @@ object MapDataBuilder {
                             put("street_width_m", d.streetWidthMeters)
                             put("value", d.value)
                             put("median_sec", d.medianSec)
+                            put("speed_kmh", d.speedKmh)
                             put("selected", d.selected)
                             put("dimmed", d.dimmed)
                         })

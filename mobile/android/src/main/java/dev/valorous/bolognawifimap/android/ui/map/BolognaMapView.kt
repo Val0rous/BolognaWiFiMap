@@ -516,6 +516,7 @@ fun BolognaMapView(
                                             toId = toId,
                                             value = mov.getNumberProperty("value")?.toDouble() ?: 0.0,
                                             medianSec = mov.getNumberProperty("median_sec")?.toDouble() ?: 0.0,
+                                            speedKmh = mov.getNumberProperty("speed_kmh")?.toDouble() ?: 0.0,
                                         )
                                     } else {
                                         BolognaMapStore.buildMovementPreview(st, fromId, toId)
@@ -607,7 +608,9 @@ fun BolognaMapView(
 
         // Long-press brief area preview recap (matching Web's `.map-hover-tooltip`)
         longPressPreview?.let { (recap, pt) ->
-            val accent = BolognaColors.accentFor(state.view, isDark)
+            val accent = recap.accentHex?.let { hex ->
+                runCatching { Color(android.graphics.Color.parseColor(hex)) }.getOrNull()
+            } ?: BolognaColors.accentFor(state.view, isDark)
             val viewW = mapView.width.toFloat().coerceAtLeast(1f)
             val topMarginPx = with(density) { 108.dp.toPx() }
             val flipBelow = pt.y < topMarginPx

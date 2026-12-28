@@ -40,12 +40,12 @@ const en = {
       "Explore how crowds gather and move across 81 Bologna public Wi-Fi zones, hour by hour since 2021 (published with a 2 to 4 day delay).",
     viewsTitle: "Map Views",
     areasDesc:
-      "Live city overview combining crowding and attendance on blue zones with passenger flow width and cyan-to-pink travel time along streets.",
+      "Live city overview shifting zones from orange (crowding) to red (attendance) with passenger width and violet-to-pink speed along streets.",
     crowdingDesc: "Simultaneous density per zone. Brighter orange and a warm glow highlight the busiest spots.",
     attendanceDesc: "Hourly footfall passing through each zone, accented by expanding ripple rings.",
     passengersDesc: "Hourly trips between zones. Darker zones are filling up, while lighter zones are emptying out.",
     mediansDesc:
-      "Travel time between zones. Darker pink areas have longer trips. Tap a zone or route to inspect duration and estimated speed.",
+      "Travel time and pace between zones. Brighter pink routes move faster, darker areas have longer trips. Tap any zone or route for details.",
     controlsTitle: "Controls & Tips",
     tipTimeMachineTitle: "TimeMachine & Timelapse",
     tipTimeMachine:

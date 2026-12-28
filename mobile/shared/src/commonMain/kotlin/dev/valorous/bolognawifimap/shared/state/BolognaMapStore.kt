@@ -2,6 +2,7 @@ package dev.valorous.bolognawifimap.shared.state
 
 import dev.valorous.bolognawifimap.shared.i18n.AppStrings
 import dev.valorous.bolognawifimap.shared.i18n.Strings
+import dev.valorous.bolognawifimap.shared.math.ColorScale
 import dev.valorous.bolognawifimap.shared.math.DeepLink
 import dev.valorous.bolognawifimap.shared.math.DistanceResult
 import dev.valorous.bolognawifimap.shared.math.GeoMath
@@ -80,6 +81,7 @@ data class AreaPreviewRecap(
     val title: String,
     val badge: String,
     val detail: String,
+    val accentHex: String? = null,
 )
 
 /** Discrete 24-hour typical-weekday baseline histogram for Daily detail charts. */
@@ -2687,6 +2689,9 @@ class BolognaMapStore(
                 title = area.zoneName,
                 badge = badge,
                 detail = detail,
+                accentHex = if (state.view == ViewType.Areas) {
+                    ColorScale.overviewAreaOptions(crowd.toDouble(), att.toDouble()).color
+                } else null,
             )
         }
 
@@ -2695,8 +2700,10 @@ class BolognaMapStore(
          */
         fun buildMovementPreview(state: BolognaUiState, fromId: String, toId: String): AreaPreviewRecap? {
             if (fromId.isEmpty() || toId.isEmpty()) return null
-            val fromName = state.areas.firstOrNull { it.zoneId == fromId }?.zoneName ?: fromId
-            val toName = state.areas.firstOrNull { it.zoneId == toId }?.zoneName ?: toId
+            val fromArea = state.areas.firstOrNull { it.zoneId == fromId }
+            val toArea = state.areas.firstOrNull { it.zoneId == toId }
+            val fromName = fromArea?.zoneName ?: fromId
+            val toName = toArea?.zoneName ?: toId
             val s = state.strings
             val nextDate = if (state.hour == 23 && state.interpolated && state.minute > 0) {
                 GeoMath.calculateDate(state.date, 1)
@@ -2718,17 +2725,32 @@ class BolognaMapStore(
             )
             val pass = if (passVal.isFinite() && passVal > 0.0) passVal.roundToInt() else 0
             val med = if (medVal.isFinite() && medVal > 0.0) medVal.roundToInt() else 0
+            val distM = state.streetRoutes?.routes?.get("$fromId|$toId")?.d
+                ?: if (fromArea != null && toArea != null) {
+                    GeoMath.haversineDistanceMeters(
+                        fromArea.latitude, fromArea.longitude,
+                        toArea.latitude, toArea.longitude,
+                    )
+                } else 0.0
+            val movSpeedKmh = if (distM > 0.0 && med > 0) (distM / med.toDouble()) * 3.6 else 0.0
+            val spdStr = formatSpeedKmhLabel(movSpeedKmh)
 
             val badge: String
             val detail: String
             if (state.view == ViewType.Medians) {
                 badge = if (med > 0) GeoMath.formatDurationSeconds(med.toDouble()) else s.noData
-                detail = if (pass > 0) "$pass ${s.passengers.lowercase()}" else ""
+                detail = listOf(
+                    spdStr,
+                    if (pass > 0) "$pass ${s.passengers.lowercase()}" else "",
+                ).filter { it.isNotEmpty() }.joinToString(" · ")
             } else {
                 badge = if (pass > 0) "$pass" else s.noData
                 detail = if (pass > 0) {
-                    val base = s.passengers.lowercase()
-                    if (med > 0) "$base · ${GeoMath.formatDurationSeconds(med.toDouble())}" else base
+                    listOf(
+                        s.passengers.lowercase(),
+                        if (med > 0) GeoMath.formatDurationSeconds(med.toDouble()) else "",
+                        if (state.view == ViewType.Areas) spdStr else "",
+                    ).filter { it.isNotEmpty() }.joinToString(" · ")
                 } else ""
             }
 
@@ -2736,7 +2758,20 @@ class BolognaMapStore(
                 title = "$fromName → $toName",
                 badge = badge,
                 detail = detail,
+                accentHex = if (state.view == ViewType.Areas) {
+                    ColorScale.overviewPathOptions(pass.toDouble(), movSpeedKmh).color
+                } else null,
             )
+        }
+
+        private fun formatSpeedKmhLabel(speedKmh: Double): String {
+            if (!speedKmh.isFinite() || speedKmh <= 0.0) return ""
+            return if (speedKmh < 10.0) {
+                val rounded1 = (speedKmh * 10.0).roundToInt() / 10.0
+                "$rounded1 km/h"
+            } else {
+                "${speedKmh.roundToInt()} km/h"
+            }
         }
 
         /**
@@ -2749,6 +2784,7 @@ class BolognaMapStore(
             toId: String,
             value: Double,
             medianSec: Double = 0.0,
+            speedKmh: Double = 0.0,
         ): AreaPreviewRecap? {
             if (fromId.isEmpty() || toId.isEmpty()) return null
             val fromName = state.areas.firstOrNull { it.zoneId == fromId }?.zoneName ?: fromId
@@ -2756,15 +2792,20 @@ class BolognaMapStore(
             val s = state.strings
             val streetTitle = streetName.ifBlank { s.unnamedStreet }
             val rounded = if (value.isFinite() && value > 0.0) value.roundToInt() else 0
+            val spdStr = formatSpeedKmhLabel(speedKmh)
 
             val badge: String
             val detail: String
             if (state.view == ViewType.Medians) {
                 badge = if (rounded > 0) GeoMath.formatDurationSeconds(rounded.toDouble()) else s.noData
-                detail = "$fromName → $toName"
-            } else if (state.view == ViewType.Areas && medianSec.isFinite() && medianSec > 0.0) {
+                detail = if (spdStr.isNotEmpty()) "$spdStr · $fromName → $toName" else "$fromName → $toName"
+            } else if (state.view == ViewType.Areas) {
                 badge = if (rounded > 0) "$rounded" else s.noData
-                detail = "${GeoMath.formatDurationSeconds(medianSec)} · $fromName → $toName"
+                detail = listOf(
+                    if (medianSec.isFinite() && medianSec > 0.0) GeoMath.formatDurationSeconds(medianSec) else "",
+                    spdStr,
+                    "$fromName → $toName",
+                ).filter { it.isNotEmpty() }.joinToString(" · ")
             } else {
                 badge = if (rounded > 0) "$rounded" else s.noData
                 detail = "${s.corridorFlow} · $fromName → $toName"
@@ -2774,6 +2815,9 @@ class BolognaMapStore(
                 title = streetTitle,
                 badge = badge,
                 detail = detail,
+                accentHex = if (state.view == ViewType.Areas) {
+                    ColorScale.overviewPathOptions(value, speedKmh).color
+                } else null,
             )
         }
     }

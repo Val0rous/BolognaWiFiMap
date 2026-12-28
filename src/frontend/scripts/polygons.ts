@@ -12,6 +12,7 @@ import mapOptionsFactory, {
   movementNetFlowOptionsFactory,
   overviewAreaOptionsFactory,
   overviewPathOptionsFactory,
+  travelTimePathOptionsFactory,
 } from "@/scripts/mapOptionsFactory";
 import View, { type ViewType } from "@/utils/views";
 import type { MovementPathMode } from "@/utils/settings";
@@ -206,6 +207,7 @@ export interface MovementFeatureProps {
   street_width_m: number;
   value: number;
   median_sec: number;
+  speed_kmh: number;
   selected: boolean;
   dimmed: boolean;
   hovered: boolean;
@@ -504,7 +506,7 @@ export function buildAreasGeoJson(params: {
         extrusionHeight = 6;
       }
     } else {
-      // Overview (`View.Areas`): blended Crowding + Attendance presence score on smooth Blue 50..900
+      // Overview (`View.Areas`): Crowding (Orange) -> Attendance (Red) by normalized dominance
       const cVal = sampleHourlyValue(
         crowding[date]?.[area.zone_id],
         hour,
@@ -523,7 +525,7 @@ export function buildAreasGeoJson(params: {
       const aRatio = Number.isFinite(aVal) && aVal > 0 ? aVal / AREA_SCALE_REF.Attendance : 0;
       const presenceRatio = cRatio > 0 || aRatio > 0 ? (cRatio + aRatio) / 2 : NaN;
       value = presenceRatio;
-      opts = overviewAreaOptionsFactory(presenceRatio);
+      opts = overviewAreaOptionsFactory(cVal, aVal);
       if (Number.isFinite(presenceRatio) && presenceRatio > 0) {
         intensity = Math.min(1, Math.sqrt(presenceRatio));
         extrusionHeight = computeExtrusionHeight(presenceRatio, 1.0);
@@ -673,6 +675,8 @@ export function buildMovementsGeoJson(params: {
       passengers: number;
       weightedMedianSum: number;
       medianWeight: number;
+      weightedSpeedSum: number;
+      speedWeight: number;
       topFromId: string;
       topToId: string;
       topFromName: string;
@@ -752,6 +756,10 @@ export function buildMovementsGeoJson(params: {
 
         const route = getStreetRoute(fromId, toId, streetRoutes);
         if (!route) continue;
+        const routeSpeedKmh =
+          route.distMeters > 0 && medianSeconds > 0
+            ? (route.distMeters / medianSeconds) * 3.6
+            : 0;
 
         for (const signed of route.signedSegs) {
           const segIdx = Math.abs(signed) - 1;
@@ -761,6 +769,8 @@ export function buildMovementsGeoJson(params: {
               passengers: 0,
               weightedMedianSum: 0,
               medianWeight: 0,
+              weightedSpeedSum: 0,
+              speedWeight: 0,
               topFromId: fromId,
               topToId: toId,
               topFromName: fromArea.zone_name,
@@ -775,6 +785,10 @@ export function buildMovementsGeoJson(params: {
             const w = Math.max(1, passengers);
             b.weightedMedianSum += medianSeconds * w;
             b.medianWeight += w;
+            if (routeSpeedKmh > 0) {
+              b.weightedSpeedSum += routeSpeedKmh * w;
+              b.speedWeight += w;
+            }
           }
           const score = view === View.Medians ? medianSeconds : passengers;
           if (score > b.topScore) {
@@ -792,8 +806,10 @@ export function buildMovementsGeoJson(params: {
           if (polyline) {
             const opts =
               view === View.Areas
-                ? overviewPathOptionsFactory(passengers, medianSeconds)
-                : mapOptionsFactory(view, value, true);
+                ? overviewPathOptionsFactory(passengers, routeSpeedKmh)
+                : view === View.Medians
+                  ? travelTimePathOptionsFactory(routeSpeedKmh)
+                  : mapOptionsFactory(view, value, true);
             packetCandidates.push({
               arcKey: `${fromId}::${toId}`,
               from: [fromArea.longitude, fromArea.latitude],
@@ -840,6 +856,7 @@ export function buildMovementsGeoJson(params: {
       if (!seg || seg.c.length < 2) continue;
 
       const avgMed = b.medianWeight > 0 ? b.weightedMedianSum / b.medianWeight : 0;
+      const avgSpeedKmh = b.speedWeight > 0 ? b.weightedSpeedSum / b.speedWeight : 0;
       const metricVal = view === View.Medians ? avgMed : b.passengers;
       if (metricVal <= 0.5) continue;
 
@@ -849,8 +866,10 @@ export function buildMovementsGeoJson(params: {
           : (b.passengers / peakCorridorPass) * maxValues.Movements;
       const opts =
         view === View.Areas
-          ? overviewPathOptionsFactory(scaledVal, avgMed)
-          : mapOptionsFactory(view, scaledVal, true);
+          ? overviewPathOptionsFactory(scaledVal, avgSpeedKmh)
+          : view === View.Medians
+            ? travelTimePathOptionsFactory(avgSpeedKmh)
+            : mapOptionsFactory(view, scaledVal, true);
       const arcKey = `seg:${segIdx}`;
       const isHovered = hoveredArcKey === arcKey;
 
@@ -871,6 +890,7 @@ export function buildMovementsGeoJson(params: {
             : 0,
           value: Math.round(metricVal),
           median_sec: Math.round(avgMed),
+          speed_kmh: Math.round(avgSpeedKmh * 10) / 10,
           selected: false,
           dimmed: hasSelection,
           hovered: isHovered,
@@ -892,10 +912,22 @@ export function buildMovementsGeoJson(params: {
         fromCoord,
         toCoord
       );
+      const selDistMeters =
+        polyline?.distMeters ??
+        haversineDistanceMeters(
+          fromArea.latitude,
+          fromArea.longitude,
+          toArea.latitude,
+          toArea.longitude
+        );
+      const selSpeedKmh =
+        selDistMeters > 0 && medianSeconds > 0 ? (selDistMeters / medianSeconds) * 3.6 : 0;
       const opts =
         view === View.Areas
-          ? overviewPathOptionsFactory(passengers > 0 ? passengers : 1, medianSeconds)
-          : mapOptionsFactory(view, value > 0 ? value : 1, true);
+          ? overviewPathOptionsFactory(passengers > 0 ? passengers : 1, selSpeedKmh)
+          : view === View.Medians
+            ? travelTimePathOptionsFactory(selSpeedKmh)
+            : mapOptionsFactory(view, value > 0 ? value : 1, true);
       const arcKey = `${fromId}::${toId}`;
 
       features.push({
@@ -916,6 +948,7 @@ export function buildMovementsGeoJson(params: {
               : 0,
           value,
           median_sec: Math.round(medianSeconds),
+          speed_kmh: Math.round(selSpeedKmh * 10) / 10,
           selected: true,
           dimmed: false,
           hovered: hoveredArcKey === arcKey,
@@ -1029,14 +1062,6 @@ export function buildMovementsGeoJson(params: {
         interpolated,
         nextDate ? medians[nextDate]?.[fromId]?.[toId]?.[0] : undefined
       );
-      const opts =
-        view === View.Areas
-          ? overviewPathOptionsFactory(
-              Number.isFinite(passengers) && passengers > 0 ? passengers : safeVal,
-              Number.isFinite(medianSeconds) && medianSeconds > 0 ? medianSeconds : 0
-            )
-          : mapOptionsFactory(view, safeVal, true);
-
       // In Hybrid mode, the selected flow snaps onto Bologna's real shortest street route!
       const useStreetForFlow = effectiveMode === "hybrid" && isSelected && streetRoutes !== null;
       const polyline = useStreetForFlow
@@ -1049,12 +1074,24 @@ export function buildMovementsGeoJson(params: {
 
       const distanceMeters =
         polyline?.distMeters ??
+        (streetRoutes ? getStreetRoute(fromId, toId, streetRoutes)?.distMeters : undefined) ??
         haversineDistanceMeters(
           fromArea.latitude,
           fromArea.longitude,
           toArea.latitude,
           toArea.longitude
         );
+      const safeMedSec = Number.isFinite(medianSeconds) && medianSeconds > 0 ? medianSeconds : 0;
+      const speedKmh = distanceMeters > 0 && safeMedSec > 0 ? (distanceMeters / safeMedSec) * 3.6 : 0;
+      const opts =
+        view === View.Areas
+          ? overviewPathOptionsFactory(
+              Number.isFinite(passengers) && passengers > 0 ? passengers : safeVal,
+              speedKmh
+            )
+          : view === View.Medians
+            ? travelTimePathOptionsFactory(speedKmh)
+            : mapOptionsFactory(view, safeVal, true);
 
       features.push({
         type: "Feature",
@@ -1073,7 +1110,8 @@ export function buildMovementsGeoJson(params: {
               ? estimateStreetWidthMeters("", polyline.distMeters, false)
               : 0,
           value: Number.isFinite(value) ? value : 0,
-          median_sec: Number.isFinite(medianSeconds) && medianSeconds > 0 ? Math.round(medianSeconds) : 0,
+          median_sec: safeMedSec > 0 ? Math.round(safeMedSec) : 0,
+          speed_kmh: Math.round(speedKmh * 10) / 10,
           selected: isSelected,
           dimmed: isDimmed,
           hovered: isHovered,
@@ -1117,7 +1155,9 @@ export function buildMovementsGeoJson(params: {
       const opts =
         view === View.Areas
           ? overviewPathOptionsFactory(1, 0)
-          : mapOptionsFactory(view, 1, true);
+          : view === View.Medians
+            ? travelTimePathOptionsFactory(0)
+            : mapOptionsFactory(view, 1, true);
       features.push({
         type: "Feature",
         properties: {
@@ -1136,6 +1176,7 @@ export function buildMovementsGeoJson(params: {
               : 0,
           value: 0,
           median_sec: 0,
+          speed_kmh: 0,
           selected: true,
           dimmed: false,
           hovered: false,

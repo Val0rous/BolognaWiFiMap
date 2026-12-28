@@ -555,7 +555,10 @@ struct BolognaMapView: UIViewRepresentable {
             container.layer.borderColor = (parent.isDark ? UIColor.white.withAlphaComponent(0.18) : UIColor.black.withAlphaComponent(0.12)).cgColor
             container.isUserInteractionEnabled = false
 
-            let accentColor = UIColor(ViewTheme.accent(for: latestState.view, dark: parent.isDark))
+            let accentColor = UIColor(
+                recap.accentHex.flatMap { Color(hexString: $0) }
+                    ?? ViewTheme.accent(for: latestState.view, dark: parent.isDark)
+            )
             let dot = UIView()
             dot.backgroundColor = accentColor
             dot.layer.cornerRadius = 4
@@ -715,13 +718,15 @@ struct BolognaMapView: UIViewRepresentable {
                         let streetName = (mov.attribute(forKey: "street_name") as? String) ?? ""
                         let val = (mov.attribute(forKey: "value") as? NSNumber)?.doubleValue ?? 0.0
                         let medSec = (mov.attribute(forKey: "median_sec") as? NSNumber)?.doubleValue ?? 0.0
+                        let speedKmh = (mov.attribute(forKey: "speed_kmh") as? NSNumber)?.doubleValue ?? 0.0
                         recap = BolognaMapStore.companion.buildCorridorPreview(
                             state: latestState,
                             streetName: streetName,
                             fromId: fromId,
                             toId: toId,
                             value: val,
-                            medianSec: medSec
+                            medianSec: medSec,
+                            speedKmh: speedKmh
                         )
                     } else {
                         recap = BolognaMapStore.companion.buildMovementPreview(

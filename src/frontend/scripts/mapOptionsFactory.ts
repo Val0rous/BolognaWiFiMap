@@ -72,12 +72,9 @@ function toHexByte(v: number): string {
     .toUpperCase();
 }
 
-function interpolateRamp(stops: readonly Rgb[], t: number): string {
-  if (stops.length === 0) return Colors.Gray500;
-  if (stops.length === 1) {
-    const [r, g, b] = stops[0]!;
-    return `#${toHexByte(r)}${toHexByte(g)}${toHexByte(b)}`;
-  }
+function interpolateRampRgb(stops: readonly Rgb[], t: number): Rgb {
+  if (stops.length === 0) return parseHexRgb(Colors.Gray500);
+  if (stops.length === 1) return stops[0]!;
   const clamped = Math.max(0, Math.min(1, t));
   const scaled = clamped * (stops.length - 1);
   const i0 = Math.floor(scaled);
@@ -85,10 +82,29 @@ function interpolateRamp(stops: readonly Rgb[], t: number): string {
   const frac = scaled - i0;
   const c0 = stops[i0]!;
   const c1 = stops[i1]!;
-  const r = c0[0] + (c1[0] - c0[0]) * frac;
-  const g = c0[1] + (c1[1] - c0[1]) * frac;
-  const b = c0[2] + (c1[2] - c0[2]) * frac;
+  return [
+    c0[0] + (c1[0] - c0[0]) * frac,
+    c0[1] + (c1[1] - c0[1]) * frac,
+    c0[2] + (c1[2] - c0[2]) * frac,
+  ];
+}
+
+function rgbToHex([r, g, b]: Rgb): string {
   return `#${toHexByte(r)}${toHexByte(g)}${toHexByte(b)}`;
+}
+
+function interpolateRamp(stops: readonly Rgb[], t: number): string {
+  if (stops.length === 0) return Colors.Gray500;
+  return rgbToHex(interpolateRampRgb(stops, t));
+}
+
+function blendRgb(a: Rgb, b: Rgb, mix: number): string {
+  const m = Math.max(0, Math.min(1, mix));
+  return rgbToHex([
+    a[0] + (b[0] - a[0]) * m,
+    a[1] + (b[1] - a[1]) * m,
+    a[2] + (b[2] - a[2]) * m,
+  ]);
 }
 
 const areaRamps: Record<MetricView, readonly Rgb[]> = {
@@ -98,16 +114,12 @@ const areaRamps: Record<MetricView, readonly Rgb[]> = {
   [View.Medians]: shades.map((s) => parseHexRgb(Colors[`Pink${s}` as ColorKey])),
 };
 
-const overviewAreaRamp: readonly Rgb[] = shades.map((s) =>
-  parseHexRgb(Colors[`Blue${s}` as ColorKey])
-);
-
-// High-saturation Cyan -> Sky -> Orchid -> Hot Pink ramp for Overview travel-time paths over Blue zones
+// High-saturation Violet (Movements, slow/missing) -> Magenta -> Hot Pink (Travel time, fast) ramp
 const overviewLineRamp: readonly Rgb[] = [
-  parseHexRgb("#00E5FF"),
-  parseHexRgb("#40C4FF"),
-  parseHexRgb("#E040FB"),
-  parseHexRgb("#F50057"),
+  parseHexRgb(Colors.DeepPurpleA400), // #651FFF (slow / missing)
+  parseHexRgb(Colors.DeepPurpleA200), // #7C4DFF
+  parseHexRgb(Colors.PurpleA200),     // #E040FB
+  parseHexRgb(Colors.PinkA400),       // #F50057 (fast)
 ];
 
 const lineRamps: Record<MetricView, readonly Rgb[]> = {
@@ -137,12 +149,12 @@ const mapOptionsFactory = (
   isPolyline = false
 ): MapStyleOptions => {
   if (view === View.Areas) {
-    const shade = Colors.Blue600;
+    const shade = Colors.Gray500;
     return {
       color: shade,
       fillColor: shade,
-      fillOpacity: isPolyline ? 1 : 0.5,
-      weight: 1.5,
+      fillOpacity: isPolyline ? 1 : 0.3,
+      weight: isPolyline ? 1.5 : 1.2,
     };
   }
 
@@ -225,11 +237,32 @@ export function movementNetFlowOptionsFactory(
 }
 
 /**
- * Generates Blue 50..900 polygon styling for Overview (`View.Areas`) from a blended
- * Crowding + Attendance presence ratio (`0..1+`, where 1.0 = p99.5 historical presence).
+ * Normalize estimated urban travel speed (`km/h`) across Bologna's real O-D distribution
+ * (`p05 ≈ 1.5 km/h` slow stroll/congestion -> `p50 ≈ 6.7 km/h` -> `p95 ≈ 20+ km/h` fast transit)
+ * onto a smooth `0..1` score (0 = slow or missing, 1 = fast).
  */
-export function overviewAreaOptionsFactory(presenceRatio: number): MapStyleOptions {
-  if (!Number.isFinite(presenceRatio) || presenceRatio <= 0) {
+export function normalizeSpeedKmh(speedKmh: number): number {
+  if (!Number.isFinite(speedKmh) || speedKmh <= 0) return 0;
+  const clamped = Math.max(0, Math.min(1, (speedKmh - 1.5) / 18.5));
+  return Math.sqrt(clamped);
+}
+
+/**
+ * Generates Crowding (Orange) -> Attendance (Red) polygon styling for Overview (`View.Areas`):
+ * - Brightness, 2D opacity, and 3D height reflect total normalized presence `(c/1800 + a/1200) / 2`
+ * - Hue compares normalized Crowding vs. normalized Attendance (`attShare = aNorm / (cNorm + aNorm)`):
+ *   - Crowding stronger (`attShare <= 0.45`): pure Crowding Yellow/Orange (`Orange 50..900`)
+ *   - Neck-and-neck (`attShare ≈ 0.50`): warm Orange-Coral blend
+ *   - Attendance stronger (`attShare >= 0.58`): progressively shifts to pure Attendance Red (`Red 50..900`)
+ */
+export function overviewAreaOptionsFactory(
+  crowding: number,
+  attendance: number
+): MapStyleOptions {
+  const cNorm = Number.isFinite(crowding) && crowding > 0 ? crowding / AREA_SCALE_REF.Crowding : 0;
+  const aNorm = Number.isFinite(attendance) && attendance > 0 ? attendance / AREA_SCALE_REF.Attendance : 0;
+  const totalNorm = cNorm + aNorm;
+  if (totalNorm <= 0) {
     return {
       color: Colors.Gray500,
       fillColor: Colors.Gray500,
@@ -237,9 +270,24 @@ export function overviewAreaOptionsFactory(presenceRatio: number): MapStyleOptio
       weight: 1.2,
     };
   }
+
+  const presenceRatio = totalNorm / 2;
   const pseudoLog = Math.sqrt(Math.min(1, presenceRatio));
-  const fillShade = interpolateRamp(overviewAreaRamp, pseudoLog);
-  const strokeShade = interpolateRamp(overviewAreaRamp, Math.max(0.25, pseudoLog));
+  const strokeT = Math.max(0.25, pseudoLog);
+  const attShare = aNorm / totalNorm;
+  const mix = Math.max(0, Math.min(1, (attShare - 0.45) / 0.13));
+
+  const fillShade = blendRgb(
+    interpolateRampRgb(areaRamps[View.Crowding], pseudoLog),
+    interpolateRampRgb(areaRamps[View.Attendance], pseudoLog),
+    mix
+  );
+  const strokeShade = blendRgb(
+    interpolateRampRgb(areaRamps[View.Crowding], strokeT),
+    interpolateRampRgb(areaRamps[View.Attendance], strokeT),
+    mix
+  );
+
   return {
     color: strokeShade,
     fillColor: fillShade,
@@ -251,23 +299,37 @@ export function overviewAreaOptionsFactory(presenceRatio: number): MapStyleOptio
 /**
  * Generates multivariate O-D path styling for Overview (`View.Areas`):
  * - Width (`weight`) reflects passenger trip volume
- * - Color reflects travel time along a high-contrast Cyan -> Pink ramp
+ * - Color reflects estimated speed (`km/h`) along Movements Violet (slow/missing) -> Travel-time Pink (fast)
  */
 export function overviewPathOptionsFactory(
   passengers: number,
-  medianSeconds: number
+  speedKmh: number
 ): MapStyleOptions {
   const weight = weightFactory(View.Movements, passengers);
-  const colorT =
-    Number.isFinite(medianSeconds) && medianSeconds > 0
-      ? Math.sqrt(Math.min(1, medianSeconds / maxValues.Medians))
-      : 0.25;
+  const colorT = normalizeSpeedKmh(speedKmh);
   const shade = interpolateRamp(overviewLineRamp, colorT);
   return {
     color: shade,
     fillColor: shade,
     fillOpacity: 1,
     weight,
+  };
+}
+
+/**
+ * Generates estimated-speed O-D path styling for Travel time (`View.Medians`):
+ * - Anchored to estimated speed (`km/h`), shifting along Pink A100 (slow/missing) -> Pink A700 (fast)
+ * - Weight scales smoothly with speed so fast corridors stand out crisply
+ */
+export function travelTimePathOptionsFactory(speedKmh: number): MapStyleOptions {
+  const hasSpeed = Number.isFinite(speedKmh) && speedKmh > 0;
+  const speedT = hasSpeed ? normalizeSpeedKmh(speedKmh) : 0;
+  const shade = interpolateRamp(lineRamps[View.Medians], speedT);
+  return {
+    color: shade,
+    fillColor: shade,
+    fillOpacity: 1,
+    weight: hasSpeed ? 1.8 + speedT * 4.2 : 1.5,
   };
 }
 

@@ -42,7 +42,7 @@ const it: MessageSchema = {
       "Esplora come le persone si radunano e si spostano tra le 81 aree del Wi-Fi pubblico di Bologna, ora per ora dal 2021 (pubblicati con 2–4 giorni di ritardo).",
     viewsTitle: "Viste della mappa",
     areasDesc:
-      "Panoramica cittadina che unisce affollamento e affluenza nelle zone blu con spessore dei flussi e tempi di percorrenza dal ciano al rosa sulle strade.",
+      "Panoramica cittadina con aree dall'arancione (affollamento) al rosso (affluenza), spessore dei flussi e velocità dal viola al rosa sulle strade.",
     crowdingDesc:
       "Densità simultanea per zona. Arancione più intenso e un bagliore caldo evidenziano i punti più affollati.",
     attendanceDesc:
@@ -50,7 +50,7 @@ const it: MessageSchema = {
     passengersDesc:
       "Spostamenti orari tra aree. Le zone più scure si stanno riempiendo, mentre quelle più chiare si stanno svuotando.",
     mediansDesc:
-      "Tempo di percorrenza tra zone. Le aree rosa più scure indicano tragitti più lunghi. Tocca una zona o un percorso per durata e velocità stimata.",
+      "Tempi di percorrenza e velocità tra zone. I percorsi rosa acceso sono più veloci, le aree più scure hanno tragitti più lunghi. Tocca per i dettagli.",
     controlsTitle: "Controlli e suggerimenti",
     tipTimeMachineTitle: "TimeMachine e Timelapse",
     tipTimeMachine:
