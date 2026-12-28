@@ -2125,7 +2125,6 @@ struct ShareModalSheet: View {
         let primaryText = isDark ? Color(hex: 0xF5F7FC) : Color(hex: 0x141820)
         let secondaryText = isDark ? Color(hex: 0xC8D0DF) : Color(hex: 0x3D4656)
         let shareUrl = URL(string: meta.url) ?? URL(string: DeepLink.shared.CANONICAL_ORIGIN)!
-        let isAreasView = state.view == .areas
 
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
@@ -2293,89 +2292,81 @@ struct ShareModalSheet: View {
                                 .foregroundStyle(primaryText)
                         }
                         Spacer()
-                        if !isAreasView {
-                            let fromLabel = GeoMath.shared.formatHourClockAmPm(
-                                hour: Int32(timelapseMode == .fullday ? 0 : startHour),
-                                use24Hour: state.use24HourTime
-                            )
-                            let toLabel = GeoMath.shared.formatHourClockAmPm(
-                                hour: Int32(timelapseMode == .fullday ? 23 : endHour),
-                                use24Hour: state.use24HourTime
-                            )
-                            Text("\(fromLabel) - \(toLabel)")
-                                .font(.system(size: 11, weight: .bold))
-                                .monospacedDigit()
-                                .foregroundStyle(accent)
-                                .padding(.horizontal, 9)
-                                .padding(.vertical, 3)
-                                .background(accentBg.opacity(isDark ? 0.85 : 0.95), in: Capsule())
-                        }
-                    }
-
-                    if isAreasView {
-                        Text(s.shareTimelapseAreasHint)
-                            .font(.system(size: 12))
-                            .foregroundStyle(secondaryText)
-                    } else {
-                        Picker("", selection: $timelapseMode) {
-                            Text(s.shareTimelapseFullDay).tag(TimelapseRangeMode.fullday)
-                            Text(s.shareTimelapseInterval).tag(TimelapseRangeMode.interval)
-                        }
-                        .pickerStyle(.segmented)
-
-                        if timelapseMode == .interval {
-                            HStack(spacing: 8) {
-                                timelapseHourStepper(
-                                    label: s.shareTimelapseFrom,
-                                    valueLabel: GeoMath.shared.formatHourClockAmPm(hour: Int32(startHour), use24Hour: state.use24HourTime),
-                                    canDecrement: startHour > 0,
-                                    canIncrement: startHour < 22,
-                                    primaryText: primaryText,
-                                    secondaryText: secondaryText,
-                                    onDecrement: { startHour = max(0, startHour - 1) },
-                                    onIncrement: {
-                                        startHour = min(22, startHour + 1)
-                                        if endHour <= startHour { endHour = min(23, startHour + 1) }
-                                    }
-                                )
-                                timelapseHourStepper(
-                                    label: s.shareTimelapseTo,
-                                    valueLabel: GeoMath.shared.formatHourClockAmPm(hour: Int32(endHour), use24Hour: state.use24HourTime),
-                                    canDecrement: endHour > 1,
-                                    canIncrement: endHour < 23,
-                                    primaryText: primaryText,
-                                    secondaryText: secondaryText,
-                                    onDecrement: {
-                                        endHour = max(1, endHour - 1)
-                                        if startHour >= endHour { startHour = max(0, endHour - 1) }
-                                    },
-                                    onIncrement: { endHour = min(23, endHour + 1) }
-                                )
-                            }
-                        }
-
-                        Button {
-                            onStartTimelapse(
-                                timelapseMode,
-                                timelapseMode == .fullday ? 0 : startHour,
-                                timelapseMode == .fullday ? 23 : endHour
-                            )
-                        } label: {
-                            HStack(spacing: 7) {
-                                Image(systemName: "play.fill")
-                                    .font(.system(size: 13, weight: .bold))
-                                Text(s.shareShareTimelapse)
-                                    .font(.system(size: 13.5, weight: .bold))
-                            }
+                        let fromLabel = GeoMath.shared.formatHourClockAmPm(
+                            hour: Int32(timelapseMode == .fullday ? 0 : startHour),
+                            use24Hour: state.use24HourTime
+                        )
+                        let toLabel = GeoMath.shared.formatHourClockAmPm(
+                            hour: Int32(timelapseMode == .fullday ? 23 : endHour),
+                            use24Hour: state.use24HourTime
+                        )
+                        Text("\(fromLabel) - \(toLabel)")
+                            .font(.system(size: 11, weight: .bold))
+                            .monospacedDigit()
                             .foregroundStyle(accent)
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 44)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 3)
                             .background(accentBg.opacity(isDark ? 0.85 : 0.95), in: Capsule())
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(isRendering)
-                        .opacity(isRendering ? 0.45 : 1.0)
                     }
+
+                    Picker("", selection: $timelapseMode) {
+                        Text(s.shareTimelapseFullDay).tag(TimelapseRangeMode.fullday)
+                        Text(s.shareTimelapseInterval).tag(TimelapseRangeMode.interval)
+                    }
+                    .pickerStyle(.segmented)
+
+                    if timelapseMode == .interval {
+                        HStack(spacing: 8) {
+                            timelapseHourStepper(
+                                label: s.shareTimelapseFrom,
+                                valueLabel: GeoMath.shared.formatHourClockAmPm(hour: Int32(startHour), use24Hour: state.use24HourTime),
+                                canDecrement: startHour > 0,
+                                canIncrement: startHour < 22,
+                                primaryText: primaryText,
+                                secondaryText: secondaryText,
+                                onDecrement: { startHour = max(0, startHour - 1) },
+                                onIncrement: {
+                                    startHour = min(22, startHour + 1)
+                                    if endHour <= startHour { endHour = min(23, startHour + 1) }
+                                }
+                            )
+                            timelapseHourStepper(
+                                label: s.shareTimelapseTo,
+                                valueLabel: GeoMath.shared.formatHourClockAmPm(hour: Int32(endHour), use24Hour: state.use24HourTime),
+                                canDecrement: endHour > 1,
+                                canIncrement: endHour < 23,
+                                primaryText: primaryText,
+                                secondaryText: secondaryText,
+                                onDecrement: {
+                                    endHour = max(1, endHour - 1)
+                                    if startHour >= endHour { startHour = max(0, endHour - 1) }
+                                },
+                                onIncrement: { endHour = min(23, endHour + 1) }
+                            )
+                        }
+                    }
+
+                    Button {
+                        onStartTimelapse(
+                            timelapseMode,
+                            timelapseMode == .fullday ? 0 : startHour,
+                            timelapseMode == .fullday ? 23 : endHour
+                        )
+                    } label: {
+                        HStack(spacing: 7) {
+                            Image(systemName: "play.fill")
+                                .font(.system(size: 13, weight: .bold))
+                            Text(s.shareShareTimelapse)
+                                .font(.system(size: 13.5, weight: .bold))
+                        }
+                        .foregroundStyle(accent)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 44)
+                        .background(accentBg.opacity(isDark ? 0.85 : 0.95), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isRendering)
+                    .opacity(isRendering ? 0.45 : 1.0)
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 12)
@@ -2633,8 +2624,6 @@ func exportIosTimelapse(
     showPlaceLabels: Bool,
     onProgress: @escaping (Double, String, Bool) -> Void
 ) async -> URL? {
-    if state.view == .areas { return nil }
-
     let savedHour = state.hour
     let savedMinute = state.minute
     let defaultPoiVisible = state.settings.showPlaceLabels

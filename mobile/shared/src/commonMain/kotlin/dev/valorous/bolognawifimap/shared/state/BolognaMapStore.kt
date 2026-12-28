@@ -61,6 +61,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -610,7 +611,7 @@ class BolognaMapStore(
         } ?: SavedMapCamera(GeoMath.BOLOGNA_LAT, GeoMath.BOLOGNA_LON, GeoMath.DEFAULT_ZOOM)
         val seenGuide = storage.getString(SEEN_GUIDE_KEY) == "1"
         val locale = savedSettings.locale ?: PlatformContext.systemLocale()
-        val initialDate = computeLatestExpectedDate(ViewType.Crowding)
+        val initialDate = computeLatestExpectedDate(ViewType.Areas)
         val (h, m) = PlatformContext.currentLocalHourMinute()
         val minute = if (savedSettings.dataMode == DataDisplayMode.Interpolated) m else 0
 
@@ -640,7 +641,7 @@ class BolognaMapStore(
             val metaJob = launch {
                 val meta = api.fetchMetadata()
                 if (meta != null) {
-                    val bootDate = computeLatestExpectedDate(ViewType.Crowding)
+                    val bootDate = computeLatestExpectedDate(ViewType.Areas)
                     _state.update { cur ->
                         val nextState = cur.copy(metadata = meta)
                         val resolvedLatest = latestDateForView(nextState)
@@ -669,9 +670,7 @@ class BolognaMapStore(
             metaJob.join()
             val weatherJob = launch { ensureWeatherYearLoaded(_state.value.currentYear) }
             ensureCurrentDataLoaded()
-            if (_state.value.view != ViewType.Areas || _state.value.selectedAreaId != null) {
-                ensureWeekdayZoneProfilesLoaded()
-            }
+            ensureWeekdayZoneProfilesLoaded()
             if (_state.value.selectedMovement != null) {
                 ensureWeekdayArcProfilesLoaded(_state.value.activeDateDow)
             }
@@ -766,9 +765,7 @@ class BolognaMapStore(
             scope.launch {
                 ensureCurrentDataLoaded()
                 ensureWeatherYearLoaded(_state.value.currentYear)
-                if (_state.value.view != ViewType.Areas || _state.value.selectedAreaId != null) {
-                    ensureWeekdayZoneProfilesLoaded()
-                }
+                ensureWeekdayZoneProfilesLoaded()
                 if (_state.value.selectedMovement != null) {
                     ensureWeekdayArcProfilesLoaded(_state.value.activeDateDow)
                 }
@@ -789,7 +786,7 @@ class BolognaMapStore(
         pendingDeepLinkAreaId = null
         if (pendingMov != null && pendingMov.fromId in validIds && pendingMov.toId in validIds) {
             _state.update { cur ->
-                val v = if (cur.view == ViewType.Movements || cur.view == ViewType.Medians) cur.view else ViewType.Movements
+                val v = if (cur.view == ViewType.Areas || cur.view == ViewType.Movements || cur.view == ViewType.Medians) cur.view else ViewType.Movements
                 cur.copy(view = v, selectedAreaId = null, selectedMovement = pendingMov)
             }
             rebuildMapData()
@@ -905,7 +902,7 @@ class BolognaMapStore(
         // Covers BOTH 00:00..00:59/01:59 Rome time (when UTC is still 22..23 of prev day) AND 00:00..09:59 UTC
         val beforePublish = PlatformContext.currentUtcHour() < 10 || PlatformContext.currentRomeHour() < 10
         val lagDays = when (view) {
-            ViewType.Movements, ViewType.Medians -> if (beforePublish) -4 else -3
+            ViewType.Areas, ViewType.Movements, ViewType.Medians -> if (beforePublish) -4 else -3
             else -> if (beforePublish) -3 else -2
         }
         return GeoMath.calculateDate(romeToday, lagDays)
@@ -914,6 +911,14 @@ class BolognaMapStore(
     private fun latestDateForView(s: BolognaUiState): String {
         val meta = s.metadata
         val maxDate = when (s.view) {
+            ViewType.Areas -> {
+                val cMax = meta?.crowdingAttendance?.maxDate
+                val mMax = meta?.movements?.maxDate
+                when {
+                    cMax != null && mMax != null -> if (cMax <= mMax) cMax else mMax
+                    else -> mMax ?: cMax
+                }
+            }
             ViewType.Movements, ViewType.Medians -> meta?.movements?.maxDate
             else -> meta?.crowdingAttendance?.maxDate
         }
@@ -926,7 +931,7 @@ class BolognaMapStore(
 
     fun setView(view: ViewType) {
         _state.update { cur ->
-            val clearMovement = view != ViewType.Movements && view != ViewType.Medians
+            val clearMovement = view == ViewType.Crowding || view == ViewType.Attendance
             cur.copy(
                 view = view,
                 selectedMovement = if (clearMovement) null else cur.selectedMovement,
@@ -934,9 +939,7 @@ class BolognaMapStore(
         }
         scope.launch {
             ensureCurrentDataLoaded()
-            if (view != ViewType.Areas) {
-                ensureWeekdayZoneProfilesLoaded()
-            }
+            ensureWeekdayZoneProfilesLoaded()
             if (_state.value.chartRange == ChartRange.Year) {
                 ensureYearlyLoaded()
             }
@@ -1150,7 +1153,7 @@ class BolognaMapStore(
 
     fun selectMovement(fromId: String, toId: String) {
         _state.update {
-            val view = if (it.view == ViewType.Movements || it.view == ViewType.Medians) it.view else ViewType.Movements
+            val view = if (it.view == ViewType.Crowding || it.view == ViewType.Attendance) ViewType.Movements else it.view
             it.copy(
                 view = view,
                 selectedAreaId = null,
@@ -1774,38 +1777,47 @@ class BolognaMapStore(
     private suspend fun ensureCurrentDataLoaded(force: Boolean = false) {
         val s = _state.value
         val date = s.date
-        val needMov = s.view == ViewType.Movements || s.view == ViewType.Medians || s.selectedMovement != null || s.selectedAreaId != null
+        val needMov = s.view == ViewType.Areas || s.view == ViewType.Movements || s.view == ViewType.Medians || s.selectedMovement != null || s.selectedAreaId != null
         val needCA = s.view == ViewType.Crowding || s.view == ViewType.Attendance || s.view == ViewType.Areas || s.selectedAreaId != null
 
         var failed = false
         _state.update { it.copy(isLoadingData = true) }
 
-        if (needCA && (force || !s.crowdingByDate.containsKey(date))) {
-            val res = api.fetchCrowdingAttendance(date)
-            if (res != null) {
-                _state.update {
-                    it.copy(
-                        crowdingByDate = it.crowdingByDate + (date to res.crowding),
-                        attendanceByDate = it.attendanceByDate + (date to res.attendance),
-                    )
+        coroutineScope {
+            val caJob = if (needCA && (force || !s.crowdingByDate.containsKey(date))) {
+                launch {
+                    val res = api.fetchCrowdingAttendance(date)
+                    if (res != null) {
+                        _state.update {
+                            it.copy(
+                                crowdingByDate = it.crowdingByDate + (date to res.crowding),
+                                attendanceByDate = it.attendanceByDate + (date to res.attendance),
+                            )
+                        }
+                    } else {
+                        failed = true
+                    }
                 }
-            } else {
-                failed = true
-            }
-        }
+            } else null
 
-        if (needMov && (force || !s.movementsByDate.containsKey(date))) {
-            val res = api.fetchMovements(date)
-            if (res != null) {
-                _state.update {
-                    it.copy(
-                        movementsByDate = it.movementsByDate + (date to res.totPass),
-                        mediansByDate = it.mediansByDate + (date to res.percentile50),
-                    )
+            val movJob = if (needMov && (force || !s.movementsByDate.containsKey(date))) {
+                launch {
+                    val res = api.fetchMovements(date)
+                    if (res != null) {
+                        _state.update {
+                            it.copy(
+                                movementsByDate = it.movementsByDate + (date to res.totPass),
+                                mediansByDate = it.mediansByDate + (date to res.percentile50),
+                            )
+                        }
+                    } else {
+                        failed = true
+                    }
                 }
-            } else {
-                failed = true
-            }
+            } else null
+
+            caJob?.join()
+            movJob?.join()
         }
 
         // Prefetch next day's hour 00 for smooth 23:xx -> 00:00 interpolation
@@ -1963,7 +1975,6 @@ class BolognaMapStore(
      * across adjacent cached years and stays blank across uncached gaps.
      */
     private fun computeYearlyActivityPoints(s: BolognaUiState): List<YearlyCurvePoint> {
-        if (s.view == ViewType.Areas) return emptyList()
         val suffix = ":${s.yearlySlot}"
         val loadedYears = s.yearlyCache.keys
             .filter { it.endsWith(suffix) }
@@ -2009,16 +2020,30 @@ class BolognaMapStore(
                     } else {
                         val z = payload.zones[s.selectedAreaId]
                         when (s.view) {
+                            ViewType.Areas -> z?.let { zs ->
+                                val n = minOf(payload.dates.size, maxOf(zs.c.size, zs.a.size))
+                                List(n) { i ->
+                                    0.5 * ((zs.c.getOrNull(i) ?: 0.0) / dev.valorous.bolognawifimap.shared.math.MaxValues.CROWDING_AREA_REF) +
+                                        0.5 * ((zs.a.getOrNull(i) ?: 0.0) / dev.valorous.bolognawifimap.shared.math.MaxValues.ATTENDANCE_AREA_REF)
+                                }
+                            }
                             ViewType.Crowding -> z?.c
                             ViewType.Attendance -> z?.a
                             ViewType.Movements -> z?.let { zs ->
                                 zs.inflow.indices.map { i -> zs.inflow[i] + (zs.out.getOrNull(i) ?: 0.0) }
                             }
-                            ViewType.Medians, ViewType.Areas -> null
+                            ViewType.Medians -> null
                         }
                     }
                 }
                 else -> when (s.view) {
+                    ViewType.Areas -> {
+                        val n = minOf(payload.dates.size, maxOf(payload.city.crowding.size, payload.city.attendance.size))
+                        List(n) { i ->
+                            0.5 * ((payload.city.crowding.getOrNull(i) ?: 0.0) / dev.valorous.bolognawifimap.shared.math.MaxValues.CROWDING_AREA_REF) +
+                                0.5 * ((payload.city.attendance.getOrNull(i) ?: 0.0) / dev.valorous.bolognawifimap.shared.math.MaxValues.ATTENDANCE_AREA_REF)
+                        }
+                    }
                     ViewType.Crowding -> payload.city.crowding
                     ViewType.Attendance -> payload.city.attendance
                     ViewType.Movements -> payload.city.movements
@@ -2042,7 +2067,6 @@ class BolognaMapStore(
                             List(n) { i -> if (wTot[i] > 0.0) wSum[i] / wTot[i] else 0.0 }
                         } else null
                     }
-                    ViewType.Areas -> null
                 }
             }
             if (series == null) continue
@@ -2072,14 +2096,16 @@ class BolognaMapStore(
      * Empty/unloaded days are omitted from points while weekday bars still show context across gaps.
      */
     private fun computeHourlyRibbonData(s: BolognaUiState): Pair<List<YearlyCurvePoint>, List<List<Double>>> {
-        if (s.view == ViewType.Areas) return emptyList<YearlyCurvePoint>() to emptyList()
-
-        val cachedDates = when (s.view) {
-            ViewType.Crowding -> s.crowdingByDate.keys
-            ViewType.Attendance -> s.attendanceByDate.keys
-            ViewType.Movements -> s.movementsByDate.keys
-            ViewType.Medians -> s.mediansByDate.keys
-            ViewType.Areas -> emptySet()
+        val crowdRef = dev.valorous.bolognawifimap.shared.math.MaxValues.CROWDING_AREA_REF
+        val attRef = dev.valorous.bolognawifimap.shared.math.MaxValues.ATTENDANCE_AREA_REF
+        val cachedDates = when {
+            s.selectedMovement != null -> if (s.view == ViewType.Medians) s.mediansByDate.keys else s.movementsByDate.keys
+            s.view == ViewType.Areas -> s.crowdingByDate.keys + s.attendanceByDate.keys
+            s.view == ViewType.Crowding -> s.crowdingByDate.keys
+            s.view == ViewType.Attendance -> s.attendanceByDate.keys
+            s.view == ViewType.Movements -> s.movementsByDate.keys
+            s.view == ViewType.Medians -> s.mediansByDate.keys
+            else -> emptySet()
         }.sorted()
 
         val rawPoints = ArrayList<YearlyCurvePoint>(cachedDates.size * 24)
@@ -2162,7 +2188,15 @@ class BolognaMapStore(
                                 }
                             }
                         }
-                        ViewType.Areas -> {}
+                        ViewType.Areas -> {
+                            val cArr = s.crowdingByDate[d]?.get(z)
+                            val aArr = s.attendanceByDate[d]?.get(z)
+                            for (h in 0 until 24) {
+                                val c = maxOf(0.0, cArr?.getOrNull(h) ?: 0.0)
+                                val a = maxOf(0.0, aArr?.getOrNull(h) ?: 0.0)
+                                raw[h] = 0.5 * (c / crowdRef) + 0.5 * (a / attRef)
+                            }
+                        }
                     }
                 }
                 else -> {
@@ -2196,7 +2230,14 @@ class BolognaMapStore(
                                 raw[h] = if (counts[h] > 0) raw[h] / counts[h] else 0.0
                             }
                         }
-                        ViewType.Areas -> {}
+                        ViewType.Areas -> {
+                            s.crowdingByDate[d]?.values?.forEach { arr ->
+                                for (h in 0 until minOf(24, arr.size)) raw[h] += 0.5 * (maxOf(0.0, arr[h]) / crowdRef)
+                            }
+                            s.attendanceByDate[d]?.values?.forEach { arr ->
+                                for (h in 0 until minOf(24, arr.size)) raw[h] += 0.5 * (maxOf(0.0, arr[h]) / attRef)
+                            }
+                        }
                     }
                 }
             }
@@ -2239,20 +2280,37 @@ class BolognaMapStore(
             s.selectedAreaId != null && s.view != ViewType.Medians -> {
                 val zp = s.weekdayZoneProfiles?.zones?.get(s.selectedAreaId)
                 if (zp != null) {
-                    val mat = when (s.view) {
-                        ViewType.Attendance -> zp.a
-                        ViewType.Movements -> zp.f
-                        else -> zp.c
-                    }
-                    val scale = if (s.view == ViewType.Movements) 2.0 else 1.0 // zp.f stores (in + out) / 2 while rawPoints sums in + out
-                    for (dow in 0 until 7) {
-                        val src = mat.getOrNull(dow) ?: continue
-                        if (src.size != 24) continue
-                        val row = DoubleArray(24) { h -> maxOf(0.0, src[h] * scale) }
-                        rawBaseline[dow] = row
-                        for (v in row) {
-                            if (v > 0.0) hasBaseline = true
-                            if (v > peak) peak = v
+                    if (s.view == ViewType.Areas) {
+                        for (dow in 0 until 7) {
+                            val cSrc = zp.c.getOrNull(dow)
+                            val aSrc = zp.a.getOrNull(dow)
+                            if (cSrc == null && aSrc == null) continue
+                            val row = DoubleArray(24) { h ->
+                                0.5 * (maxOf(0.0, cSrc?.getOrNull(h) ?: 0.0) / crowdRef) +
+                                    0.5 * (maxOf(0.0, aSrc?.getOrNull(h) ?: 0.0) / attRef)
+                            }
+                            rawBaseline[dow] = row
+                            for (v in row) {
+                                if (v > 0.0) hasBaseline = true
+                                if (v > peak) peak = v
+                            }
+                        }
+                    } else {
+                        val mat = when (s.view) {
+                            ViewType.Attendance -> zp.a
+                            ViewType.Movements -> zp.f
+                            else -> zp.c
+                        }
+                        val scale = if (s.view == ViewType.Movements) 2.0 else 1.0 // zp.f stores (in + out) / 2 while rawPoints sums in + out
+                        for (dow in 0 until 7) {
+                            val src = mat.getOrNull(dow) ?: continue
+                            if (src.size != 24) continue
+                            val row = DoubleArray(24) { h -> maxOf(0.0, src[h] * scale) }
+                            rawBaseline[dow] = row
+                            for (v in row) {
+                                if (v > 0.0) hasBaseline = true
+                                if (v > peak) peak = v
+                            }
                         }
                     }
                 }
@@ -2260,20 +2318,37 @@ class BolognaMapStore(
             s.selectedAreaId == null && s.weekdayZoneProfiles != null -> {
                 val city = s.weekdayZoneProfiles.city
                 if (city != null) {
-                    val mat = when (s.view) {
-                        ViewType.Attendance -> city.a
-                        ViewType.Movements -> city.m
-                        ViewType.Medians -> city.med
-                        else -> city.c
-                    }
-                    for (dow in 0 until 7) {
-                        val src = mat.getOrNull(dow) ?: continue
-                        if (src.size != 24) continue
-                        val row = DoubleArray(24) { h -> maxOf(0.0, src[h]) }
-                        rawBaseline[dow] = row
-                        for (v in row) {
-                            if (v > 0.0) hasBaseline = true
-                            if (v > peak) peak = v
+                    if (s.view == ViewType.Areas) {
+                        for (dow in 0 until 7) {
+                            val cSrc = city.c.getOrNull(dow)
+                            val aSrc = city.a.getOrNull(dow)
+                            if (cSrc == null && aSrc == null) continue
+                            val row = DoubleArray(24) { h ->
+                                0.5 * (maxOf(0.0, cSrc?.getOrNull(h) ?: 0.0) / crowdRef) +
+                                    0.5 * (maxOf(0.0, aSrc?.getOrNull(h) ?: 0.0) / attRef)
+                            }
+                            rawBaseline[dow] = row
+                            for (v in row) {
+                                if (v > 0.0) hasBaseline = true
+                                if (v > peak) peak = v
+                            }
+                        }
+                    } else {
+                        val mat = when (s.view) {
+                            ViewType.Attendance -> city.a
+                            ViewType.Movements -> city.m
+                            ViewType.Medians -> city.med
+                            else -> city.c
+                        }
+                        for (dow in 0 until 7) {
+                            val src = mat.getOrNull(dow) ?: continue
+                            if (src.size != 24) continue
+                            val row = DoubleArray(24) { h -> maxOf(0.0, src[h]) }
+                            rawBaseline[dow] = row
+                            for (v in row) {
+                                if (v > 0.0) hasBaseline = true
+                                if (v > peak) peak = v
+                            }
                         }
                     }
                 } else if (s.view != ViewType.Medians) {
@@ -2323,21 +2398,24 @@ class BolognaMapStore(
                 actionType = SnackbarAction.Retry,
             )
         }
-        if (s.isLoadingData || s.view == ViewType.Areas) return null
+        if (s.isLoadingData) return null
 
         val hasData = when (s.view) {
+            ViewType.Areas ->
+                s.crowdingByDate[s.date]?.isNotEmpty() == true ||
+                    s.attendanceByDate[s.date]?.isNotEmpty() == true ||
+                    s.movementsByDate[s.date]?.isNotEmpty() == true
             ViewType.Crowding -> s.crowdingByDate[s.date]?.isNotEmpty() == true
             ViewType.Attendance -> s.attendanceByDate[s.date]?.isNotEmpty() == true
             ViewType.Movements -> s.movementsByDate[s.date]?.isNotEmpty() == true
             ViewType.Medians -> s.mediansByDate[s.date]?.isNotEmpty() == true
-            ViewType.Areas -> true
         }
         if (hasData) return null
 
         val isLoaded = when (s.view) {
+            ViewType.Areas -> s.crowdingByDate.containsKey(s.date) && s.movementsByDate.containsKey(s.date)
             ViewType.Crowding, ViewType.Attendance -> s.crowdingByDate.containsKey(s.date)
             ViewType.Movements, ViewType.Medians -> s.movementsByDate.containsKey(s.date)
-            ViewType.Areas -> true
         }
         if (!isLoaded) return null
 
@@ -2547,15 +2625,51 @@ class BolognaMapStore(
                     }
                 }
                 ViewType.Areas -> {
+                    val daily = state.movementsByDate[state.date]
+                    val nextDay = nextDate?.let { state.movementsByDate[it] }
+                    var inflow = 0.0
+                    var outflow = 0.0
+                    if (daily != null) {
+                        for ((fromId, dests) in daily) {
+                            if (fromId == zoneId) {
+                                for ((toId, series) in dests) {
+                                    if (toId == fromId) continue
+                                    val v = GeoMath.sampleHourlyValue(
+                                        series, state.hour, state.minute, state.interpolated,
+                                        nextDay?.get(fromId)?.get(toId)?.firstOrNull(),
+                                    )
+                                    if (v.isFinite() && v > 0.0) outflow += v
+                                }
+                            } else {
+                                val series = dests[zoneId] ?: continue
+                                val v = GeoMath.sampleHourlyValue(
+                                    series, state.hour, state.minute, state.interpolated,
+                                    nextDay?.get(fromId)?.get(zoneId)?.firstOrNull(),
+                                )
+                                if (v.isFinite() && v > 0.0) inflow += v
+                            }
+                        }
+                    }
+                    val netPart = if (inflow + outflow > 0.0) {
+                        val net = (inflow - outflow).roundToInt()
+                        " · ${if (net > 0) "+$net" else "$net"} ${s.netFlow.lowercase()}"
+                    } else ""
                     if (crowd > 0 && att > 0) {
                         badge = "$crowd"
-                        detail = "${s.crowding} · $att ${s.attendance}"
+                        detail = "${s.crowding} · $att ${s.attendance}$netPart"
                     } else if (crowd > 0) {
                         badge = "$crowd"
-                        detail = s.crowding
+                        detail = "${s.crowding}$netPart"
                     } else if (att > 0) {
                         badge = "$att"
-                        detail = s.attendance
+                        detail = "${s.attendance}$netPart"
+                    } else if (inflow + outflow > 0.0) {
+                        val net = (inflow - outflow).roundToInt()
+                        badge = if (net > 0) "+$net" else "$net"
+                        detail = s.netFlow
+                    } else {
+                        badge = s.noData
+                        detail = ""
                     }
                 }
             }
@@ -2625,6 +2739,7 @@ class BolognaMapStore(
             fromId: String,
             toId: String,
             value: Double,
+            medianSec: Double = 0.0,
         ): AreaPreviewRecap? {
             if (fromId.isEmpty() || toId.isEmpty()) return null
             val fromName = state.areas.firstOrNull { it.zoneId == fromId }?.zoneName ?: fromId
@@ -2638,6 +2753,9 @@ class BolognaMapStore(
             if (state.view == ViewType.Medians) {
                 badge = if (rounded > 0) GeoMath.formatDurationSeconds(rounded.toDouble()) else s.noData
                 detail = "$fromName → $toName"
+            } else if (state.view == ViewType.Areas && medianSec.isFinite() && medianSec > 0.0) {
+                badge = if (rounded > 0) "$rounded" else s.noData
+                detail = "${GeoMath.formatDurationSeconds(medianSec)} · $fromName → $toName"
             } else {
                 badge = if (rounded > 0) "$rounded" else s.noData
                 detail = "${s.corridorFlow} · $fromName → $toName"

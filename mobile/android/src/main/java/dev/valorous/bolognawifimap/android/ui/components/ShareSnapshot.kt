@@ -504,7 +504,6 @@ fun ShareModal(
     var timelapseMode by remember { mutableStateOf(TimelapseRangeMode.FullDay) }
     var startHour by remember { mutableIntStateOf(8) }
     var endHour by remember { mutableIntStateOf(22) }
-    val isAreasView = state.view == ViewType.Areas
 
     fun shareImage() {
         val bmp = snapshotBitmap ?: return
@@ -801,139 +800,128 @@ fun ShareModal(
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                         }
-                        if (!isAreasView) {
-                            val fromLabel = GeoMath.formatHourClockAmPm(
-                                if (timelapseMode == TimelapseRangeMode.FullDay) 0 else startHour,
-                                state.use24HourTime,
-                            )
-                            val toLabel = GeoMath.formatHourClockAmPm(
-                                if (timelapseMode == TimelapseRangeMode.FullDay) 23 else endHour,
-                                state.use24HourTime,
-                            )
-                            Text(
-                                text = "$fromLabel - $toLabel",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = onAccentContainer,
+                        val fromLabel = GeoMath.formatHourClockAmPm(
+                            if (timelapseMode == TimelapseRangeMode.FullDay) 0 else startHour,
+                            state.use24HourTime,
+                        )
+                        val toLabel = GeoMath.formatHourClockAmPm(
+                            if (timelapseMode == TimelapseRangeMode.FullDay) 23 else endHour,
+                            state.use24HourTime,
+                        )
+                        Text(
+                            text = "$fromLabel - $toLabel",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = onAccentContainer,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(accentContainer)
+                                .padding(horizontal = 9.dp, vertical = 3.dp),
+                        )
+                    }
+
+                    // Full day | Interval segmented toggle
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                            .padding(3.dp),
+                    ) {
+                        listOf(
+                            TimelapseRangeMode.FullDay to s.shareTimelapseFullDay,
+                            TimelapseRangeMode.Interval to s.shareTimelapseInterval,
+                        ).forEach { (m, lbl) ->
+                            val active = m == timelapseMode
+                            Box(
+                                contentAlignment = Alignment.Center,
                                 modifier = Modifier
+                                    .weight(1f)
                                     .clip(CircleShape)
-                                    .background(accentContainer)
-                                    .padding(horizontal = 9.dp, vertical = 3.dp),
+                                    .background(if (active) accent else Color.Transparent)
+                                    .clickable { timelapseMode = m }
+                                    .padding(vertical = 7.dp),
+                            ) {
+                                Text(
+                                    text = lbl,
+                                    fontSize = 12.sp,
+                                    fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold,
+                                    color = if (active) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+
+                    if (timelapseMode == TimelapseRangeMode.Interval) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            TimelapseHourStepper(
+                                label = s.shareTimelapseFrom,
+                                valueLabel = GeoMath.formatHourClockAmPm(startHour, state.use24HourTime),
+                                canDecrement = startHour > 0,
+                                canIncrement = startHour < 22,
+                                onDecrement = {
+                                    startHour = (startHour - 1).coerceAtLeast(0)
+                                },
+                                onIncrement = {
+                                    val next = (startHour + 1).coerceAtMost(22)
+                                    startHour = next
+                                    if (endHour <= next) endHour = (next + 1).coerceAtMost(23)
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
+                            TimelapseHourStepper(
+                                label = s.shareTimelapseTo,
+                                valueLabel = GeoMath.formatHourClockAmPm(endHour, state.use24HourTime),
+                                canDecrement = endHour > 1,
+                                canIncrement = endHour < 23,
+                                onDecrement = {
+                                    val next = (endHour - 1).coerceAtLeast(1)
+                                    endHour = next
+                                    if (startHour >= next) startHour = (next - 1).coerceAtLeast(0)
+                                },
+                                onIncrement = {
+                                    endHour = (endHour + 1).coerceAtMost(23)
+                                },
+                                modifier = Modifier.weight(1f),
                             )
                         }
                     }
 
-                    if (isAreasView) {
-                        Text(
-                            text = s.shareTimelapseAreasHint,
-                            fontSize = 12.sp,
-                            lineHeight = 16.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    FilledTonalButton(
+                        onClick = {
+                            onStartTimelapse(
+                                timelapseMode,
+                                if (timelapseMode == TimelapseRangeMode.FullDay) 0 else startHour,
+                                if (timelapseMode == TimelapseRangeMode.FullDay) 23 else endHour,
+                            )
+                        },
+                        enabled = !isRendering,
+                        shape = CircleShape,
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = accentContainer,
+                            contentColor = onAccentContainer,
+                        ),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(44.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PlayArrow,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
                         )
-                    } else {
-                        // Full day | Interval segmented toggle
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
-                                .padding(3.dp),
-                        ) {
-                            listOf(
-                                TimelapseRangeMode.FullDay to s.shareTimelapseFullDay,
-                                TimelapseRangeMode.Interval to s.shareTimelapseInterval,
-                            ).forEach { (m, lbl) ->
-                                val active = m == timelapseMode
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clip(CircleShape)
-                                        .background(if (active) accent else Color.Transparent)
-                                        .clickable { timelapseMode = m }
-                                        .padding(vertical = 7.dp),
-                                ) {
-                                    Text(
-                                        text = lbl,
-                                        fontSize = 12.sp,
-                                        fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold,
-                                        color = if (active) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            }
-                        }
-
-                        if (timelapseMode == TimelapseRangeMode.Interval) {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                TimelapseHourStepper(
-                                    label = s.shareTimelapseFrom,
-                                    valueLabel = GeoMath.formatHourClockAmPm(startHour, state.use24HourTime),
-                                    canDecrement = startHour > 0,
-                                    canIncrement = startHour < 22,
-                                    onDecrement = {
-                                        startHour = (startHour - 1).coerceAtLeast(0)
-                                    },
-                                    onIncrement = {
-                                        val next = (startHour + 1).coerceAtMost(22)
-                                        startHour = next
-                                        if (endHour <= next) endHour = (next + 1).coerceAtMost(23)
-                                    },
-                                    modifier = Modifier.weight(1f),
-                                )
-                                TimelapseHourStepper(
-                                    label = s.shareTimelapseTo,
-                                    valueLabel = GeoMath.formatHourClockAmPm(endHour, state.use24HourTime),
-                                    canDecrement = endHour > 1,
-                                    canIncrement = endHour < 23,
-                                    onDecrement = {
-                                        val next = (endHour - 1).coerceAtLeast(1)
-                                        endHour = next
-                                        if (startHour >= next) startHour = (next - 1).coerceAtLeast(0)
-                                    },
-                                    onIncrement = {
-                                        endHour = (endHour + 1).coerceAtMost(23)
-                                    },
-                                    modifier = Modifier.weight(1f),
-                                )
-                            }
-                        }
-
-                        FilledTonalButton(
-                            onClick = {
-                                onStartTimelapse(
-                                    timelapseMode,
-                                    if (timelapseMode == TimelapseRangeMode.FullDay) 0 else startHour,
-                                    if (timelapseMode == TimelapseRangeMode.FullDay) 23 else endHour,
-                                )
-                            },
-                            enabled = !isRendering,
-                            shape = CircleShape,
-                            colors = ButtonDefaults.filledTonalButtonColors(
-                                containerColor = accentContainer,
-                                contentColor = onAccentContainer,
-                            ),
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(44.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.PlayArrow,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Spacer(Modifier.width(7.dp))
-                            Text(
-                                text = s.shareShareTimelapse,
-                                fontSize = 13.5.sp,
-                                fontWeight = FontWeight.Bold,
-                            )
-                        }
+                        Spacer(Modifier.width(7.dp))
+                        Text(
+                            text = s.shareShareTimelapse,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
                     }
                 }
 

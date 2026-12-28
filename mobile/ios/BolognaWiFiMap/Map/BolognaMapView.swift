@@ -696,7 +696,7 @@ struct BolognaMapView: UIViewRepresentable {
             let pt = gesture.location(in: mapView)
 
             // 1. Check movement arcs / street corridors first (matching Web hover)
-            if latestState.view == .movements || latestState.view == .medians {
+            if latestState.view == .areas || latestState.view == .movements || latestState.view == .medians {
                 let hitRect = CGRect(x: pt.x - 16, y: pt.y - 16, width: 32, height: 32)
                 let movFeatures = mapView.visibleFeatures(
                     in: hitRect,
@@ -714,12 +714,14 @@ struct BolognaMapView: UIViewRepresentable {
                     if isCorridor {
                         let streetName = (mov.attribute(forKey: "street_name") as? String) ?? ""
                         let val = (mov.attribute(forKey: "value") as? NSNumber)?.doubleValue ?? 0.0
+                        let medSec = (mov.attribute(forKey: "median_sec") as? NSNumber)?.doubleValue ?? 0.0
                         recap = BolognaMapStore.companion.buildCorridorPreview(
                             state: latestState,
                             streetName: streetName,
                             fromId: fromId,
                             toId: toId,
-                            value: val
+                            value: val,
+                            medianSec: medSec
                         )
                     } else {
                         recap = BolognaMapStore.companion.buildMovementPreview(

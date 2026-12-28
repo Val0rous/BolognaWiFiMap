@@ -585,9 +585,9 @@ function drawCanvas() {
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, w, h);
 
-    // 1A-bis. Subtle discrete 24-hour typical-weekday background histogram (excluding Areas)
+    // 1A-bis. Subtle discrete 24-hour typical-weekday background histogram
     const baseline = props.weekdayBaseline;
-    if (props.view !== View.Areas && baseline && baseline.length === 7) {
+    if (baseline && baseline.length === 7) {
       const hourMs = 3_600_000;
       const barW = Math.max(3, (hourMs / mpp) * 0.66);
       const halfBarW = barW / 2;
@@ -619,7 +619,7 @@ function drawCanvas() {
     }
 
     // 1B. Continuous multi-day activity curve from cached days only (split cleanly across uncached gaps)
-    if (props.view !== View.Areas && props.hourlyActivity.length > 1) {
+    if (props.hourlyActivity.length > 1) {
       const visibleHourly = props.hourlyActivity.filter(
         (p) => p.epochMs >= startMs - 2 * 3_600_000 && p.epochMs <= endMs + 2 * 3_600_000
       );
@@ -724,12 +724,9 @@ function drawCanvas() {
     ctx.fillStyle = dark ? "#181d29" : "#8b9ab8";
     ctx.fillRect(0, 0, w, h);
 
-    const visibleYearly =
-      props.view === View.Areas
-        ? []
-        : props.yearlyActivity.filter(
-            (p) => p.epochMs >= startMs - 7 * 86_400_000 && p.epochMs <= endMs + 7 * 86_400_000
-          );
+    const visibleYearly = props.yearlyActivity.filter(
+      (p) => p.epochMs >= startMs - 7 * 86_400_000 && p.epochMs <= endMs + 7 * 86_400_000
+    );
 
     if (visibleYearly.length > 1) {
       // Split into contiguous data runs (break on gaps > 4 days so uncached years/outages stay blank)

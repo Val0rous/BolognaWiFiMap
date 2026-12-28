@@ -76,6 +76,7 @@ import {
 } from "@/scripts/api";
 import { buildDailyWeatherDetail, sampleActiveWeather } from "@/utils/weather";
 import { computeZoneTravelTime, type SelectedMovement } from "@/scripts/polygons";
+import { AREA_SCALE_REF } from "@/scripts/mapOptionsFactory";
 import { intlLocale, t } from "@/i18n";
 
 function legalTabFromPath(pathname: string): LegalTab | null {
@@ -204,7 +205,7 @@ const handleCloseGuide = () => {
 
 // Respect Bologna's daily publish schedule (Europe/Rome calendar day, published ~09:30–10:00 UTC):
 // - Crowding / Attendance: 2 days ago (3 between Rome midnight and publish)
-// - Movements / Medians:   3 days ago (4 between Rome midnight and publish)
+// - Overview / Movements / Travel time: 3 days ago (4 between Rome midnight and publish) so all 4 metrics are populated
 const minDate = ref<string>("2021-01-01");
 const loadedCrowdingMin = ref<string | null>(null);
 const loadedMovementsMin = ref<string | null>(null);
@@ -220,12 +221,22 @@ const loadedDateBounds = computed<LoadedDateBounds>(() => ({
 const hasInitialDeepLinkDate = Boolean(initialDeepLink?.date);
 const date = ref<string>(
   initialDeepLink?.date ??
-    (initialResolvedView === View.Movements || initialResolvedView === View.Medians
+    (initialResolvedView === View.Areas ||
+    initialResolvedView === View.Movements ||
+    initialResolvedView === View.Medians
       ? expectedMovementsLatest
       : expectedCrowdingLatest)
 );
 
 const latestDate = computed<string>(() => {
+  if (view.value === View.Areas) {
+    if (maxCrowdingDate.value && maxMovementsDate.value) {
+      return maxCrowdingDate.value <= maxMovementsDate.value
+        ? maxCrowdingDate.value
+        : maxMovementsDate.value;
+    }
+    return maxMovementsDate.value ?? maxCrowdingDate.value ?? expectedMovementsLatest;
+  }
   if (view.value === View.Movements || view.value === View.Medians) {
     return maxMovementsDate.value ?? expectedMovementsLatest;
   }
@@ -338,10 +349,8 @@ const activeViewAccentHex = computed(() => {
   }
 });
 
-// Merged normalized yearly activity points (epochMs -> 0..1) matching the selected area (or city-wide when none selected).
-// Returns [] in Areas mode (static coverage zones have no temporal metric curve).
+// Merged normalized yearly activity points (epochMs -> 0..1) matching the selected area/route (or city-wide).
 const yearlyActivity = computed<{ epochMs: number; value: number }[]>(() => {
-  if (view.value === View.Areas) return [];
   const slot = activeYearlySlot.value;
   const suffix = `:${slot}`;
   const loadedYears = Object.keys(yearlyStats.value)
@@ -408,11 +417,14 @@ const yearlyActivity = computed<{ epochMs: number; value: number }[]>(() => {
         if (!z) continue;
         for (let i = 0; i < payload.dates.length; i++) {
           const v =
-            view.value === View.Attendance
-              ? (z.a[i] ?? 0)
-              : view.value === View.Movements
-                ? (z.in[i] ?? 0) + (z.out[i] ?? 0)
-                : (z.c[i] ?? 0);
+            view.value === View.Areas
+              ? 0.5 * ((z.c[i] ?? 0) / AREA_SCALE_REF.Crowding) +
+                0.5 * ((z.a[i] ?? 0) / AREA_SCALE_REF.Attendance)
+              : view.value === View.Attendance
+                ? (z.a[i] ?? 0)
+                : view.value === View.Movements
+                  ? (z.in[i] ?? 0) + (z.out[i] ?? 0)
+                  : (z.c[i] ?? 0);
           if (v <= 0) continue;
           if (v > peak) peak = v;
           rawPoints.push({
@@ -440,6 +452,18 @@ const yearlyActivity = computed<{ epochMs: number; value: number }[]>(() => {
         const wt = wTot[i] ?? 0;
         if (wt <= 0) continue;
         const v = (wSum[i] ?? 0) / wt;
+        if (v <= 0) continue;
+        if (v > peak) peak = v;
+        rawPoints.push({
+          epochMs: Date.parse(`${payload.dates[i]}T12:00:00Z`),
+          value: v,
+        });
+      }
+    } else if (view.value === View.Areas) {
+      for (let i = 0; i < payload.dates.length; i++) {
+        const v =
+          0.5 * ((payload.city.crowding[i] ?? 0) / AREA_SCALE_REF.Crowding) +
+          0.5 * ((payload.city.attendance[i] ?? 0) / AREA_SCALE_REF.Attendance);
         if (v <= 0) continue;
         if (v > peak) peak = v;
         rawPoints.push({
@@ -595,9 +619,12 @@ const ensureWeekdayArcProfiles = async (dow: number) => {
 
 watch(
   [view, selectedAreaId, selectedMovement, activeDateDow],
-  ([activeView, areaId, mov, dow]) => {
-    if (activeView !== View.Areas || areaId) void ensureWeekdayZoneProfiles();
+  ([activeView, _areaId, mov, dow]) => {
+    void ensureWeekdayZoneProfiles();
     if (mov) void ensureWeekdayArcProfiles(dow);
+    if (activeView === View.Crowding || activeView === View.Attendance) {
+      if (selectedMovement.value) selectedMovement.value = null;
+    }
   },
   { immediate: true }
 );
@@ -715,12 +742,7 @@ function buildShareTitle(): string {
     const areaName =
       areas.value.find((a) => a.zone_id === selectedAreaId.value)?.zone_name ??
       selectedAreaId.value;
-    return view.value === View.Areas
-      ? `${areaName} · Bologna Wi-Fi Map`
-      : `${areaName} · ${viewTitle} (${dateFmt}, ${timeFmt})`;
-  }
-  if (view.value === View.Areas) {
-    return t("app.title");
+    return `${areaName} · ${viewTitle} (${dateFmt}, ${timeFmt})`;
   }
   return `${t("app.title")} · ${viewTitle} (${dateFmt}, ${timeFmt})`;
 }
@@ -947,20 +969,14 @@ function buildSnapshotMeta(url: string, shareTitle: string): SnapshotMeta {
         kpiLine = `${att} ${t("sheet.attendance").toLowerCase()}`;
       }
     }
-    dateTimeLine = view.value === View.Areas ? "Bologna" : fullDateTime;
+    dateTimeLine = fullDateTime;
   } else {
-    if (view.value === View.Areas) {
-      headline = "Bologna";
-      kpiLine = areas.value.length > 0 ? `${areas.value.length} ${t("views.areas").toLowerCase()}` : null;
-      dateTimeLine = "";
-    } else {
-      headline = fullDateTime;
-      kpiLine = null;
-      dateTimeLine = "Bologna";
-    }
+    headline = fullDateTime;
+    kpiLine = null;
+    dateTimeLine = "Bologna";
   }
 
-  const w = view.value === View.Areas ? null : activeWeather.value;
+  const w = activeWeather.value;
   return {
     url,
     shareTitle,
@@ -1134,7 +1150,7 @@ async function handleExportTimelapse(payload: {
   startHour: number;
   endHour: number;
 }) {
-  if (timelapseState.value.active || view.value === View.Areas) return;
+  if (timelapseState.value.active) return;
   const mapRef = mapViewRef.value;
   if (!mapRef) return;
 
@@ -1227,7 +1243,6 @@ async function handleExportTimelapse(payload: {
 
 // Detect if the active date failed to load or has no data for the active view (or hasn't been published yet)
 const dataDockSnackbar = computed<DockSnackbar | null>(() => {
-  if (view.value === View.Areas) return null;
   const d = date.value;
   if (loadingDates.value.has(d)) return null;
 
@@ -1237,6 +1252,45 @@ const dataDockSnackbar = computed<DockSnackbar | null>(() => {
       isPending: false,
       jumpDate: null,
       isError: true,
+    };
+  }
+
+  if (view.value === View.Areas) {
+    if (!(d in crowding.value) && !(d in attendance.value) && !(d in movements.value)) return null;
+    const hasZoneActivity = (dayMap: Record<string, number[]> | undefined) => {
+      if (!dayMap) return false;
+      for (const z of Object.keys(dayMap)) {
+        const arr = dayMap[z];
+        if (arr?.some((v) => v > 0)) return true;
+      }
+      return false;
+    };
+    const hasMovActivity = (dayMap: Record<string, Record<string, number[]>> | undefined) => {
+      if (!dayMap) return false;
+      for (const f of Object.keys(dayMap)) {
+        const dests = dayMap[f];
+        if (!dests) continue;
+        for (const to of Object.keys(dests)) {
+          if (dests[to]?.some((v) => v > 0)) return true;
+        }
+      }
+      return false;
+    };
+    if (
+      hasZoneActivity(crowding.value[d]) ||
+      hasZoneActivity(attendance.value[d]) ||
+      hasMovActivity(movements.value[d])
+    ) {
+      return null;
+    }
+    const isPending =
+      Boolean(maxCrowdingDate.value && d > maxCrowdingDate.value) || d > expectedCrowdingLatest;
+    const template = isPending ? t("snackbar.notPublishedYet") : t("snackbar.noData");
+    const jumpTarget = isPending ? latestDate.value : null;
+    return {
+      message: template.replace("{metric}", t("views.areas")),
+      isPending,
+      jumpDate: jumpTarget && jumpTarget !== d ? jumpTarget : null,
     };
   }
 
@@ -1323,18 +1377,21 @@ const hourlyRibbonData = computed<{
   points: { epochMs: number; value: number }[];
   weekdayBaseline: (number[] | null)[];
 }>(() => {
-  if (view.value === View.Areas) return { points: [], weekdayBaseline: [] };
   const selZone = selectedAreaId.value;
   const selMov = selectedMovement.value;
   const isMov = view.value === View.Movements || view.value === View.Medians;
 
-  const sourceCache = isMov
+  const sourceCache = selMov
     ? view.value === View.Medians
       ? medians.value
       : movements.value
-    : view.value === View.Attendance
-      ? attendance.value
-      : crowding.value;
+    : isMov
+      ? view.value === View.Medians
+        ? medians.value
+        : movements.value
+      : view.value === View.Attendance
+        ? attendance.value
+        : crowding.value;
 
   const cachedDates = Object.keys(sourceCache).sort();
   const rawPoints: { epochMs: number; value: number }[] = [];
@@ -1352,7 +1409,15 @@ const hourlyRibbonData = computed<{
         for (let h = 0; h < 24; h++) totals[h] = arr[h] ?? 0;
       }
     } else if (selZone) {
-      if (view.value === View.Crowding) {
+      if (view.value === View.Areas) {
+        const cArr = crowding.value[d]?.[selZone];
+        const aArr = attendance.value[d]?.[selZone];
+        for (let h = 0; h < 24; h++) {
+          totals[h] =
+            0.5 * ((cArr?.[h] ?? 0) / AREA_SCALE_REF.Crowding) +
+            0.5 * ((aArr?.[h] ?? 0) / AREA_SCALE_REF.Attendance);
+        }
+      } else if (view.value === View.Crowding) {
         const arr = crowding.value[d]?.[selZone];
         if (arr) {
           for (let h = 0; h < 24; h++) totals[h] = arr[h] ?? 0;
@@ -1423,6 +1488,27 @@ const hourlyRibbonData = computed<{
           for (let h = 0; h < 24; h++) {
             const wt = wTots[h] ?? 0;
             totals[h] = wt > 0 ? (wSums[h] ?? 0) / wt : 0;
+          }
+        }
+      }
+    } else if (view.value === View.Areas) {
+      const cDay = crowding.value[d];
+      const aDay = attendance.value[d];
+      if (cDay) {
+        for (const zoneId of Object.keys(cDay)) {
+          const arr = cDay[zoneId];
+          if (!arr) continue;
+          for (let h = 0; h < 24; h++) {
+            totals[h] = (totals[h] ?? 0) + 0.5 * ((arr[h] ?? 0) / AREA_SCALE_REF.Crowding);
+          }
+        }
+      }
+      if (aDay) {
+        for (const zoneId of Object.keys(aDay)) {
+          const arr = aDay[zoneId];
+          if (!arr) continue;
+          for (let h = 0; h < 24; h++) {
+            totals[h] = (totals[h] ?? 0) + 0.5 * ((arr[h] ?? 0) / AREA_SCALE_REF.Attendance);
           }
         }
       }
@@ -1521,44 +1607,80 @@ const hourlyRibbonData = computed<{
   } else if (selZone && view.value !== View.Medians) {
     const zp = weekdayZoneProfiles.value?.zones[selZone];
     if (zp) {
-      const mat =
-        view.value === View.Attendance
-          ? zp.a
-          : view.value === View.Movements
-            ? zp.f
-            : zp.c;
-      const scale = view.value === View.Movements ? 2 : 1; // zp.f stores (in + out) / 2 while rawPoints sums in + out
-      for (let dow = 0; dow < 7; dow++) {
-        const row = mat[dow];
-        if (!row || row.length !== 24) continue;
-        const scaled = scale === 1 ? row : row.map((v) => v * scale);
-        rawBaseline[dow] = scaled;
-        for (let h = 0; h < 24; h++) {
-          const v = scaled[h] ?? 0;
-          if (v > 0) hasBaseline = true;
-          if (v > peak) peak = v;
+      if (view.value === View.Areas) {
+        for (let dow = 0; dow < 7; dow++) {
+          const cRow = zp.c[dow];
+          const aRow = zp.a[dow];
+          if (!cRow && !aRow) continue;
+          const blended = new Array<number>(24).fill(0);
+          for (let h = 0; h < 24; h++) {
+            const v =
+              0.5 * ((cRow?.[h] ?? 0) / AREA_SCALE_REF.Crowding) +
+              0.5 * ((aRow?.[h] ?? 0) / AREA_SCALE_REF.Attendance);
+            blended[h] = v;
+            if (v > 0) hasBaseline = true;
+            if (v > peak) peak = v;
+          }
+          rawBaseline[dow] = blended;
+        }
+      } else {
+        const mat =
+          view.value === View.Attendance
+            ? zp.a
+            : view.value === View.Movements
+              ? zp.f
+              : zp.c;
+        const scale = view.value === View.Movements ? 2 : 1; // zp.f stores (in + out) / 2 while rawPoints sums in + out
+        for (let dow = 0; dow < 7; dow++) {
+          const row = mat[dow];
+          if (!row || row.length !== 24) continue;
+          const scaled = scale === 1 ? row : row.map((v) => v * scale);
+          rawBaseline[dow] = scaled;
+          for (let h = 0; h < 24; h++) {
+            const v = scaled[h] ?? 0;
+            if (v > 0) hasBaseline = true;
+            if (v > peak) peak = v;
+          }
         }
       }
     }
   } else if (!selZone && weekdayZoneProfiles.value) {
     const city = weekdayZoneProfiles.value.city;
     if (city) {
-      const mat =
-        view.value === View.Attendance
-          ? city.a
-          : view.value === View.Movements
-            ? city.m
-            : view.value === View.Medians
-              ? city.med
-              : city.c;
-      for (let dow = 0; dow < 7; dow++) {
-        const row = mat[dow];
-        if (!row || row.length !== 24) continue;
-        rawBaseline[dow] = row;
-        for (let h = 0; h < 24; h++) {
-          const v = row[h] ?? 0;
-          if (v > 0) hasBaseline = true;
-          if (v > peak) peak = v;
+      if (view.value === View.Areas) {
+        for (let dow = 0; dow < 7; dow++) {
+          const cRow = city.c[dow];
+          const aRow = city.a[dow];
+          if (!cRow && !aRow) continue;
+          const blended = new Array<number>(24).fill(0);
+          for (let h = 0; h < 24; h++) {
+            const v =
+              0.5 * ((cRow?.[h] ?? 0) / AREA_SCALE_REF.Crowding) +
+              0.5 * ((aRow?.[h] ?? 0) / AREA_SCALE_REF.Attendance);
+            blended[h] = v;
+            if (v > 0) hasBaseline = true;
+            if (v > peak) peak = v;
+          }
+          rawBaseline[dow] = blended;
+        }
+      } else {
+        const mat =
+          view.value === View.Attendance
+            ? city.a
+            : view.value === View.Movements
+              ? city.m
+              : view.value === View.Medians
+                ? city.med
+                : city.c;
+        for (let dow = 0; dow < 7; dow++) {
+          const row = mat[dow];
+          if (!row || row.length !== 24) continue;
+          rawBaseline[dow] = row;
+          for (let h = 0; h < 24; h++) {
+            const v = row[h] ?? 0;
+            if (v > 0) hasBaseline = true;
+            if (v > peak) peak = v;
+          }
         }
       }
     } else if (view.value !== View.Medians) {
@@ -1624,7 +1746,7 @@ const handleTimeFromChart = (time: { hour: number; minute: number }) => {
 const handleSelectMovementFromSheet = (movement: SelectedMovement) => {
   selectedAreaId.value = null;
   selectedMovement.value = movement;
-  if (view.value !== View.Movements && view.value !== View.Medians) {
+  if (view.value === View.Crowding || view.value === View.Attendance) {
     view.value = View.Movements;
   }
 };
@@ -1735,7 +1857,9 @@ onMounted(async () => {
 
       // Sync initial boot date to actual published latest date if no deep-link date was provided
       const bootDefaultDate =
-        initialResolvedView === View.Movements || initialResolvedView === View.Medians
+        initialResolvedView === View.Areas ||
+        initialResolvedView === View.Movements ||
+        initialResolvedView === View.Medians
           ? expectedMovementsLatest
           : expectedCrowdingLatest;
       if (!hasInitialDeepLinkDate && date.value === bootDefaultDate) {
@@ -1938,7 +2062,6 @@ onBeforeUnmount(() => {
       :can-native-share-link="canNativeShareLink"
       :can-copy-image="canCopyImage"
       :can-export-timelapse="canExportTimelapse"
-      :is-areas-view="view === View.Areas"
       @close="isShareOpen = false"
       @share-image="handleShareSnapshotImage"
       @save-image="handleSaveSnapshotImage"

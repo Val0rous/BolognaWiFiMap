@@ -106,6 +106,7 @@ type HoverTarget =
       fromId: string;
       toId: string;
       value: number;
+      medianSec?: number;
       x: number;
       y: number;
     };
@@ -140,13 +141,20 @@ const hoverTooltip = computed(() => {
     const detail =
       props.view === View.Medians
         ? `${fromName} → ${toName}`
-        : `${t("popup.corridorFlow")} · ${fromName} → ${toName}`;
+        : props.view === View.Areas && (target.medianSec ?? 0) > 0
+          ? `${formatDurationSeconds(target.medianSec!)} · ${fromName} → ${toName}`
+          : `${t("popup.corridorFlow")} · ${fromName} → ${toName}`;
 
     return {
       title: streetTitle,
       badge,
       detail,
-      accent: props.view === View.Medians ? "var(--view-medians)" : "var(--view-movements)",
+      accent:
+        props.view === View.Medians
+          ? "var(--view-medians)"
+          : props.view === View.Areas
+            ? "var(--view-areas)"
+            : "var(--view-movements)",
       x: clampedX,
       y: clampedY,
       flipBelow,
@@ -190,7 +198,12 @@ const hoverTooltip = computed(() => {
       title: `${fromName} → ${toName}`,
       badge,
       detail,
-      accent: props.view === View.Medians ? "var(--view-medians)" : "var(--view-movements)",
+      accent:
+        props.view === View.Medians
+          ? "var(--view-medians)"
+          : props.view === View.Areas
+            ? "var(--view-areas)"
+            : "var(--view-movements)",
       x: clampedX,
       y: clampedY,
       flipBelow,
@@ -303,15 +316,58 @@ const hoverTooltip = computed(() => {
     }
   } else {
     accent = "var(--view-areas)";
+    const daily = props.movements[props.date];
+    const nextDay = nextDate ? props.movements[nextDate] : undefined;
+    let inflow = 0;
+    let outflow = 0;
+    if (daily) {
+      for (const fromId of Object.keys(daily)) {
+        const dests = daily[fromId];
+        if (!dests) continue;
+        if (fromId === area.zone_id) {
+          for (const toId of Object.keys(dests)) {
+            if (toId === fromId) continue;
+            const v = sampleHourlyValue(
+              dests[toId],
+              props.hour,
+              props.minute,
+              interpolated,
+              nextDay?.[fromId]?.[toId]?.[0]
+            );
+            if (Number.isFinite(v) && v > 0) outflow += v;
+          }
+        } else if (dests[area.zone_id]) {
+          const v = sampleHourlyValue(
+            dests[area.zone_id],
+            props.hour,
+            props.minute,
+            interpolated,
+            nextDay?.[fromId]?.[area.zone_id]?.[0]
+          );
+          if (Number.isFinite(v) && v > 0) inflow += v;
+        }
+      }
+    }
+    const netPart =
+      inflow + outflow > 0
+        ? ` · ${Math.round(inflow - outflow) > 0 ? `+${Math.round(inflow - outflow)}` : Math.round(inflow - outflow)} ${t("sheet.netFlow").toLowerCase()}`
+        : "";
     if (crowd > 0 && att > 0) {
       badge = `${crowd}`;
-      detail = `${t("sheet.crowding")} · ${att} ${t("sheet.attendance")}`;
+      detail = `${t("sheet.crowding")} · ${att} ${t("sheet.attendance")}${netPart}`;
     } else if (crowd > 0) {
       badge = `${crowd}`;
-      detail = t("sheet.crowding");
+      detail = `${t("sheet.crowding")}${netPart}`;
     } else if (att > 0) {
       badge = `${att}`;
-      detail = t("sheet.attendance");
+      detail = `${t("sheet.attendance")}${netPart}`;
+    } else if (inflow + outflow > 0) {
+      const net = Math.round(inflow - outflow);
+      badge = net > 0 ? `+${net}` : `${net}`;
+      detail = t("sheet.netFlow");
+    } else {
+      badge = t("sheet.noData");
+      detail = "";
     }
   }
 
@@ -438,7 +494,7 @@ function clearDynamicSources() {
 
 function shouldRunAmbientLoop(): boolean {
   if (!settings.ambientAnimations) return false;
-  if (props.view === View.Movements || props.view === View.Medians) {
+  if (props.view === View.Areas || props.view === View.Movements || props.view === View.Medians) {
     return activeArcs.length > 0;
   }
   if (props.view === View.Crowding || props.view === View.Attendance) {
@@ -470,7 +526,7 @@ function startAmbientLoop() {
     const m = map.value;
     if (!m || !layersReady) return;
 
-    if (props.view === View.Movements || props.view === View.Medians) {
+    if (props.view === View.Areas || props.view === View.Movements || props.view === View.Medians) {
       const src = m.getSource(PACKETS_SOURCE) as maplibregl.GeoJSONSource | undefined;
       if (!src) return;
 
@@ -1613,7 +1669,7 @@ onMounted(() => {
     if (!layersReady) return;
 
     if (
-      (props.view === View.Movements || props.view === View.Medians) &&
+      (props.view === View.Areas || props.view === View.Movements || props.view === View.Medians) &&
       m.getLayer("movements-hit")
     ) {
       const movHits = m.queryRenderedFeatures(e.point, { layers: ["movements-hit"] });
@@ -1634,6 +1690,7 @@ onMounted(() => {
               fromId,
               toId,
               value: Number(hit.properties["value"] ?? 0),
+              medianSec: Number(hit.properties["median_sec"] ?? 0),
               x: e.point.x,
               y: e.point.y,
             };
@@ -1725,7 +1782,7 @@ onMounted(() => {
 
         // 1. Check movement arcs / street corridors first (matching desktop hover)
         if (
-          (props.view === View.Movements || props.view === View.Medians) &&
+          (props.view === View.Areas || props.view === View.Movements || props.view === View.Medians) &&
           m.getLayer("movements-hit")
         ) {
           const hitPad = 14;
@@ -1752,6 +1809,7 @@ onMounted(() => {
                   fromId,
                   toId,
                   value: Number(hit.properties["value"] ?? 0),
+                  medianSec: Number(hit.properties["median_sec"] ?? 0),
                   x: px,
                   y: tipY,
                 };
@@ -1812,7 +1870,7 @@ onMounted(() => {
     if (performance.now() < suppressNextClickUntil) return;
     clearPreviewWithTimer();
     if (
-      (props.view === View.Movements || props.view === View.Medians) &&
+      (props.view === View.Areas || props.view === View.Movements || props.view === View.Medians) &&
       m.getLayer("movements-hit")
     ) {
       const movHits = m.queryRenderedFeatures(e.point, { layers: ["movements-hit"] });
@@ -1907,11 +1965,11 @@ watch(
   }
 );
 
-// Lazy-load Bologna OSM street routes whenever needed (Street Arteries / Hybrid views)
+// Lazy-load Bologna OSM street routes whenever needed (Overview / Passengers / Travel time)
 watch(
   [() => props.view, () => settings.movementPathMode],
   ([v, mode]) => {
-    if (mode !== "arcs" && (v === View.Movements || v === View.Medians)) {
+    if (mode !== "arcs" && (v === View.Areas || v === View.Movements || v === View.Medians)) {
       void loadStreetRoutes();
     }
   },

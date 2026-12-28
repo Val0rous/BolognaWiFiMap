@@ -41,7 +41,8 @@ const it: MessageSchema = {
     subtitle:
       "Esplora come le persone si radunano e si spostano tra le 81 aree del Wi-Fi pubblico di Bologna, ora per ora dal 2021 (pubblicati con 2–4 giorni di ritardo).",
     viewsTitle: "Viste della mappa",
-    areasDesc: "Tutte le 81 aree di copertura Wi-Fi di Bologna. Tocca un poligono per aprire i profili giornalieri e annuali.",
+    areasDesc:
+      "Panoramica cittadina che unisce affollamento e affluenza nelle zone blu con spessore dei flussi e tempi di percorrenza dal ciano al rosa sulle strade.",
     crowdingDesc:
       "Densità simultanea per zona. Arancione più intenso e un bagliore caldo evidenziano i punti più affollati.",
     attendanceDesc:
@@ -86,7 +87,7 @@ const it: MessageSchema = {
     gotIt: "Capito",
   },
   views: {
-    areas: "Aree",
+    areas: "Panoramica",
     crowding: "Affollamento",
     attendance: "Affluenza",
     movements: "Spostamenti",
@@ -139,7 +140,7 @@ const it: MessageSchema = {
     placeLabels: "Etichette luoghi",
     placeLabelsDesc: "Mostra ristoranti, negozi, luoghi di interesse e icone sulla mappa",
     skyline3d: "Skyline 3D animato",
-    skyline3dDesc: "Estrude verticalmente le aree Wi-Fi in base all'attività in tutte e 4 le viste",
+    skyline3dDesc: "Estrude verticalmente le aree Wi-Fi in base all'attività in tutte le viste",
     ambientAnimations: "Animazioni ambientali",
     ambientAnimationsDesc: "Bagliore affollamento, onde di affluenza e pacchetti sugli spostamenti",
     timelapseSpeed: "Velocità timelapse",

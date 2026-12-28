@@ -18,7 +18,6 @@ const props = defineProps<{
   canNativeShareLink: boolean;
   canCopyImage: boolean;
   canExportTimelapse: boolean;
-  isAreasView: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -253,16 +252,13 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
                   </svg>
                   <span>{{ t("share.timelapseTitle") }}</span>
                 </span>
-                <span v-if="!isAreasView" class="tl-range-badge">
+                <span class="tl-range-badge">
                   {{ formatHour(timelapseMode === "fullDay" ? 0 : startHour) }} -
                   {{ formatHour(timelapseMode === "fullDay" ? 23 : endHour) }}
                 </span>
               </div>
 
-              <p v-if="isAreasView" class="tl-hint">
-                {{ t("share.timelapseAreasHint") }}
-              </p>
-              <p v-else-if="!canExportTimelapse" class="tl-hint">
+              <p v-if="!canExportTimelapse" class="tl-hint">
                 {{ t("share.timelapseUnsupported") }}
               </p>
               <template v-else>

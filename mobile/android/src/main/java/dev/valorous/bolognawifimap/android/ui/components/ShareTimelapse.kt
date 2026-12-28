@@ -260,7 +260,6 @@ suspend fun exportAndroidTimelapse(
     onProgress: (progress: Float, clockLabel: String, finalizing: Boolean) -> Unit,
 ) {
     val initialState = store.state.value
-    if (initialState.view == ViewType.Areas) return
 
     val savedHour = initialState.hour
     val savedMinute = initialState.minute

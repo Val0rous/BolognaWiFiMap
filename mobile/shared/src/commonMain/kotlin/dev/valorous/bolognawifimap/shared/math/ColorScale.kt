@@ -41,6 +41,12 @@ object ColorScale {
         0xE91E63, 0xD81B60, 0xC2185B, 0xAD1457, 0x880E4F,
     )
 
+    private val blueShades = intArrayOf(
+        0xE3F2FD, 0xBBDEFB, 0x90CAF9, 0x64B5F6, 0x42A5F5,
+        0x2196F3, 0x1E88E5, 0x1976D2, 0x1565C0, 0x0D47A1,
+    )
+    private val overviewLines = intArrayOf(0x00E5FF, 0x40C4FF, 0xE040FB, 0xF50057)
+
     private val orangeLines = intArrayOf(0xFFD180, 0xFFAB40, 0xFF9100, 0xFF6D00)
     private val redLines = intArrayOf(0xFF8A80, 0xFF5252, 0xFF1744, 0xD50000)
     private val deepPurpleLines = intArrayOf(0xB388FF, 0x7C4DFF, 0x651FFF, 0x6200EA)
@@ -193,6 +199,51 @@ object ColorScale {
             fillColor = fillShade,
             fillOpacity = 0.36 + 0.28 * activityIntensity,
             weight = 1.5,
+        )
+    }
+
+    /**
+     * Generates Blue 50..900 polygon styling for Overview (`ViewType.Areas`) from a blended
+     * Crowding + Attendance presence ratio (`0..1+`, where 1.0 = p99.5 historical presence).
+     */
+    fun overviewAreaOptions(presenceRatio: Double): MapStyleOptions {
+        if (!presenceRatio.isFinite() || presenceRatio <= 0.0) {
+            return MapStyleOptions(
+                color = GRAY_500,
+                fillColor = GRAY_500,
+                fillOpacity = 0.3,
+                weight = 1.2,
+            )
+        }
+        val pseudoLog = sqrt(min(1.0, presenceRatio))
+        val fillShade = interpolateRamp(blueShades, pseudoLog)
+        val strokeShade = interpolateRamp(blueShades, maxOf(0.25, pseudoLog))
+        return MapStyleOptions(
+            color = strokeShade,
+            fillColor = fillShade,
+            fillOpacity = 0.36 + 0.28 * pseudoLog,
+            weight = 1.5,
+        )
+    }
+
+    /**
+     * Generates multivariate O-D path styling for Overview (`ViewType.Areas`):
+     * - Width (`weight`) reflects passenger trip volume
+     * - Color reflects travel time along a high-contrast Cyan -> Pink ramp
+     */
+    fun overviewPathOptions(passengers: Double, medianSeconds: Double): MapStyleOptions {
+        val weight = weightFor(ViewType.Movements, passengers)
+        val colorT = if (medianSeconds.isFinite() && medianSeconds > 0.0) {
+            sqrt(min(1.0, medianSeconds / MaxValues.MEDIANS))
+        } else {
+            0.25
+        }
+        val shade = interpolateRamp(overviewLines, colorT)
+        return MapStyleOptions(
+            color = shade,
+            fillColor = shade,
+            fillOpacity = 1.0,
+            weight = weight,
         )
     }
 }

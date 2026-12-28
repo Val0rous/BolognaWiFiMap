@@ -482,7 +482,7 @@ fun DetailsBottomSheet(
                 ) {
                     listOf(ViewType.Crowding, ViewType.Attendance, ViewType.Movements, ViewType.Medians).forEach { v ->
                         val disabled = isArc && (v == ViewType.Crowding || v == ViewType.Attendance)
-                        val active = !disabled && (state.view == v || (state.view == ViewType.Areas && v == ViewType.Crowding && fromArea == null))
+                        val active = !disabled && state.view == v
                         val vAccent = BolognaColors.accentFor(v, isDark)
                         Text(
                             text = s.viewName(v),

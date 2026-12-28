@@ -135,7 +135,7 @@ object DeepLink {
     }
 
     private fun parseView(raw: String?): ViewType? = when (raw?.trim()?.lowercase()) {
-        "areas" -> ViewType.Areas
+        "areas", "overview" -> ViewType.Areas
         "crowding" -> ViewType.Crowding
         "attendance" -> ViewType.Attendance
         "movements", "passengers" -> ViewType.Movements
@@ -347,14 +347,7 @@ object DeepLink {
         }
         val area = state.selectedArea
         if (area != null) {
-            return if (state.view == ViewType.Areas) {
-                "${area.zoneName} · ${s.appTitle}"
-            } else {
-                "${area.zoneName} · $viewLabel ($dateLabel, $timeLabel)"
-            }
-        }
-        if (state.view == ViewType.Areas) {
-            return s.appTitle
+            return "${area.zoneName} · $viewLabel ($dateLabel, $timeLabel)"
         }
         return "${s.appTitle} · $viewLabel ($dateLabel, $timeLabel)"
     }
@@ -475,20 +468,14 @@ object DeepLink {
                     else -> null
                 }
             }
-            dateTimeLine = if (state.view == ViewType.Areas) "Bologna" else fullDateTime
+            dateTimeLine = fullDateTime
         } else {
-            if (state.view == ViewType.Areas) {
-                headline = "Bologna"
-                kpiLine = if (state.areas.isNotEmpty()) "${state.areas.size} ${s.viewAreas.lowercase()}" else null
-                dateTimeLine = ""
-            } else {
-                headline = fullDateTime
-                kpiLine = null
-                dateTimeLine = "Bologna"
-            }
+            headline = fullDateTime
+            kpiLine = null
+            dateTimeLine = "Bologna"
         }
 
-        val weather = if (state.view == ViewType.Areas) null else state.activeWeather
+        val weather = state.activeWeather
         return SnapshotMeta(
             url = url,
             shareTitle = shareTitle,

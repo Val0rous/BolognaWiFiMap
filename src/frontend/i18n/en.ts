@@ -39,7 +39,8 @@ const en = {
     subtitle:
       "Explore how crowds gather and move across 81 Bologna public Wi-Fi zones, hour by hour since 2021 (published with a 2 to 4 day delay).",
     viewsTitle: "Map Views",
-    areasDesc: "All 81 Wi-Fi coverage zones across Bologna. Tap any polygon to inspect its daily and yearly activity.",
+    areasDesc:
+      "Live city overview combining crowding and attendance on blue zones with passenger flow width and cyan-to-pink travel time along streets.",
     crowdingDesc: "Simultaneous density per zone. Brighter orange and a warm glow highlight the busiest spots.",
     attendanceDesc: "Hourly footfall passing through each zone, accented by expanding ripple rings.",
     passengersDesc: "Hourly trips between zones. Darker zones are filling up, while lighter zones are emptying out.",
@@ -81,7 +82,7 @@ const en = {
     gotIt: "Got it",
   },
   views: {
-    areas: "Areas",
+    areas: "Overview",
     crowding: "Crowding",
     attendance: "Attendance",
     movements: "Passengers",
@@ -134,7 +135,7 @@ const en = {
     placeLabels: "Place labels",
     placeLabelsDesc: "Show restaurants, shops, landmarks, and icons on the map",
     skyline3d: "3D Living Skyline",
-    skyline3dDesc: "Extrude Wi-Fi zones vertically based on activity across all 4 data views",
+    skyline3dDesc: "Extrude Wi-Fi zones vertically based on activity across every map view",
     ambientAnimations: "Ambient animations",
     ambientAnimationsDesc: "Crowding glow, attendance ripples, and directional movement packets",
     timelapseSpeed: "Timelapse speed",

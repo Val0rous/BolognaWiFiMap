@@ -482,9 +482,9 @@ fun TimeMachine(
                             )
                         }
 
-                        // 1A-bis. Subtle discrete 24-hour typical-weekday background histogram (excluding Areas)
+                        // 1A-bis. Subtle discrete 24-hour typical-weekday background histogram
                         val baseline = state.timeMachineWeekdayBaseline
-                        if (state.view != ViewType.Areas && baseline.size == 7) {
+                        if (baseline.size == 7) {
                             val barW = maxOf(3.dp.toPx(), (MS_PER_HOUR / mpp).toFloat() * 0.66f)
                             val halfBarW = barW / 2f
                             val maxBarR = minOf(2.5.dp.toPx(), barW * 0.45f)
@@ -517,7 +517,7 @@ fun TimeMachine(
 
                         // 1B. Continuous multi-day activity wave strictly from cached days (split cleanly across uncached gaps)
                         val hourlyPts = state.hourlyActivityPoints
-                        if (hourlyPts.size > 1 && state.view != ViewType.Areas) {
+                        if (hourlyPts.size > 1) {
                             val visible = hourlyPts.filter {
                                 it.epochMs >= startMs - 2 * MS_PER_HOUR && it.epochMs <= endMs + 2 * MS_PER_HOUR
                             }
@@ -608,7 +608,7 @@ fun TimeMachine(
                         drawRect(color = if (isDark) Color(0xFF181D29) else Color(0xFF8B9AB8), size = size)
 
                         val yearlyPts = state.yearlyActivityPoints
-                        if (yearlyPts.size > 1 && state.view != ViewType.Areas) {
+                        if (yearlyPts.size > 1) {
                             val visible = yearlyPts.filter {
                                 it.epochMs >= startMs - 7 * MS_PER_DAY && it.epochMs <= endMs + 7 * MS_PER_DAY
                             }

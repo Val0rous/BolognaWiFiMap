@@ -98,6 +98,18 @@ const areaRamps: Record<MetricView, readonly Rgb[]> = {
   [View.Medians]: shades.map((s) => parseHexRgb(Colors[`Pink${s}` as ColorKey])),
 };
 
+const overviewAreaRamp: readonly Rgb[] = shades.map((s) =>
+  parseHexRgb(Colors[`Blue${s}` as ColorKey])
+);
+
+// High-saturation Cyan -> Sky -> Orchid -> Hot Pink ramp for Overview travel-time paths over Blue zones
+const overviewLineRamp: readonly Rgb[] = [
+  parseHexRgb("#00E5FF"),
+  parseHexRgb("#40C4FF"),
+  parseHexRgb("#E040FB"),
+  parseHexRgb("#F50057"),
+];
+
 const lineRamps: Record<MetricView, readonly Rgb[]> = {
   [View.Crowding]: lineShades.map((s) => parseHexRgb(Colors[`Orange${s}` as ColorKey])),
   [View.Attendance]: lineShades.map((s) => parseHexRgb(Colors[`Red${s}` as ColorKey])),
@@ -209,6 +221,53 @@ export function movementNetFlowOptionsFactory(
     fillColor: fillShade,
     fillOpacity: 0.36 + 0.28 * activityIntensity,
     weight: 1.5,
+  };
+}
+
+/**
+ * Generates Blue 50..900 polygon styling for Overview (`View.Areas`) from a blended
+ * Crowding + Attendance presence ratio (`0..1+`, where 1.0 = p99.5 historical presence).
+ */
+export function overviewAreaOptionsFactory(presenceRatio: number): MapStyleOptions {
+  if (!Number.isFinite(presenceRatio) || presenceRatio <= 0) {
+    return {
+      color: Colors.Gray500,
+      fillColor: Colors.Gray500,
+      fillOpacity: 0.3,
+      weight: 1.2,
+    };
+  }
+  const pseudoLog = Math.sqrt(Math.min(1, presenceRatio));
+  const fillShade = interpolateRamp(overviewAreaRamp, pseudoLog);
+  const strokeShade = interpolateRamp(overviewAreaRamp, Math.max(0.25, pseudoLog));
+  return {
+    color: strokeShade,
+    fillColor: fillShade,
+    fillOpacity: 0.36 + 0.28 * pseudoLog,
+    weight: 1.5,
+  };
+}
+
+/**
+ * Generates multivariate O-D path styling for Overview (`View.Areas`):
+ * - Width (`weight`) reflects passenger trip volume
+ * - Color reflects travel time along a high-contrast Cyan -> Pink ramp
+ */
+export function overviewPathOptionsFactory(
+  passengers: number,
+  medianSeconds: number
+): MapStyleOptions {
+  const weight = weightFactory(View.Movements, passengers);
+  const colorT =
+    Number.isFinite(medianSeconds) && medianSeconds > 0
+      ? Math.sqrt(Math.min(1, medianSeconds / maxValues.Medians))
+      : 0.25;
+  const shade = interpolateRamp(overviewLineRamp, colorT);
+  return {
+    color: shade,
+    fillColor: shade,
+    fillOpacity: 1,
+    weight,
   };
 }
 

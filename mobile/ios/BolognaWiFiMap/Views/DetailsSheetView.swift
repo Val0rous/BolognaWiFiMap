@@ -180,7 +180,7 @@ struct DetailsSheetView: View {
                         HStack(spacing: 6) {
                             ForEach([ViewType.crowding, .attendance, .movements, .medians], id: \.name) { v in
                                 let disabled = isArc && (v == .crowding || v == .attendance)
-                                let active = !disabled && (state.view == v || (state.view == .areas && v == .crowding && fromArea == nil))
+                                let active = !disabled && state.view == v
                                 let vAccent = ViewTheme.accent(for: v, dark: isDark)
                                 Button {
                                     if !disabled {

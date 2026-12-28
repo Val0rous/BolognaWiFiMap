@@ -161,9 +161,9 @@ struct TimeMachineView: View {
                                 )
                             }
 
-                            // 1A-bis. Subtle discrete 24-hour typical-weekday background histogram (excluding Areas)
+                            // 1A-bis. Subtle discrete 24-hour typical-weekday background histogram
                             let baseline = state.timeMachineWeekdayBaseline
-                            if state.view != .areas && baseline.count == 7 {
+                            if baseline.count == 7 {
                                 let barW = max(CGFloat(3), CGFloat(kMsPerHour / mpp) * 0.66)
                                 let halfBarW = barW / 2
                                 let maxBarR = min(CGFloat(2.5), barW * 0.45)
@@ -193,7 +193,7 @@ struct TimeMachineView: View {
 
                             // 1B. Continuous multi-day activity wave strictly from cached days (split cleanly across uncached gaps)
                             let hourlyPts = state.hourlyActivityPoints
-                            if hourlyPts.count > 1 && state.view != .areas {
+                            if hourlyPts.count > 1 {
                                 let visible = hourlyPts.filter {
                                     Double($0.epochMs) >= startMs - 2 * kMsPerHour && Double($0.epochMs) <= endMs + 2 * kMsPerHour
                                 }
@@ -283,7 +283,7 @@ struct TimeMachineView: View {
                             )
 
                             let yearlyPts = state.yearlyActivityPoints
-                            if yearlyPts.count > 1 && state.view != .areas {
+                            if yearlyPts.count > 1 {
                                 let visible = yearlyPts.filter {
                                     Double($0.epochMs) >= startMs - 7 * kMsPerDay && Double($0.epochMs) <= endMs + 7 * kMsPerDay
                                 }

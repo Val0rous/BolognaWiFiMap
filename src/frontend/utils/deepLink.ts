@@ -61,6 +61,7 @@ function parseViewParam(raw: string | null): ViewType | undefined {
   if (!raw) return undefined;
   switch (raw.trim().toLowerCase()) {
     case "areas":
+    case "overview":
       return View.Areas;
     case "crowding":
       return View.Crowding;

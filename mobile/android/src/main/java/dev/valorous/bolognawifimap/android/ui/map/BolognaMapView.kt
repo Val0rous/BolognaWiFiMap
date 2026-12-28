@@ -491,7 +491,7 @@ fun BolognaMapView(
                         val dp = mapView.resources.displayMetrics.density
 
                         // 1. Check movement arcs / street corridors first (matching Web hover)
-                        if (st.view == ViewType.Movements || st.view == ViewType.Medians) {
+                        if (st.view == ViewType.Areas || st.view == ViewType.Movements || st.view == ViewType.Medians) {
                             val movPad = 16f * dp
                             val hitBox = android.graphics.RectF(
                                 screenPt.x - movPad, screenPt.y - movPad,
@@ -515,6 +515,7 @@ fun BolognaMapView(
                                             fromId = fromId,
                                             toId = toId,
                                             value = mov.getNumberProperty("value")?.toDouble() ?: 0.0,
+                                            medianSec = mov.getNumberProperty("median_sec")?.toDouble() ?: 0.0,
                                         )
                                     } else {
                                         BolognaMapStore.buildMovementPreview(st, fromId, toId)
