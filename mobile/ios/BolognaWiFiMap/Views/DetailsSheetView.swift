@@ -805,7 +805,8 @@ struct DetailsSheetView: View {
                                     )
                                 }
                             } else {
-                                var pts = (0..<min(24, primary.count)).map { CGPoint(x: xForHour(CGFloat($0)), y: yFor(primary[$0], maxVal: maxP)) }
+                                var pts = [CGPoint(x: xForHour(0), y: yFor(primary[0], maxVal: maxP))]
+                                pts.append(contentsOf: (0..<min(24, primary.count)).map { CGPoint(x: xForHour(CGFloat($0) + 0.5), y: yFor(primary[$0], maxVal: maxP)) })
                                 if primary.count >= 24 {
                                     pts.append(CGPoint(x: xForHour(24), y: yFor(primary[23], maxVal: maxP)))
                                 }
@@ -814,33 +815,39 @@ struct DetailsSheetView: View {
                         }
 
                         if secondary.count >= 2 {
-                            var pts = (0..<min(24, secondary.count)).map { CGPoint(x: xForHour(CGFloat($0)), y: yFor(secondary[$0], maxVal: maxS)) }
+                            var pts = [CGPoint(x: xForHour(0), y: yFor(secondary[0], maxVal: maxS))]
+                            pts.append(contentsOf: (0..<min(24, secondary.count)).map { CGPoint(x: xForHour(CGFloat($0) + 0.5), y: yFor(secondary[$0], maxVal: maxS)) })
                             if secondary.count >= 24 {
                                 pts.append(CGPoint(x: xForHour(24), y: yFor(secondary[23], maxVal: maxS)))
                             }
                             drawSmooth(pts, color: secondaryColor, fillTop: 0.28, width: 2.2)
                         }
 
-                        // Vertical cursor hairline (0..24)
-                        let fracH = min(24.0, CGFloat(state.hour) + CGFloat(state.minute) / 60.0)
-                        let cx = xForHour(fracH)
+                        func sampleCentered(_ values: [Double], xHour: CGFloat) -> Double {
+                            guard !values.isEmpty else { return 0 }
+                            let u = min(max(Double(xHour) - 0.5, 0.0), Double(values.count - 1))
+                            let i0 = min(max(Int(floor(u)), 0), values.count - 1)
+                            let i1 = min(values.count - 1, i0 + 1)
+                            let frac = u - Double(i0)
+                            return values[i0] + (values[i1] - values[i0]) * frac
+                        }
+
+                        // Vertical cursor hairline (centered at :30 in discrete mode, smooth clock in continuous mode)
+                        let cursorH: CGFloat = state.isContinuousTime
+                            ? min(24.0, CGFloat(state.hour) + CGFloat(state.minute) / 60.0)
+                            : CGFloat(min(max(Int(state.hour), 0), 23)) + 0.5
+                        let cx = xForHour(cursorH)
                         var cur = Path()
                         cur.move(to: CGPoint(x: cx, y: padT - 2))
                         cur.addLine(to: CGPoint(x: cx, y: padT + pH))
                         ctx.stroke(cur, with: .color(Color.primary.opacity(0.45)), lineWidth: 1.25)
 
-                        // Active dots directly ON each line!
-                        let h0 = min(max(Int(state.hour), 0), 23)
-                        let f = Double(state.minute) / 60.0
-                        if !primaryAsBarsInDay && h0 < primary.count {
-                            let v0 = primary[h0]
-                            let v1 = (h0 < 23 && h0 + 1 < primary.count) ? primary[h0 + 1] : v0
-                            drawDot(x: cx, y: yFor(f > 0 ? v0 + (v1 - v0) * f : v0, maxVal: maxP), color: primaryColor)
+                        // Active dots directly ON each :30-centered line!
+                        if !primaryAsBarsInDay && !primary.isEmpty {
+                            drawDot(x: cx, y: yFor(sampleCentered(primary, xHour: cursorH), maxVal: maxP), color: primaryColor)
                         }
-                        if h0 < secondary.count {
-                            let v0 = secondary[h0]
-                            let v1 = (h0 < 23 && h0 + 1 < secondary.count) ? secondary[h0 + 1] : v0
-                            drawDot(x: cx, y: yFor(f > 0 ? v0 + (v1 - v0) * f : v0, maxVal: maxS), color: secondaryColor)
+                        if !secondary.isEmpty {
+                            drawDot(x: cx, y: yFor(sampleCentered(secondary, xHour: cursorH), maxVal: maxS), color: secondaryColor)
                         }
 
                         // X-axis labels: 00 02 .. 22 (24h) or 12A 3A 6A 9A 12P 3P 6P 9P (12h)

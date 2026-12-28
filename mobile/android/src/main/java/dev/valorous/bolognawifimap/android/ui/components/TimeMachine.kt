@@ -530,7 +530,7 @@ fun TimeMachine(
                                         if (curSeg.size > 1) segments.add(curSeg)
                                         curSeg = ArrayList()
                                     }
-                                    val x = center + ((pt.epochMs - currentMs) / mpp).toFloat()
+                                    val x = center + ((pt.epochMs + MS_PER_HOUR / 2L - currentMs) / mpp).toFloat()
                                     val v = pt.value.coerceIn(0.0, 1.0).toFloat()
                                     val y = h - 4.dp.toPx() - v * (h - 20.dp.toPx())
                                     curSeg.add(Offset(x, y))

@@ -634,7 +634,7 @@ function drawCanvas() {
             if (curSeg.length > 1) segments.push(curSeg);
             curSeg = [];
           }
-          const x = center + (p.epochMs - currentMs) / mpp;
+          const x = center + (p.epochMs + 1_800_000 - currentMs) / mpp;
           const val = Math.max(0, Math.min(1, p.value));
           const y = h - 4 - val * (h - 20);
           curSeg.push({ x, y });

@@ -207,7 +207,7 @@ struct TimeMachineView: View {
                                             if curSeg.count > 1 { segments.append(curSeg) }
                                             curSeg = []
                                         }
-                                        let x = center + CGFloat((ep - curMs) / mpp)
+                                        let x = center + CGFloat((ep + kMsPerHour * 0.5 - curMs) / mpp)
                                         let v = min(max(p.value, 0), 1)
                                         let y = ch - 4 - CGFloat(v) * (ch - 20)
                                         curSeg.append(CGPoint(x: x, y: y))

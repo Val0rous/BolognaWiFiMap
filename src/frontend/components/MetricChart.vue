@@ -110,16 +110,19 @@ function seriesMax(values: number[], idx: number): number {
 }
 
 function buildSmoothPath(values: number[], maxVal: number): { line: string; area: string } {
-  const pts = values.map((v, i) => ({
-    x: xForHour(i),
-    y: PAD_T + PLOT_H - (Math.max(0, v) / maxVal) * PLOT_H,
-  }));
-  if (pts.length === 0) return { line: "", area: "" };
+  if (values.length === 0) return { line: "", area: "" };
+  const yOf = (v: number) => PAD_T + PLOT_H - (Math.max(0, v) / maxVal) * PLOT_H;
+  const pts: { x: number; y: number }[] = [
+    { x: xForHour(0), y: yOf(values[0] ?? 0) },
+    ...values.map((v, i) => ({
+      x: xForHour(i + 0.5),
+      y: yOf(v),
+    })),
+  ];
   if (values.length >= 24) {
-    const v23 = values[23] ?? 0;
     pts.push({
       x: xForHour(24),
-      y: PAD_T + PLOT_H - (Math.max(0, v23) / maxVal) * PLOT_H,
+      y: yOf(values[23] ?? 0),
     });
   }
 
@@ -139,8 +142,21 @@ function buildSmoothPath(values: number[], maxVal: number): { line: string; area
   return { line: d, area };
 }
 
-const fractionalHour = computed(
-  () => Math.min(24, props.selectedHour + (props.selectedMinute ?? 0) / 60)
+function sampleCenteredSeries(values: number[], xHour: number): number {
+  if (values.length === 0) return 0;
+  const u = Math.max(0, Math.min(values.length - 1, xHour - 0.5));
+  const i0 = Math.floor(u);
+  const i1 = Math.min(values.length - 1, i0 + 1);
+  const frac = u - i0;
+  const v0 = values[i0] ?? 0;
+  const v1 = values[i1] ?? v0;
+  return v0 + (v1 - v0) * frac;
+}
+
+const cursorHour = computed(() =>
+  isContinuousTime.value
+    ? Math.min(24, props.selectedHour + (props.selectedMinute ?? 0) / 60)
+    : props.selectedHour + 0.5
 );
 
 const leftYTicks = computed(() => {
@@ -209,11 +225,7 @@ const renderedSeries = computed(() =>
             };
           })
         : [];
-    const h0 = props.selectedHour;
-    const f = (props.selectedMinute ?? 0) / 60;
-    const v0 = s.values[h0] ?? 0;
-    const v1 = h0 < 23 ? (s.values[h0 + 1] ?? v0) : v0;
-    const activeVal = f > 0 ? v0 + (v1 - v0) * f : v0;
+    const activeVal = sampleCenteredSeries(s.values, cursorHour.value);
     const activeY = PAD_T + PLOT_H - (Math.max(0, activeVal) / maxVal) * PLOT_H;
 
     return {
@@ -384,10 +396,10 @@ const onPointerUp = (e: PointerEvent) => {
         </g>
       </template>
 
-      <!-- Active hour vertical cursor (smoothly follows minutes in Interpolated mode) -->
+      <!-- Active hour vertical cursor (centered at :30 in discrete mode, smooth clock in continuous mode) -->
       <line
-        :x1="xForHour(fractionalHour)"
-        :x2="xForHour(fractionalHour)"
+        :x1="xForHour(cursorHour)"
+        :x2="xForHour(cursorHour)"
         :y1="PAD_T - 2"
         :y2="PAD_T + PLOT_H"
         class="cursor-line"
@@ -397,7 +409,7 @@ const onPointerUp = (e: PointerEvent) => {
       <template v-for="s in renderedSeries" :key="`dot-${s.id}`">
         <circle
           v-if="s.type === 'line'"
-          :cx="xForHour(fractionalHour)"
+          :cx="xForHour(cursorHour)"
           :cy="s.activeY"
           r="4.2"
           :fill="s.color"

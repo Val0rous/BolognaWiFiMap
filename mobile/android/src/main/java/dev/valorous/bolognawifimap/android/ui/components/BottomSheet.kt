@@ -1248,8 +1248,9 @@ private fun DualScaleChartSection(
                     } else {
                         val count = minOf(24, primary.size)
                         val pts = buildList {
+                            add(Offset(xForHour(0f), yFor(primary[0], maxP)))
                             for (hr in 0 until count) {
-                                add(Offset(xForHour(hr.toFloat()), yFor(primary[hr], maxP)))
+                                add(Offset(xForHour(hr + 0.5f), yFor(primary[hr], maxP)))
                             }
                             if (count >= 24) {
                                 add(Offset(xForHour(24f), yFor(primary[23], maxP)))
@@ -1263,8 +1264,9 @@ private fun DualScaleChartSection(
                 if (secondary.size >= 2) {
                     val count = minOf(24, secondary.size)
                     val pts = buildList {
+                        add(Offset(xForHour(0f), yFor(secondary[0], maxS)))
                         for (hr in 0 until count) {
-                            add(Offset(xForHour(hr.toFloat()), yFor(secondary[hr], maxS)))
+                            add(Offset(xForHour(hr + 0.5f), yFor(secondary[hr], maxS)))
                         }
                         if (count >= 24) {
                             add(Offset(xForHour(24f), yFor(secondary[23], maxS)))
@@ -1273,9 +1275,22 @@ private fun DualScaleChartSection(
                     drawSmoothSeries(pts, secondaryColor, fillTopAlpha = 0.28f, strokeDp = 2.2f)
                 }
 
-                // Vertical cursor hairline at exact fractional hour (0..24)
-                val fracHour = (state.hour + state.minute / 60f).coerceIn(0f, 24f)
-                val cursorX = xForHour(fracHour)
+                fun sampleCentered(values: List<Double>, xHour: Float): Double {
+                    if (values.isEmpty()) return 0.0
+                    val u = (xHour - 0.5f).coerceIn(0f, (values.size - 1).toFloat())
+                    val i0 = u.toInt().coerceIn(0, values.lastIndex)
+                    val i1 = minOf(values.lastIndex, i0 + 1)
+                    val frac = (u - i0).toDouble()
+                    return values[i0] + (values[i1] - values[i0]) * frac
+                }
+
+                // Vertical cursor hairline (centered at :30 in discrete mode, smooth clock in continuous mode)
+                val cursorHour = if (state.isContinuousTime) {
+                    (state.hour + state.minute / 60f).coerceIn(0f, 24f)
+                } else {
+                    state.hour.coerceIn(0, 23) + 0.5f
+                }
+                val cursorX = xForHour(cursorHour)
                 drawLine(
                     color = cursorColor,
                     start = Offset(cursorX, padT - 2.dp.toPx()),
@@ -1283,20 +1298,12 @@ private fun DualScaleChartSection(
                     strokeWidth = 1.25.dp.toPx(),
                 )
 
-                // Active dots positioned DIRECTLY ON each line series!
-                val h0 = state.hour.coerceIn(0, 23)
-                val f = state.minute / 60.0
-                if (!primaryAsBarsInDay && primary.size > h0) {
-                    val v0 = primary[h0]
-                    val v1 = if (h0 < 23 && primary.size > h0 + 1) primary[h0 + 1] else v0
-                    val activeVal = if (f > 0.0) v0 + (v1 - v0) * f else v0
-                    drawLineDot(cursorX, yFor(activeVal, maxP), primaryColor)
+                // Active dots positioned DIRECTLY ON each :30-centered line series!
+                if (!primaryAsBarsInDay && primary.isNotEmpty()) {
+                    drawLineDot(cursorX, yFor(sampleCentered(primary, cursorHour), maxP), primaryColor)
                 }
-                if (secondary.size > h0) {
-                    val v0 = secondary[h0]
-                    val v1 = if (h0 < 23 && secondary.size > h0 + 1) secondary[h0 + 1] else v0
-                    val activeVal = if (f > 0.0) v0 + (v1 - v0) * f else v0
-                    drawLineDot(cursorX, yFor(activeVal, maxS), secondaryColor)
+                if (secondary.isNotEmpty()) {
+                    drawLineDot(cursorX, yFor(sampleCentered(secondary, cursorHour), maxS), secondaryColor)
                 }
 
                 // X-axis hour ticks: 00 02 .. 22 (24h) or 12A 3A 6A 9A 12P 3P 6P 9P (12h)
