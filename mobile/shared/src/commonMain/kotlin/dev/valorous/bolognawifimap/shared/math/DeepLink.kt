@@ -5,6 +5,7 @@ import dev.valorous.bolognawifimap.shared.model.MapStyleType
 import dev.valorous.bolognawifimap.shared.model.SavedMapCamera
 import dev.valorous.bolognawifimap.shared.model.ViewType
 import dev.valorous.bolognawifimap.shared.model.ZoneNetFlow
+import dev.valorous.bolognawifimap.shared.model.ZoneTravelTime
 import dev.valorous.bolognawifimap.shared.state.BolognaUiState
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -138,7 +139,7 @@ object DeepLink {
         "crowding" -> ViewType.Crowding
         "attendance" -> ViewType.Attendance
         "movements", "passengers" -> ViewType.Movements
-        "medians" -> ViewType.Medians
+        "medians", "traveltime", "travel_time", "travel-time" -> ViewType.Medians
         else -> null
     }
 
@@ -365,6 +366,7 @@ object DeepLink {
     fun buildSnapshotMeta(
         state: BolognaUiState,
         zoneNetFlow: ZoneNetFlow? = null,
+        zoneTravelTime: ZoneTravelTime? = null,
     ): SnapshotMeta {
         val s = state.strings
         val viewLabel = s.viewName(state.view)
@@ -443,12 +445,27 @@ object DeepLink {
                     att > 0 -> "$att ${s.attendance.lowercase()}"
                     else -> null
                 }
-                ViewType.Movements, ViewType.Medians -> {
+                ViewType.Movements -> {
                     val nf = zoneNetFlow
                     if (nf != null && (nf.inflow + nf.outflow) > 0.0) {
                         val net = (nf.inflow - nf.outflow).roundToInt()
                         val netStr = if (net > 0) "+$net" else "$net"
                         "${s.netFlow} $netStr · ${nf.inflow.roundToInt()} ${s.inflow.lowercase()} / ${nf.outflow.roundToInt()} ${s.outflow.lowercase()}"
+                    } else null
+                }
+                ViewType.Medians -> {
+                    val tt = zoneTravelTime
+                    if (tt != null && tt.hasData) {
+                        val dur = GeoMath.formatDurationSeconds(tt.avgOverallSec)
+                        val spd = if (tt.avgSpeedKmh > 0.0) {
+                            if (tt.avgSpeedKmh < 10.0) {
+                                val tenths = (tt.avgSpeedKmh * 10.0).roundToInt()
+                                "${tenths / 10}.${tenths % 10} km/h"
+                            } else {
+                                "${tt.avgSpeedKmh.roundToInt()} km/h"
+                            }
+                        } else ""
+                        if (spd.isNotEmpty()) "${s.avgTrip} $dur · $spd" else "${s.avgTrip} $dur"
                     } else null
                 }
                 ViewType.Areas -> when {

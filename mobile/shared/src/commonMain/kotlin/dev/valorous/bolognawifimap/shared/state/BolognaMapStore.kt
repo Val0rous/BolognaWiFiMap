@@ -52,6 +52,7 @@ import dev.valorous.bolognawifimap.shared.model.YearlyStatsPayload
 import dev.valorous.bolognawifimap.shared.model.YearlyWeatherPayload
 import dev.valorous.bolognawifimap.shared.model.ZoneNetFlow
 import dev.valorous.bolognawifimap.shared.model.ZoneSearchItem
+import dev.valorous.bolognawifimap.shared.model.ZoneTravelTime
 import dev.valorous.bolognawifimap.shared.network.BolognaApiClient
 import dev.valorous.bolognawifimap.shared.platform.KeyValueStorage
 import dev.valorous.bolognawifimap.shared.platform.PlatformContext
@@ -537,15 +538,16 @@ data class BolognaUiState(
         }
 
         val zoneId = selectedAreaId ?: return null
+        if (view == ViewType.Medians) return null
         val zp = weekdayZoneProfiles?.zones?.get(zoneId) ?: return null
         val vals = when (view) {
             ViewType.Attendance -> zp.a.getOrNull(dow)
-            ViewType.Movements, ViewType.Medians -> zp.f.getOrNull(dow)
+            ViewType.Movements -> zp.f.getOrNull(dow)
             else -> zp.c.getOrNull(dow)
         } ?: return null
         if (vals.size != 24 || vals.none { it > 0.0 }) return null
         val weekPeak = when (view) {
-            ViewType.Movements, ViewType.Medians ->
+            ViewType.Movements ->
                 zp.f.maxOfOrNull { row -> row.maxOrNull() ?: 0.0 } ?: 0.0
             else -> maxOf(
                 zp.c.maxOfOrNull { row -> row.maxOrNull() ?: 0.0 } ?: 0.0,
@@ -812,9 +814,12 @@ class BolognaMapStore(
     fun buildSnapshotMeta(): SnapshotMeta {
         val s = _state.value
         val netFlow = s.selectedAreaId?.let { id ->
-            if (s.view == ViewType.Movements || s.view == ViewType.Medians) zoneNetFlow(id) else null
+            if (s.view == ViewType.Movements) zoneNetFlow(id) else null
         }
-        return DeepLink.buildSnapshotMeta(s, netFlow)
+        val travelTime = s.selectedAreaId?.let { id ->
+            if (s.view == ViewType.Medians) zoneTravelTime(id) else null
+        }
+        return DeepLink.buildSnapshotMeta(s, netFlow, travelTime)
     }
 
     /** Check whether a curated Bologna moment's date is currently loaded in D1 (or locally cached). */
@@ -1287,9 +1292,8 @@ class BolognaMapStore(
     fun allZoneSearchItems(): List<ZoneSearchItem> {
         val s = _state.value
         val nextDate = if (s.hour == 23 && s.interpolated && s.minute > 0) GeoMath.calculateDate(s.date, 1) else null
-        val isMov = s.view == ViewType.Movements || s.view == ViewType.Medians
 
-        val flowMap: Map<String, Pair<Double, Double>>? = if (isMov) {
+        val flowMap: Map<String, Pair<Double, Double>>? = if (s.view == ViewType.Movements) {
             val daily = s.movementsByDate[s.date]
             val nextDay = nextDate?.let { s.movementsByDate[it] }
             val inf = HashMap<String, Double>()
@@ -1313,12 +1317,43 @@ class BolognaMapStore(
             keys.associateWith { id -> (inf[id] ?: 0.0) to (outf[id] ?: 0.0) }
         } else null
 
+        val medMap: Map<String, Double>? = if (s.view == ViewType.Medians) {
+            val dailyMed = s.mediansByDate[s.date]
+            val dailyPass = s.movementsByDate[s.date]
+            val nextDayMed = nextDate?.let { s.mediansByDate[it] }
+            val nextDayPass = nextDate?.let { s.movementsByDate[it] }
+            val wSum = HashMap<String, Double>()
+            val wTot = HashMap<String, Double>()
+            if (dailyMed != null) {
+                for ((fromId, dests) in dailyMed) {
+                    for ((toId, series) in dests) {
+                        if (toId == fromId) continue
+                        val med = GeoMath.sampleHourlyMedian(
+                            series, s.hour, s.minute, s.interpolated,
+                            nextDayMed?.get(fromId)?.get(toId)?.firstOrNull(),
+                        )
+                        if (!med.isFinite() || med <= 0.0) continue
+                        val pass = GeoMath.sampleHourlyValue(
+                            dailyPass?.get(fromId)?.get(toId), s.hour, s.minute, s.interpolated,
+                            nextDayPass?.get(fromId)?.get(toId)?.firstOrNull(),
+                        )
+                        val w = if (pass.isFinite() && pass > 0.0) pass else 1.0
+                        wSum[fromId] = (wSum[fromId] ?: 0.0) + med * w
+                        wTot[fromId] = (wTot[fromId] ?: 0.0) + w
+                        wSum[toId] = (wSum[toId] ?: 0.0) + med * w
+                        wTot[toId] = (wTot[toId] ?: 0.0) + w
+                    }
+                }
+            }
+            wTot.entries.associate { (zId, wt) -> zId to (if (wt > 0.0) (wSum[zId] ?: 0.0) / wt else 0.0) }
+        } else null
+
         return s.areas.map { area ->
             var value = 0.0
             var valueLabel = ""
             var secondaryLabel = ""
 
-            if (isMov && flowMap != null) {
+            if (s.view == ViewType.Movements && flowMap != null) {
                 val pair = flowMap[area.zoneId]
                 if (pair != null) {
                     val total = pair.first + pair.second
@@ -1328,6 +1363,12 @@ class BolognaMapStore(
                         val net = (pair.first - pair.second).roundToInt()
                         secondaryLabel = if (net > 0) "+$net" else "$net"
                     }
+                }
+            } else if (s.view == ViewType.Medians && medMap != null) {
+                val avgMed = medMap[area.zoneId] ?: 0.0
+                if (avgMed > 0.0) {
+                    value = avgMed
+                    valueLabel = GeoMath.formatDurationSeconds(avgMed)
                 }
             } else if (s.view == ViewType.Attendance) {
                 val v = GeoMath.sampleHourlyValue(
@@ -1556,66 +1597,159 @@ class BolognaMapStore(
         return inflow.toList() to outflow.toList()
     }
 
+    fun zoneTravelTime(zoneId: String): ZoneTravelTime =
+        computeZoneTravelTime(_state.value, zoneId)
+
+    fun zoneHourlyTravelTime(zoneId: String): Pair<List<Double>, List<Double>> {
+        val s = _state.value
+        val dailyMed = s.mediansByDate[s.date] ?: return List(24) { 0.0 } to List(24) { 0.0 }
+        val dailyPass = s.movementsByDate[s.date]
+        val inSum = DoubleArray(24)
+        val inW = DoubleArray(24)
+        val outSum = DoubleArray(24)
+        val outW = DoubleArray(24)
+
+        for ((fromId, dests) in dailyMed) {
+            if (fromId == zoneId) {
+                for ((toId, medArr) in dests) {
+                    if (toId == fromId) continue
+                    val passArr = dailyPass?.get(fromId)?.get(toId)
+                    for (h in 0 until minOf(24, medArr.size)) {
+                        val m = medArr[h]
+                        if (m <= 0.0) continue
+                        val p = passArr?.getOrNull(h) ?: 0.0
+                        val w = if (p > 0.0) p else 1.0
+                        outSum[h] += m * w
+                        outW[h] += w
+                    }
+                }
+            } else {
+                val medArr = dests[zoneId] ?: continue
+                val passArr = dailyPass?.get(fromId)?.get(zoneId)
+                for (h in 0 until minOf(24, medArr.size)) {
+                    val m = medArr[h]
+                    if (m <= 0.0) continue
+                    val p = passArr?.getOrNull(h) ?: 0.0
+                    val w = if (p > 0.0) p else 1.0
+                    inSum[h] += m * w
+                    inW[h] += w
+                }
+            }
+        }
+        val incoming = List(24) { h -> if (inW[h] > 0.0) inSum[h] / inW[h] else 0.0 }
+        val outgoing = List(24) { h -> if (outW[h] > 0.0) outSum[h] / outW[h] else 0.0 }
+        return incoming to outgoing
+    }
+
+    fun zoneYearlyTravelTime(zoneId: String): Pair<List<Double>, List<Double>> {
+        val payload = _state.value.currentYearlyPayload ?: return emptyList<Double>() to emptyList()
+        val pairs = payload.pairs ?: return emptyList<Double>() to emptyList()
+        val n = payload.dates.size
+        if (n == 0) return emptyList<Double>() to emptyList()
+        val inSum = DoubleArray(n)
+        val inW = DoubleArray(n)
+        val outSum = DoubleArray(n)
+        val outW = DoubleArray(n)
+
+        for ((key, ps) in pairs) {
+            val sep = key.indexOf('|')
+            if (sep <= 0) continue
+            val fromId = key.substring(0, sep)
+            val toId = key.substring(sep + 1)
+            if (fromId != zoneId && toId != zoneId) continue
+            val len = minOf(n, ps.m.size)
+            val isOut = fromId == zoneId
+            for (i in 0 until len) {
+                val m = ps.m[i]
+                if (m <= 0.0) continue
+                val p = ps.p.getOrNull(i) ?: 0.0
+                val w = if (p > 0.0) p else 1.0
+                if (isOut) {
+                    outSum[i] += m * w
+                    outW[i] += w
+                } else {
+                    inSum[i] += m * w
+                    inW[i] += w
+                }
+            }
+        }
+        val incoming = List(n) { i -> if (inW[i] > 0.0) inSum[i] / inW[i] else 0.0 }
+        val outgoing = List(n) { i -> if (outW[i] > 0.0) outSum[i] / outW[i] else 0.0 }
+        return incoming to outgoing
+    }
+
     fun topConnectionsForZone(zoneId: String, limit: Int = 8): List<TopConnectionItem> {
         val s = _state.value
-        val dailyPass = s.movementsByDate[s.date] ?: return emptyList()
+        val dailyPass = s.movementsByDate[s.date]
         val dailyMed = s.mediansByDate[s.date]
+        if (dailyPass == null && dailyMed == null) return emptyList()
         val nextDate = if (s.hour == 23 && s.interpolated && s.minute > 0) GeoMath.calculateDate(s.date, 1) else null
         val areaById = s.areas.associateBy { it.zoneId }
         val items = ArrayList<TopConnectionItem>()
+        val isMedView = s.view == ViewType.Medians
 
         // Outgoing
-        dailyPass[zoneId]?.forEach { (toId, series) ->
-            if (toId != zoneId) {
-                val pass = GeoMath.sampleHourlyValue(
-                    series, s.hour, s.minute, s.interpolated,
-                    nextDate?.let { s.movementsByDate[it]?.get(zoneId)?.get(toId)?.firstOrNull() },
+        val outIds = LinkedHashSet<String>()
+        dailyPass?.get(zoneId)?.keys?.let { outIds.addAll(it) }
+        dailyMed?.get(zoneId)?.keys?.let { outIds.addAll(it) }
+        for (toId in outIds) {
+            if (toId == zoneId) continue
+            val pass = GeoMath.sampleHourlyValue(
+                dailyPass?.get(zoneId)?.get(toId), s.hour, s.minute, s.interpolated,
+                nextDate?.let { s.movementsByDate[it]?.get(zoneId)?.get(toId)?.firstOrNull() },
+            )
+            val med = GeoMath.sampleHourlyMedian(
+                dailyMed?.get(zoneId)?.get(toId), s.hour, s.minute, s.interpolated,
+                nextDate?.let { s.mediansByDate[it]?.get(zoneId)?.get(toId)?.firstOrNull() },
+            )
+            val passInt = if (pass.isFinite() && pass >= 1.0) pass.roundToInt() else 0
+            val medInt = if (med.isFinite() && med > 0.0) med.roundToInt() else 0
+            if (if (isMedView) medInt > 0 else passInt >= 1) {
+                items.add(
+                    TopConnectionItem(
+                        fromId = zoneId,
+                        toId = toId,
+                        zoneName = areaById[toId]?.zoneName ?: toId,
+                        isOutgoing = true,
+                        passengers = passInt,
+                        medianSeconds = medInt,
+                    )
                 )
-                if (pass.isFinite() && pass >= 1.0) {
-                    val med = GeoMath.sampleHourlyMedian(
-                        dailyMed?.get(zoneId)?.get(toId), s.hour, s.minute, s.interpolated,
-                        nextDate?.let { s.mediansByDate[it]?.get(zoneId)?.get(toId)?.firstOrNull() },
-                    )
-                    items.add(
-                        TopConnectionItem(
-                            fromId = zoneId,
-                            toId = toId,
-                            zoneName = areaById[toId]?.zoneName ?: toId,
-                            isOutgoing = true,
-                            passengers = pass.roundToInt(),
-                            medianSeconds = if (med.isFinite() && med > 0.0) med.roundToInt() else 0,
-                        )
-                    )
-                }
             }
         }
         // Incoming
-        dailyPass.forEach { (fromId, dests) ->
-            if (fromId != zoneId) {
-                val series = dests[zoneId] ?: return@forEach
-                val pass = GeoMath.sampleHourlyValue(
-                    series, s.hour, s.minute, s.interpolated,
-                    nextDate?.let { s.movementsByDate[it]?.get(fromId)?.get(zoneId)?.firstOrNull() },
+        val inFromIds = LinkedHashSet<String>()
+        dailyPass?.forEach { (fromId, dests) -> if (fromId != zoneId && dests.containsKey(zoneId)) inFromIds.add(fromId) }
+        dailyMed?.forEach { (fromId, dests) -> if (fromId != zoneId && dests.containsKey(zoneId)) inFromIds.add(fromId) }
+        for (fromId in inFromIds) {
+            val pass = GeoMath.sampleHourlyValue(
+                dailyPass?.get(fromId)?.get(zoneId), s.hour, s.minute, s.interpolated,
+                nextDate?.let { s.movementsByDate[it]?.get(fromId)?.get(zoneId)?.firstOrNull() },
+            )
+            val med = GeoMath.sampleHourlyMedian(
+                dailyMed?.get(fromId)?.get(zoneId), s.hour, s.minute, s.interpolated,
+                nextDate?.let { s.mediansByDate[it]?.get(fromId)?.get(zoneId)?.firstOrNull() },
+            )
+            val passInt = if (pass.isFinite() && pass >= 1.0) pass.roundToInt() else 0
+            val medInt = if (med.isFinite() && med > 0.0) med.roundToInt() else 0
+            if (if (isMedView) medInt > 0 else passInt >= 1) {
+                items.add(
+                    TopConnectionItem(
+                        fromId = fromId,
+                        toId = zoneId,
+                        zoneName = areaById[fromId]?.zoneName ?: fromId,
+                        isOutgoing = false,
+                        passengers = passInt,
+                        medianSeconds = medInt,
+                    )
                 )
-                if (pass.isFinite() && pass >= 1.0) {
-                    val med = GeoMath.sampleHourlyMedian(
-                        dailyMed?.get(fromId)?.get(zoneId), s.hour, s.minute, s.interpolated,
-                        nextDate?.let { s.mediansByDate[it]?.get(fromId)?.get(zoneId)?.firstOrNull() },
-                    )
-                    items.add(
-                        TopConnectionItem(
-                            fromId = fromId,
-                            toId = zoneId,
-                            zoneName = areaById[fromId]?.zoneName ?: fromId,
-                            isOutgoing = false,
-                            passengers = pass.roundToInt(),
-                            medianSeconds = if (med.isFinite() && med > 0.0) med.roundToInt() else 0,
-                        )
-                    )
-                }
             }
         }
-        return items.sortedByDescending { it.passengers }.take(limit)
+        return if (isMedView) {
+            items.sortedWith(compareByDescending<TopConnectionItem> { it.medianSeconds }.thenByDescending { it.passengers }).take(limit)
+        } else {
+            items.sortedByDescending { it.passengers }.take(limit)
+        }
     }
 
     fun selectedMovementDistance(): DistanceResult? {
@@ -1774,6 +1908,7 @@ class BolognaMapStore(
             crowdingByDate = s.crowdingByDate,
             attendanceByDate = s.attendanceByDate,
             movementsByDate = s.movementsByDate,
+            mediansByDate = s.mediansByDate,
             selectedAreaId = s.selectedAreaId,
             selectedMovement = s.selectedMovement,
         )
@@ -1841,29 +1976,76 @@ class BolognaMapStore(
 
         for (yr in loadedYears) {
             val payload = s.yearlyCache["$yr$suffix"] ?: continue
-            val series = when {
+            val series: List<Double>? = when {
                 s.selectedMovement != null -> {
                     val pair = payload.pairs?.get("${s.selectedMovement.fromId}|${s.selectedMovement.toId}")
                     if (s.view == ViewType.Medians) pair?.m else pair?.p
                 }
                 s.selectedAreaId != null -> {
-                    val z = payload.zones[s.selectedAreaId]
-                    when (s.view) {
-                        ViewType.Crowding -> z?.c
-                        ViewType.Attendance -> z?.a
-                        ViewType.Movements, ViewType.Medians -> z?.let { zs ->
-                            zs.inflow.indices.map { i -> zs.inflow[i] + (zs.out.getOrNull(i) ?: 0.0) }
+                    if (s.view == ViewType.Medians) {
+                        val pairs = payload.pairs
+                        val n = payload.dates.size
+                        if (pairs != null && n > 0) {
+                            val wSum = DoubleArray(n)
+                            val wTot = DoubleArray(n)
+                            for ((key, ps) in pairs) {
+                                val sep = key.indexOf('|')
+                                if (sep <= 0) continue
+                                val fId = key.substring(0, sep)
+                                val tId = key.substring(sep + 1)
+                                if (fId != s.selectedAreaId && tId != s.selectedAreaId) continue
+                                val len = minOf(n, ps.m.size)
+                                for (i in 0 until len) {
+                                    val m = ps.m[i]
+                                    if (m <= 0.0) continue
+                                    val p = ps.p.getOrNull(i) ?: 0.0
+                                    val w = if (p > 0.0) p else 1.0
+                                    wSum[i] += m * w
+                                    wTot[i] += w
+                                }
+                            }
+                            List(n) { i -> if (wTot[i] > 0.0) wSum[i] / wTot[i] else 0.0 }
+                        } else null
+                    } else {
+                        val z = payload.zones[s.selectedAreaId]
+                        when (s.view) {
+                            ViewType.Crowding -> z?.c
+                            ViewType.Attendance -> z?.a
+                            ViewType.Movements -> z?.let { zs ->
+                                zs.inflow.indices.map { i -> zs.inflow[i] + (zs.out.getOrNull(i) ?: 0.0) }
+                            }
+                            ViewType.Medians, ViewType.Areas -> null
                         }
-                        ViewType.Areas -> null
                     }
                 }
                 else -> when (s.view) {
                     ViewType.Crowding -> payload.city.crowding
                     ViewType.Attendance -> payload.city.attendance
-                    ViewType.Movements, ViewType.Medians -> payload.city.movements
+                    ViewType.Movements -> payload.city.movements
+                    ViewType.Medians -> {
+                        val pairs = payload.pairs
+                        val n = payload.dates.size
+                        if (pairs != null && n > 0) {
+                            val wSum = DoubleArray(n)
+                            val wTot = DoubleArray(n)
+                            for (ps in pairs.values) {
+                                val len = minOf(n, ps.m.size)
+                                for (i in 0 until len) {
+                                    val m = ps.m[i]
+                                    if (m <= 0.0) continue
+                                    val p = ps.p.getOrNull(i) ?: 0.0
+                                    val w = if (p > 0.0) p else 1.0
+                                    wSum[i] += m * w
+                                    wTot[i] += w
+                                }
+                            }
+                            List(n) { i -> if (wTot[i] > 0.0) wSum[i] / wTot[i] else 0.0 }
+                        } else null
+                    }
                     ViewType.Areas -> null
                 }
-            } ?: continue
+            }
+            if (series == null) continue
 
             val count = minOf(payload.dates.size, series.size)
             for (i in 0 until count) {
@@ -1922,7 +2104,7 @@ class BolognaMapStore(
                     when (s.view) {
                         ViewType.Crowding -> s.crowdingByDate[d]?.get(z)?.forEachIndexed { h, v -> if (h < 24) raw[h] = maxOf(0.0, v) }
                         ViewType.Attendance -> s.attendanceByDate[d]?.get(z)?.forEachIndexed { h, v -> if (h < 24) raw[h] = maxOf(0.0, v) }
-                        ViewType.Movements, ViewType.Medians -> {
+                        ViewType.Movements -> {
                             val daily = s.movementsByDate[d]
                             if (daily != null) {
                                 for ((fromId, dests) in daily) {
@@ -1939,6 +2121,44 @@ class BolognaMapStore(
                                             if (series[h] > 0.0) raw[h] += series[h]
                                         }
                                     }
+                                }
+                            }
+                        }
+                        ViewType.Medians -> {
+                            val dailyMed = s.mediansByDate[d]
+                            val dailyPass = s.movementsByDate[d]
+                            if (dailyMed != null) {
+                                val wSums = DoubleArray(24)
+                                val wTots = DoubleArray(24)
+                                for ((fromId, dests) in dailyMed) {
+                                    if (fromId == z) {
+                                        for ((toId, medArr) in dests) {
+                                            if (toId == fromId) continue
+                                            val passArr = dailyPass?.get(fromId)?.get(toId)
+                                            for (h in 0 until minOf(24, medArr.size)) {
+                                                val m = medArr[h]
+                                                if (m <= 0.0) continue
+                                                val p = passArr?.getOrNull(h) ?: 0.0
+                                                val w = if (p > 0.0) p else 1.0
+                                                wSums[h] += m * w
+                                                wTots[h] += w
+                                            }
+                                        }
+                                    } else {
+                                        val medArr = dests[z] ?: continue
+                                        val passArr = dailyPass?.get(fromId)?.get(z)
+                                        for (h in 0 until minOf(24, medArr.size)) {
+                                            val m = medArr[h]
+                                            if (m <= 0.0) continue
+                                            val p = passArr?.getOrNull(h) ?: 0.0
+                                            val w = if (p > 0.0) p else 1.0
+                                            wSums[h] += m * w
+                                            wTots[h] += w
+                                        }
+                                    }
+                                }
+                                for (h in 0 until 24) {
+                                    raw[h] = if (wTots[h] > 0.0) wSums[h] / wTots[h] else 0.0
                                 }
                             }
                         }
@@ -1999,7 +2219,6 @@ class BolognaMapStore(
         // Resolve 7x24 raw weekday baseline matching the exact same scope & unit as rawPoints
         val rawBaseline = arrayOfNulls<DoubleArray>(7)
         var hasBaseline = false
-        val isMov = s.view == ViewType.Movements || s.view == ViewType.Medians
 
         when {
             s.selectedMovement != null -> {
@@ -2017,15 +2236,15 @@ class BolognaMapStore(
                     }
                 }
             }
-            s.selectedAreaId != null -> {
+            s.selectedAreaId != null && s.view != ViewType.Medians -> {
                 val zp = s.weekdayZoneProfiles?.zones?.get(s.selectedAreaId)
                 if (zp != null) {
                     val mat = when (s.view) {
                         ViewType.Attendance -> zp.a
-                        ViewType.Movements, ViewType.Medians -> zp.f
+                        ViewType.Movements -> zp.f
                         else -> zp.c
                     }
-                    val scale = if (isMov) 2.0 else 1.0 // zp.f stores (in + out) / 2 while rawPoints sums in + out
+                    val scale = if (s.view == ViewType.Movements) 2.0 else 1.0 // zp.f stores (in + out) / 2 while rawPoints sums in + out
                     for (dow in 0 until 7) {
                         val src = mat.getOrNull(dow) ?: continue
                         if (src.size != 24) continue
@@ -2038,7 +2257,7 @@ class BolognaMapStore(
                     }
                 }
             }
-            s.weekdayZoneProfiles != null -> {
+            s.selectedAreaId == null && s.weekdayZoneProfiles != null -> {
                 val city = s.weekdayZoneProfiles.city
                 if (city != null) {
                     val mat = when (s.view) {
@@ -2142,6 +2361,93 @@ class BolognaMapStore(
         private const val SEEN_GUIDE_KEY = "seen_guide_v1"
 
         /**
+         * Pure passenger-weighted incoming/outgoing/overall travel time (seconds) and distance-weighted
+         * estimated speed (km/h) for a single zone at the active `(date, hour, minute)`.
+         */
+        fun computeZoneTravelTime(state: BolognaUiState, zoneId: String): ZoneTravelTime {
+            val dailyMed = state.mediansByDate[state.date] ?: return ZoneTravelTime(0.0, 0.0, 0.0, 0.0)
+            val dailyPass = state.movementsByDate[state.date]
+            val nextDate = if (state.hour == 23 && state.interpolated && state.minute > 0) {
+                GeoMath.calculateDate(state.date, 1)
+            } else null
+            val nextDayMed = nextDate?.let { state.mediansByDate[it] }
+            val nextDayPass = nextDate?.let { state.movementsByDate[it] }
+            val areaById = state.areas.associateBy { it.zoneId }
+            val useStreet = state.settings.movementPathMode != MovementPathMode.Arcs
+            val routes = state.streetRoutes?.routes
+
+            fun distanceMeters(fId: String, tId: String): Double {
+                if (useStreet && routes != null) {
+                    val key = if (fId < tId) "$fId|$tId" else "$tId|$fId"
+                    val d = routes[key]?.d
+                    if (d != null && d > 0.0) return d
+                }
+                val fa = areaById[fId] ?: return 0.0
+                val ta = areaById[tId] ?: return 0.0
+                return GeoMath.haversineDistanceMeters(fa.latitude, fa.longitude, ta.latitude, ta.longitude)
+            }
+
+            var inSum = 0.0
+            var inW = 0.0
+            var outSum = 0.0
+            var outW = 0.0
+            var totalDistW = 0.0
+            var totalSecW = 0.0
+
+            for ((fromId, dests) in dailyMed) {
+                if (fromId == zoneId) {
+                    for ((toId, series) in dests) {
+                        if (toId == fromId) continue
+                        val med = GeoMath.sampleHourlyMedian(
+                            series, state.hour, state.minute, state.interpolated,
+                            nextDayMed?.get(fromId)?.get(toId)?.firstOrNull(),
+                        )
+                        if (!med.isFinite() || med <= 0.0) continue
+                        val pass = GeoMath.sampleHourlyValue(
+                            dailyPass?.get(fromId)?.get(toId), state.hour, state.minute, state.interpolated,
+                            nextDayPass?.get(fromId)?.get(toId)?.firstOrNull(),
+                        )
+                        val w = if (pass.isFinite() && pass > 0.0) pass else 1.0
+                        outSum += med * w
+                        outW += w
+                        val dist = distanceMeters(fromId, toId)
+                        if (dist > 0.0) {
+                            totalDistW += dist * w
+                            totalSecW += med * w
+                        }
+                    }
+                } else {
+                    val series = dests[zoneId] ?: continue
+                    val med = GeoMath.sampleHourlyMedian(
+                        series, state.hour, state.minute, state.interpolated,
+                        nextDayMed?.get(fromId)?.get(zoneId)?.firstOrNull(),
+                    )
+                    if (!med.isFinite() || med <= 0.0) continue
+                    val pass = GeoMath.sampleHourlyValue(
+                        dailyPass?.get(fromId)?.get(zoneId), state.hour, state.minute, state.interpolated,
+                        nextDayPass?.get(fromId)?.get(zoneId)?.firstOrNull(),
+                    )
+                    val w = if (pass.isFinite() && pass > 0.0) pass else 1.0
+                    inSum += med * w
+                    inW += w
+                    val dist = distanceMeters(fromId, zoneId)
+                    if (dist > 0.0) {
+                        totalDistW += dist * w
+                        totalSecW += med * w
+                    }
+                }
+            }
+
+            val totalW = inW + outW
+            return ZoneTravelTime(
+                avgIncomingSec = if (inW > 0.0) inSum / inW else 0.0,
+                avgOutgoingSec = if (outW > 0.0) outSum / outW else 0.0,
+                avgOverallSec = if (totalW > 0.0) (inSum + outSum) / totalW else 0.0,
+                avgSpeedKmh = if (totalSecW > 0.0) (totalDistW / totalSecW) * 3.6 else 0.0,
+            )
+        }
+
+        /**
          * Build the brief preview recap for an area (matching Web's hover tooltip in `Map.vue`),
          * shared identically by Android and iOS long-press map previews.
          */
@@ -2182,7 +2488,7 @@ class BolognaMapStore(
                     badge = if (att > 0) "$att" else s.noData
                     detail = if (att > 0) s.attendance else ""
                 }
-                ViewType.Movements, ViewType.Medians -> {
+                ViewType.Movements -> {
                     val daily = state.movementsByDate[state.date]
                     val nextDay = nextDate?.let { state.movementsByDate[it] }
                     var inflow = 0.0
@@ -2220,6 +2526,24 @@ class BolognaMapStore(
                     } else {
                         badge = s.noData
                         detail = s.netFlow
+                    }
+                }
+                ViewType.Medians -> {
+                    val tt = computeZoneTravelTime(state, zoneId)
+                    if (tt.hasData) {
+                        badge = GeoMath.formatDurationSeconds(tt.avgOverallSec)
+                        val spd = if (tt.avgSpeedKmh > 0.0) {
+                            if (tt.avgSpeedKmh < 10.0) {
+                                val tenths = (tt.avgSpeedKmh * 10.0).roundToInt()
+                                "${tenths / 10}.${tenths % 10} km/h"
+                            } else {
+                                "${tt.avgSpeedKmh.roundToInt()} km/h"
+                            }
+                        } else ""
+                        detail = if (spd.isNotEmpty()) "${s.avgTrip} · $spd" else s.avgTrip
+                    } else {
+                        badge = s.noData
+                        detail = s.avgTrip
                     }
                 }
                 ViewType.Areas -> {

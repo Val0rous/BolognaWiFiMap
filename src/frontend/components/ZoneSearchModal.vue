@@ -69,6 +69,7 @@ const allZones = computed(() => {
     crowding: props.crowding,
     attendance: props.attendance,
     movements: props.movements,
+    medians: props.medians,
   });
 });
 

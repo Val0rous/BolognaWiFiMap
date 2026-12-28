@@ -424,6 +424,15 @@ data class ZoneNetFlow(
     val net: Double get() = inflow - outflow
 }
 
+data class ZoneTravelTime(
+    val avgIncomingSec: Double,
+    val avgOutgoingSec: Double,
+    val avgOverallSec: Double,
+    val avgSpeedKmh: Double,
+) {
+    val hasData: Boolean get() = avgOverallSec > 0.0
+}
+
 data class DateHourMinute(
     val date: String,
     val hour: Int,

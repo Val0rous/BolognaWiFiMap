@@ -85,6 +85,58 @@ function computeZoneFlows(
   return result;
 }
 
+function computeZoneMedians(
+  date: string,
+  hour: number,
+  minute: number,
+  interpolated: boolean,
+  movements: MovementsByDate,
+  medians: MediansByDate
+): Map<string, number> {
+  const weightedSum = new Map<string, number>();
+  const weightTot = new Map<string, number>();
+  const dailyMed = medians[date];
+  if (!dailyMed) return new Map();
+  const dailyPass = movements[date];
+  const nextDate = hour === 23 && interpolated && minute > 0 ? calculateDate(date, 1) : null;
+  const nextDayMed = nextDate ? medians[nextDate] : undefined;
+  const nextDayPass = nextDate ? movements[nextDate] : undefined;
+
+  for (const fromId of Object.keys(dailyMed)) {
+    const dests = dailyMed[fromId];
+    if (!dests) continue;
+    for (const toId of Object.keys(dests)) {
+      if (toId === fromId) continue;
+      const med = sampleHourlyMedian(
+        dests[toId],
+        hour,
+        minute,
+        interpolated,
+        nextDayMed?.[fromId]?.[toId]?.[0]
+      );
+      if (!Number.isFinite(med) || med <= 0) continue;
+      const pass = sampleHourlyValue(
+        dailyPass?.[fromId]?.[toId],
+        hour,
+        minute,
+        interpolated,
+        nextDayPass?.[fromId]?.[toId]?.[0]
+      );
+      const w = Number.isFinite(pass) && pass > 0 ? pass : 1;
+      weightedSum.set(fromId, (weightedSum.get(fromId) ?? 0) + med * w);
+      weightTot.set(fromId, (weightTot.get(fromId) ?? 0) + w);
+      weightedSum.set(toId, (weightedSum.get(toId) ?? 0) + med * w);
+      weightTot.set(toId, (weightTot.get(toId) ?? 0) + w);
+    }
+  }
+
+  const out = new Map<string, number>();
+  for (const [zId, wt] of weightTot.entries()) {
+    if (wt > 0) out.set(zId, (weightedSum.get(zId) ?? 0) / wt);
+  }
+  return out;
+}
+
 export function buildAllZoneSearchItems(params: {
   areas: Area[];
   view: ViewType;
@@ -95,11 +147,29 @@ export function buildAllZoneSearchItems(params: {
   crowding: CrowdingByDate;
   attendance: AttendanceByDate;
   movements: MovementsByDate;
+  medians?: MediansByDate;
 }): ZoneSearchItem[] {
-  const { areas, view, date, hour, minute, interpolated, crowding, attendance, movements } = params;
+  const {
+    areas,
+    view,
+    date,
+    hour,
+    minute,
+    interpolated,
+    crowding,
+    attendance,
+    movements,
+    medians,
+  } = params;
   const nextDate = hour === 23 && interpolated && minute > 0 ? calculateDate(date, 1) : null;
-  const isMov = view === View.Movements || view === View.Medians;
-  const flowMap = isMov ? computeZoneFlows(date, hour, minute, interpolated, movements) : null;
+  const flowMap =
+    view === View.Movements
+      ? computeZoneFlows(date, hour, minute, interpolated, movements)
+      : null;
+  const medMap =
+    view === View.Medians && medians
+      ? computeZoneMedians(date, hour, minute, interpolated, movements, medians)
+      : null;
 
   return areas
     .map((area) => {
@@ -107,7 +177,7 @@ export function buildAllZoneSearchItems(params: {
       let valueLabel = "";
       let secondaryLabel = "";
 
-      if (isMov && flowMap) {
+      if (view === View.Movements && flowMap) {
         const f = flowMap.get(area.zone_id);
         if (f) {
           const total = f.inflow + f.outflow;
@@ -117,6 +187,12 @@ export function buildAllZoneSearchItems(params: {
             const net = Math.round(f.inflow - f.outflow);
             secondaryLabel = net > 0 ? `+${net}` : `${net}`;
           }
+        }
+      } else if (view === View.Medians && medMap) {
+        const avgMed = medMap.get(area.zone_id) ?? 0;
+        if (avgMed > 0) {
+          value = avgMed;
+          valueLabel = formatDurationSeconds(Math.round(avgMed));
         }
       } else if (view === View.Attendance) {
         const v = sampleHourlyValue(

@@ -300,7 +300,11 @@ struct DetailsSheetView: View {
     @ViewBuilder
     private func areaBody(areaId: String) -> some View {
         let s = state.strings
-        let isMovMode = state.view == .movements || state.view == .medians
+        let isPassengerFlowMode = state.view == .movements
+        let isTravelTimeMode = state.view == .medians
+        let outflowAccent = Color(hex: isDark ? 0x9FA8DA : 0x3F51B5)
+        let outgoingTimeAccent = Color(hex: isDark ? 0xCE93D8 : 0x9C27B0)
+
         let crowdSeries = (state.crowdingByDate[state.date]?[areaId] as? [KotlinDouble])?.map { $0.doubleValue }
         let attSeries = (state.attendanceByDate[state.date]?[areaId] as? [KotlinDouble])?.map { $0.doubleValue }
 
@@ -319,8 +323,13 @@ struct DetailsSheetView: View {
         let hourlyIn = (hourlyFlowPair.first as? [KotlinDouble])?.map { $0.doubleValue } ?? Array(repeating: 0, count: 24)
         let hourlyOut = (hourlyFlowPair.second as? [KotlinDouble])?.map { $0.doubleValue } ?? Array(repeating: 0, count: 24)
 
+        let travelTimeNow = store.zoneTravelTime(zoneId: areaId)
+        let hourlyMedPair = store.zoneHourlyTravelTime(zoneId: areaId)
+        let hourlyInMed = (hourlyMedPair.first as? [KotlinDouble])?.map { $0.doubleValue } ?? Array(repeating: 0, count: 24)
+        let hourlyOutMed = (hourlyMedPair.second as? [KotlinDouble])?.map { $0.doubleValue } ?? Array(repeating: 0, count: 24)
+
         HStack(spacing: 8) {
-            if isMovMode {
+            if isPassengerFlowMode {
                 let inTotal = Int(round(hourlyIn.reduce(0, +)))
                 let inPeak = Int(round(hourlyIn.max() ?? 0))
                 let outTotal = Int(round(hourlyOut.reduce(0, +)))
@@ -335,7 +344,30 @@ struct DetailsSheetView: View {
                     title: s.outflow,
                     value: "\(Int(round(netFlow.outflow)))",
                     subtitle: "\(s.dailyTotal) \(outTotal) · \(s.peak) \(outPeak)",
+                    accent: outflowAccent
+                )
+            } else if isTravelTimeMode {
+                let inPos = hourlyInMed.filter { $0 > 0 }
+                let inAvg = inPos.isEmpty ? 0 : inPos.reduce(0, +) / Double(inPos.count)
+                let inPeak = hourlyInMed.max() ?? 0
+                let outPos = hourlyOutMed.filter { $0 > 0 }
+                let outAvg = outPos.isEmpty ? 0 : outPos.reduce(0, +) / Double(outPos.count)
+                let outPeak = hourlyOutMed.max() ?? 0
+                metricCard(
+                    title: s.incomingTime,
+                    value: travelTimeNow.avgIncomingSec > 0
+                        ? GeoMath.shared.formatDurationSeconds(seconds: travelTimeNow.avgIncomingSec)
+                        : s.noData,
+                    subtitle: "\(s.average) \(inAvg > 0 ? GeoMath.shared.formatDurationSeconds(seconds: inAvg) : s.noData) · \(s.peak) \(inPeak > 0 ? GeoMath.shared.formatDurationSeconds(seconds: inPeak) : s.noData)",
                     accent: ViewTheme.accent(for: .medians, dark: isDark)
+                )
+                metricCard(
+                    title: s.outgoingTime,
+                    value: travelTimeNow.avgOutgoingSec > 0
+                        ? GeoMath.shared.formatDurationSeconds(seconds: travelTimeNow.avgOutgoingSec)
+                        : s.noData,
+                    subtitle: "\(s.average) \(outAvg > 0 ? GeoMath.shared.formatDurationSeconds(seconds: outAvg) : s.noData) · \(s.peak) \(outPeak > 0 ? GeoMath.shared.formatDurationSeconds(seconds: outPeak) : s.noData)",
+                    accent: outgoingTimeAccent
                 )
             } else {
                 let cPeak = Int(round(crowdSeries?.max() ?? 0))
@@ -359,72 +391,119 @@ struct DetailsSheetView: View {
             }
         }
 
-        // Net flow strip — always shown on Area details (matching Web's `.flow-strip`)
-        let inInt = Int(round(netFlow.inflow))
-        let outInt = Int(round(netFlow.outflow))
-        let netInt = Int(round(netFlow.net))
-        let hasFlow = netFlow.total > 0
-        let isFilling = hasFlow && netInt > 0
-        let isEmptying = hasFlow && netInt < 0
-        let flowBadgeText: String = {
-            if !hasFlow { return "0 · \(s.noData)" }
-            if netInt > 0 { return "+\(netInt) · \(s.filling)" }
-            if netInt < 0 { return "\(netInt) · \(s.emptying)" }
-            return "0 · \(s.balanced)"
-        }()
-        let flowBadgeBg: Color = isFilling
-            ? ViewTheme.container(for: .movements, dark: isDark)
-            : (isDark ? Color.white.opacity(0.12) : Color.black.opacity(0.08))
-        let flowBadgeFg: Color = isFilling
-            ? ViewTheme.onContainer(for: .movements, dark: isDark)
-            : (isEmptying ? primaryText : secondaryText)
+        if isTravelTimeMode {
+            let avgTripText = travelTimeNow.avgOverallSec > 0
+                ? GeoMath.shared.formatDurationSeconds(seconds: travelTimeNow.avgOverallSec)
+                : s.noData
+            let speedLabel: String = {
+                let spd = travelTimeNow.avgSpeedKmh
+                guard spd.isFinite && spd > 0 else { return s.noData }
+                if spd < 10.0 {
+                    let tenths = Int(round(spd * 10.0))
+                    return "\(tenths / 10).\(tenths % 10) km/h"
+                }
+                return "\(Int(round(spd))) km/h"
+            }()
 
-        HStack(spacing: 8) {
-            Text(s.netFlow)
-                .font(.system(size: 12.5, weight: .bold))
-                .foregroundStyle(primaryText)
-                .lineLimit(1)
-            Spacer()
             HStack(spacing: 8) {
-                Text("\(s.inflow) \(inInt)")
-                    .font(.system(size: 12, weight: .semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(secondaryText)
-                Text("\(s.outflow) \(outInt)")
-                    .font(.system(size: 12, weight: .semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(secondaryText)
-                Text(flowBadgeText)
-                    .font(.system(size: 11.5, weight: .bold))
-                    .monospacedDigit()
-                    .foregroundStyle(flowBadgeFg)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(flowBadgeBg, in: Capsule())
+                Text("\(s.avgTrip): \(avgTripText)")
+                    .font(.system(size: 12.5, weight: .bold))
+                    .foregroundStyle(primaryText)
+                    .lineLimit(1)
+                Spacer()
+                HStack(spacing: 8) {
+                    Text(s.avgSpeed)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(secondaryText)
+                    Text(speedLabel)
+                        .font(.system(size: 11.5, weight: .bold))
+                        .monospacedDigit()
+                        .foregroundStyle(ViewTheme.onContainer(for: .medians, dark: isDark))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(ViewTheme.container(for: .medians, dark: isDark), in: Capsule())
+                }
             }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(cardBg, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(cardBorder, lineWidth: 1))
+        } else {
+            // Net flow strip — shown on Presence & Passengers Area details
+            let inInt = Int(round(netFlow.inflow))
+            let outInt = Int(round(netFlow.outflow))
+            let netInt = Int(round(netFlow.net))
+            let hasFlow = netFlow.total > 0
+            let isFilling = hasFlow && netInt > 0
+            let isEmptying = hasFlow && netInt < 0
+            let flowBadgeText: String = {
+                if !hasFlow { return "0 · \(s.noData)" }
+                if netInt > 0 { return "+\(netInt) · \(s.filling)" }
+                if netInt < 0 { return "\(netInt) · \(s.emptying)" }
+                return "0 · \(s.balanced)"
+            }()
+            let flowBadgeBg: Color = isFilling
+                ? ViewTheme.container(for: .movements, dark: isDark)
+                : (isDark ? Color.white.opacity(0.12) : Color.black.opacity(0.08))
+            let flowBadgeFg: Color = isFilling
+                ? ViewTheme.onContainer(for: .movements, dark: isDark)
+                : (isEmptying ? primaryText : secondaryText)
+
+            HStack(spacing: 8) {
+                Text(s.netFlow)
+                    .font(.system(size: 12.5, weight: .bold))
+                    .foregroundStyle(primaryText)
+                    .lineLimit(1)
+                Spacer()
+                HStack(spacing: 8) {
+                    Text("\(s.inflow) \(inInt)")
+                        .font(.system(size: 12, weight: .semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(secondaryText)
+                    Text("\(s.outflow) \(outInt)")
+                        .font(.system(size: 12, weight: .semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(secondaryText)
+                    Text(flowBadgeText)
+                        .font(.system(size: 11.5, weight: .bold))
+                        .monospacedDigit()
+                        .foregroundStyle(flowBadgeFg)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(flowBadgeBg, in: Capsule())
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(cardBg, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(cardBorder, lineWidth: 1))
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(cardBg, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(cardBorder, lineWidth: 1))
 
         let yearlyZone = state.currentYearlyPayload?.zones[areaId]
-        let dayPrimary = isMovMode ? hourlyIn : (crowdSeries ?? Array(repeating: 0, count: 24))
-        let daySecondary = isMovMode ? hourlyOut : (attSeries ?? Array(repeating: 0, count: 24))
-        let yearPrimary: [Double] = isMovMode
-            ? (yearlyZone?.inflow.map { $0.doubleValue } ?? [])
-            : (yearlyZone?.c.map { $0.doubleValue } ?? [])
-        let yearSecondary: [Double] = isMovMode
-            ? (yearlyZone?.out.map { $0.doubleValue } ?? [])
-            : (yearlyZone?.a.map { $0.doubleValue } ?? [])
+        let yearlyMedPair = isTravelTimeMode ? store.zoneYearlyTravelTime(zoneId: areaId) : nil
+        let yearInMed = (yearlyMedPair?.first as? [KotlinDouble])?.map { $0.doubleValue } ?? []
+        let yearOutMed = (yearlyMedPair?.second as? [KotlinDouble])?.map { $0.doubleValue } ?? []
+
+        let dayPrimary = isTravelTimeMode ? hourlyInMed : (isPassengerFlowMode ? hourlyIn : (crowdSeries ?? Array(repeating: 0, count: 24)))
+        let daySecondary = isTravelTimeMode ? hourlyOutMed : (isPassengerFlowMode ? hourlyOut : (attSeries ?? Array(repeating: 0, count: 24)))
+        let yearPrimary: [Double] = isTravelTimeMode
+            ? yearInMed
+            : (isPassengerFlowMode ? (yearlyZone?.inflow.map { $0.doubleValue } ?? []) : (yearlyZone?.c.map { $0.doubleValue } ?? []))
+        let yearSecondary: [Double] = isTravelTimeMode
+            ? yearOutMed
+            : (isPassengerFlowMode ? (yearlyZone?.out.map { $0.doubleValue } ?? []) : (yearlyZone?.a.map { $0.doubleValue } ?? []))
 
         dualChartSection(
-            primaryLabel: isMovMode ? s.inflow : s.crowding,
-            secondaryLabel: isMovMode ? s.outflow : s.attendance,
-            primaryColor: isMovMode ? ViewTheme.accent(for: .movements, dark: isDark) : ViewTheme.accent(for: .crowding, dark: isDark),
-            secondaryColor: isMovMode ? ViewTheme.accent(for: .medians, dark: isDark) : ViewTheme.accent(for: .attendance, dark: isDark),
+            primaryLabel: isTravelTimeMode ? s.incomingTime : (isPassengerFlowMode ? s.inflow : s.crowding),
+            secondaryLabel: isTravelTimeMode ? s.outgoingTime : (isPassengerFlowMode ? s.outflow : s.attendance),
+            primaryColor: isTravelTimeMode ? ViewTheme.accent(for: .medians, dark: isDark) : (isPassengerFlowMode ? ViewTheme.accent(for: .movements, dark: isDark) : ViewTheme.accent(for: .crowding, dark: isDark)),
+            secondaryColor: isTravelTimeMode ? outgoingTimeAccent : (isPassengerFlowMode ? outflowAccent : ViewTheme.accent(for: .attendance, dark: isDark)),
             primaryAsBarsInDay: false,
             independentScales: false,
+            primaryFormatAsDuration: isTravelTimeMode,
+            secondaryFormatAsDuration: isTravelTimeMode,
+            dayTitle: isTravelTimeMode ? s.hourlyTravelTime : (isPassengerFlowMode ? s.hourlyFlow : nil),
+            yearTitle: isTravelTimeMode ? s.yearlyTravelTime : (isPassengerFlowMode ? s.yearlyFlow : nil),
             dayPrimary: dayPrimary,
             daySecondary: daySecondary,
             yearPrimary: yearPrimary,
@@ -453,11 +532,19 @@ struct DetailsSheetView: View {
                                 .foregroundStyle(primaryText)
                                 .lineLimit(1)
                             Spacer()
-                            Text(conn.medianSeconds > 0
-                                 ? "\(conn.passengers) · \(GeoMath.shared.formatDurationSeconds(seconds: Double(conn.medianSeconds)))"
-                                 : "\(conn.passengers)")
+                            let connText: String = {
+                                if isTravelTimeMode {
+                                    let dur = conn.medianSeconds > 0 ? GeoMath.shared.formatDurationSeconds(seconds: Double(conn.medianSeconds)) : ""
+                                    if !dur.isEmpty && conn.passengers > 0 { return "\(dur) · \(conn.passengers)" }
+                                    return !dur.isEmpty ? dur : "\(conn.passengers)"
+                                }
+                                return conn.medianSeconds > 0
+                                    ? "\(conn.passengers) · \(GeoMath.shared.formatDurationSeconds(seconds: Double(conn.medianSeconds)))"
+                                    : "\(conn.passengers)"
+                            }()
+                            Text(connText)
                                 .font(.system(size: 12.5, weight: .bold))
-                                .foregroundStyle(ViewTheme.accent(for: .movements, dark: isDark))
+                                .foregroundStyle(ViewTheme.accent(for: isTravelTimeMode ? .medians : .movements, dark: isDark))
                         }
                         .padding(.horizontal, 12)
                         .padding(.vertical, 9)
@@ -563,7 +650,10 @@ struct DetailsSheetView: View {
         secondaryColor: Color,
         primaryAsBarsInDay: Bool,
         independentScales: Bool,
+        primaryFormatAsDuration: Bool = false,
         secondaryFormatAsDuration: Bool = false,
+        dayTitle: String? = nil,
+        yearTitle: String? = nil,
         dayPrimary: [Double],
         daySecondary: [Double],
         yearPrimary: [Double],
@@ -595,7 +685,7 @@ struct DetailsSheetView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(isYear ? s.yearlyProfile : s.hourlyProfile)
+                    Text(isYear ? (yearTitle ?? s.yearlyProfile) : (dayTitle ?? s.hourlyProfile))
                         .font(.system(size: 13.5, weight: .bold))
                         .foregroundStyle(primaryText)
                     Text(isYear ? s.tapDateHint : s.tapHourHint)
@@ -698,8 +788,8 @@ struct DetailsSheetView: View {
                     // 1b. Compact vertical Y-axis ticks (top + mid only, omitting 0)
                     let hasPrimary = primary.contains(where: { $0 > 0 }) || secondary.contains(where: { $0 > 0 }) || baselineMax > 0
                     if hasPrimary {
-                        let topLbl = GeoMath.shared.formatChartAxisValue(value: maxP, isDuration: false)
-                        let midLbl = GeoMath.shared.formatChartAxisValue(value: maxP / 2.0, isDuration: false)
+                        let topLbl = GeoMath.shared.formatChartAxisValue(value: maxP, isDuration: primaryFormatAsDuration)
+                        let midLbl = GeoMath.shared.formatChartAxisValue(value: maxP / 2.0, isDuration: primaryFormatAsDuration)
                         if !topLbl.isEmpty {
                             ctx.draw(
                                 Text(topLbl).font(.system(size: 8.5, weight: .semibold)).foregroundStyle(secondaryText.opacity(0.8)),
@@ -961,10 +1051,13 @@ struct DetailsSheetView: View {
             .frame(height: 142)
 
             let activePText: String? = (isYear && activeYearIdx >= 0 && activeYearIdx < primary.count)
-                ? "\(Int(round(primary[activeYearIdx])))" : nil
+                ? (primaryFormatAsDuration
+                    ? (primary[activeYearIdx] > 0 ? GeoMath.shared.formatDurationSeconds(seconds: primary[activeYearIdx]) : s.noData)
+                    : "\(Int(round(primary[activeYearIdx])))")
+                : nil
             let activeSText: String? = (isYear && activeYearIdx >= 0 && activeYearIdx < secondary.count)
                 ? (secondaryFormatAsDuration
-                    ? GeoMath.shared.formatDurationSeconds(seconds: secondary[activeYearIdx])
+                    ? (secondary[activeYearIdx] > 0 ? GeoMath.shared.formatDurationSeconds(seconds: secondary[activeYearIdx]) : s.noData)
                     : "\(Int(round(secondary[activeYearIdx])))")
                 : nil
 

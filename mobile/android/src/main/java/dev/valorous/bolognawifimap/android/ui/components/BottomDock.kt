@@ -29,10 +29,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
-import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Map
-import androidx.compose.material.icons.rounded.Percent
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -53,6 +52,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -61,6 +61,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.valorous.bolognawifimap.android.R
 import dev.valorous.bolognawifimap.android.ui.theme.BolognaColors
 import dev.valorous.bolognawifimap.shared.model.ActiveWeatherSample
 import dev.valorous.bolognawifimap.shared.model.ChartRange
@@ -155,14 +156,15 @@ fun BottomDock(
                 } else {
                     BolognaColors.onContainerFor(state.view, isDark)
                 }
+                val footprintsIcon = ImageVector.vectorResource(R.drawable.ic_footprints)
                 val iconVector = if (isError) {
                     Icons.Rounded.WarningAmber
                 } else {
                     when (state.view) {
                         ViewType.Crowding -> Icons.Rounded.Groups
-                        ViewType.Attendance -> Icons.Rounded.BarChart
+                        ViewType.Attendance -> footprintsIcon
                         ViewType.Movements -> Icons.AutoMirrored.Rounded.DirectionsWalk
-                        ViewType.Medians -> Icons.Rounded.Percent
+                        ViewType.Medians -> Icons.Rounded.Speed
                         ViewType.Areas -> Icons.Rounded.Map
                     }
                 }

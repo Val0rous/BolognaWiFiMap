@@ -75,7 +75,7 @@ import {
   fetchYearlyWeather,
 } from "@/scripts/api";
 import { buildDailyWeatherDetail, sampleActiveWeather } from "@/utils/weather";
-import type { SelectedMovement } from "@/scripts/polygons";
+import { computeZoneTravelTime, type SelectedMovement } from "@/scripts/polygons";
 import { intlLocale, t } from "@/i18n";
 
 function legalTabFromPath(pathname: string): LegalTab | null {
@@ -332,7 +332,7 @@ const activeViewAccentHex = computed(() => {
     case View.Movements:
       return isDark.value ? "#B39DDB" : "#673AB7";
     case View.Medians:
-      return isDark.value ? "#CE93D8" : "#9C27B0";
+      return isDark.value ? "#F48FB1" : "#D81B60";
     default:
       return isDark.value ? "#64B5F6" : "#1E88E5";
   }
@@ -372,15 +372,74 @@ const yearlyActivity = computed<{ epochMs: number; value: number }[]>(() => {
         });
       }
     } else if (selZone) {
-      const z = payload.zones[selZone];
-      if (!z) continue;
-      for (let i = 0; i < payload.dates.length; i++) {
-        const v =
-          view.value === View.Attendance
-            ? (z.a[i] ?? 0)
-            : view.value === View.Movements || view.value === View.Medians
-              ? (z.in[i] ?? 0) + (z.out[i] ?? 0)
-              : (z.c[i] ?? 0);
+      if (view.value === View.Medians && payload.pairs) {
+        const n = payload.dates.length;
+        const wSum = new Float64Array(n);
+        const wTot = new Float64Array(n);
+        for (const [key, ps] of Object.entries(payload.pairs)) {
+          const sep = key.indexOf("|");
+          if (sep <= 0) continue;
+          const fId = key.slice(0, sep);
+          const tId = key.slice(sep + 1);
+          if (fId !== selZone && tId !== selZone) continue;
+          const len = Math.min(n, ps.m.length);
+          for (let i = 0; i < len; i++) {
+            const m = ps.m[i] ?? 0;
+            if (m <= 0) continue;
+            const p = ps.p[i] ?? 0;
+            const w = p > 0 ? p : 1;
+            wSum[i] = (wSum[i] ?? 0) + m * w;
+            wTot[i] = (wTot[i] ?? 0) + w;
+          }
+        }
+        for (let i = 0; i < n; i++) {
+          const wt = wTot[i] ?? 0;
+          if (wt <= 0) continue;
+          const v = (wSum[i] ?? 0) / wt;
+          if (v <= 0) continue;
+          if (v > peak) peak = v;
+          rawPoints.push({
+            epochMs: Date.parse(`${payload.dates[i]}T12:00:00Z`),
+            value: v,
+          });
+        }
+      } else {
+        const z = payload.zones[selZone];
+        if (!z) continue;
+        for (let i = 0; i < payload.dates.length; i++) {
+          const v =
+            view.value === View.Attendance
+              ? (z.a[i] ?? 0)
+              : view.value === View.Movements
+                ? (z.in[i] ?? 0) + (z.out[i] ?? 0)
+                : (z.c[i] ?? 0);
+          if (v <= 0) continue;
+          if (v > peak) peak = v;
+          rawPoints.push({
+            epochMs: Date.parse(`${payload.dates[i]}T12:00:00Z`),
+            value: v,
+          });
+        }
+      }
+    } else if (view.value === View.Medians && payload.pairs) {
+      const n = payload.dates.length;
+      const wSum = new Float64Array(n);
+      const wTot = new Float64Array(n);
+      for (const ps of Object.values(payload.pairs)) {
+        const len = Math.min(n, ps.m.length);
+        for (let i = 0; i < len; i++) {
+          const m = ps.m[i] ?? 0;
+          if (m <= 0) continue;
+          const p = ps.p[i] ?? 0;
+          const w = p > 0 ? p : 1;
+          wSum[i] = (wSum[i] ?? 0) + m * w;
+          wTot[i] = (wTot[i] ?? 0) + w;
+        }
+      }
+      for (let i = 0; i < n; i++) {
+        const wt = wTot[i] ?? 0;
+        if (wt <= 0) continue;
+        const v = (wSum[i] ?? 0) / wt;
         if (v <= 0) continue;
         if (v > peak) peak = v;
         rawPoints.push({
@@ -392,7 +451,7 @@ const yearlyActivity = computed<{ epochMs: number; value: number }[]>(() => {
       const series =
         view.value === View.Attendance
           ? payload.city.attendance
-          : view.value === View.Movements || view.value === View.Medians
+          : view.value === View.Movements
             ? payload.city.movements
             : payload.city.crowding;
 
@@ -818,7 +877,7 @@ function buildSnapshotMeta(url: string, shareTitle: string): SnapshotMeta {
       } else if (att > 0) {
         kpiLine = `${att} ${t("sheet.attendance").toLowerCase()}`;
       }
-    } else if (view.value === View.Movements || view.value === View.Medians) {
+    } else if (view.value === View.Movements) {
       const daily = movements.value[date.value];
       const nextDay = nextDate ? movements.value[nextDate] : undefined;
       let inflow = 0;
@@ -855,6 +914,29 @@ function buildSnapshotMeta(url: string, shareTitle: string): SnapshotMeta {
         const net = Math.round(inflow - outflow);
         const netStr = net > 0 ? `+${net}` : `${net}`;
         kpiLine = `${t("sheet.netFlow")} ${netStr} · ${Math.round(inflow)} ${t("sheet.inflow").toLowerCase()} / ${Math.round(outflow)} ${t("sheet.outflow").toLowerCase()}`;
+      }
+    } else if (view.value === View.Medians) {
+      const tt = computeZoneTravelTime({
+        zoneId: zId,
+        areas: areas.value,
+        date: date.value,
+        hour: hour.value,
+        minute: minute.value,
+        interpolated: interp,
+        movements: movements.value,
+        medians: medians.value,
+        useStreetDistance: settings.movementPathMode !== "arcs",
+      });
+      if (tt.hasData && tt.avgOverallSec > 0) {
+        const spd =
+          tt.avgSpeedKmh > 0
+            ? tt.avgSpeedKmh < 10
+              ? `${tt.avgSpeedKmh.toFixed(1)} km/h`
+              : `${Math.round(tt.avgSpeedKmh)} km/h`
+            : "";
+        kpiLine = spd
+          ? `${t("sheet.avgTrip")} ${formatDurationSeconds(Math.round(tt.avgOverallSec))} · ${spd}`
+          : `${t("sheet.avgTrip")} ${formatDurationSeconds(Math.round(tt.avgOverallSec))}`;
       }
     } else {
       if (crowd > 0 && att > 0) {
@@ -1280,7 +1362,7 @@ const hourlyRibbonData = computed<{
         if (arr) {
           for (let h = 0; h < 24; h++) totals[h] = arr[h] ?? 0;
         }
-      } else if (isMov) {
+      } else if (view.value === View.Movements) {
         const daily = movements.value[d];
         if (daily) {
           for (const fromId of Object.keys(daily)) {
@@ -1298,6 +1380,49 @@ const hourlyRibbonData = computed<{
               if (!arr) continue;
               for (let h = 0; h < 24; h++) totals[h] = (totals[h] ?? 0) + (arr[h] ?? 0);
             }
+          }
+        }
+      } else if (view.value === View.Medians) {
+        const dailyMed = medians.value[d];
+        const dailyPass = movements.value[d];
+        if (dailyMed) {
+          const wSums = new Float64Array(24);
+          const wTots = new Float64Array(24);
+          for (const fromId of Object.keys(dailyMed)) {
+            const dests = dailyMed[fromId];
+            if (!dests) continue;
+            if (fromId === selZone) {
+              for (const toId of Object.keys(dests)) {
+                if (toId === fromId) continue;
+                const medArr = dests[toId];
+                if (!medArr) continue;
+                const passArr = dailyPass?.[fromId]?.[toId];
+                for (let h = 0; h < 24; h++) {
+                  const m = medArr[h] ?? 0;
+                  if (m <= 0) continue;
+                  const p = passArr?.[h] ?? 0;
+                  const w = p > 0 ? p : 1;
+                  wSums[h] = (wSums[h] ?? 0) + m * w;
+                  wTots[h] = (wTots[h] ?? 0) + w;
+                }
+              }
+            } else if (dests[selZone]) {
+              const medArr = dests[selZone];
+              if (!medArr) continue;
+              const passArr = dailyPass?.[fromId]?.[selZone];
+              for (let h = 0; h < 24; h++) {
+                const m = medArr[h] ?? 0;
+                if (m <= 0) continue;
+                const p = passArr?.[h] ?? 0;
+                const w = p > 0 ? p : 1;
+                wSums[h] = (wSums[h] ?? 0) + m * w;
+                wTots[h] = (wTots[h] ?? 0) + w;
+              }
+            }
+          }
+          for (let h = 0; h < 24; h++) {
+            const wt = wTots[h] ?? 0;
+            totals[h] = wt > 0 ? (wSums[h] ?? 0) / wt : 0;
           }
         }
       }
@@ -1393,16 +1518,16 @@ const hourlyRibbonData = computed<{
         }
       }
     }
-  } else if (selZone) {
+  } else if (selZone && view.value !== View.Medians) {
     const zp = weekdayZoneProfiles.value?.zones[selZone];
     if (zp) {
       const mat =
         view.value === View.Attendance
           ? zp.a
-          : isMov
+          : view.value === View.Movements
             ? zp.f
             : zp.c;
-      const scale = isMov ? 2 : 1; // zp.f stores (in + out) / 2 while rawPoints sums in + out
+      const scale = view.value === View.Movements ? 2 : 1; // zp.f stores (in + out) / 2 while rawPoints sums in + out
       for (let dow = 0; dow < 7; dow++) {
         const row = mat[dow];
         if (!row || row.length !== 24) continue;
@@ -1415,7 +1540,7 @@ const hourlyRibbonData = computed<{
         }
       }
     }
-  } else if (weekdayZoneProfiles.value) {
+  } else if (!selZone && weekdayZoneProfiles.value) {
     const city = weekdayZoneProfiles.value.city;
     if (city) {
       const mat =

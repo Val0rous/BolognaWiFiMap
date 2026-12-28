@@ -76,11 +76,11 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.Masks
 import androidx.compose.material.icons.rounded.Movie
-import androidx.compose.material.icons.rounded.Percent
 import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SevereCold
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Thunderstorm
 import androidx.compose.material.icons.rounded.WaterDrop
@@ -128,6 +128,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -1779,11 +1780,12 @@ fun GuideAboutModal(
             Spacer(Modifier.height(12.dp))
 
             M3eCard(heading = s.viewsTitle) {
+                val footprintsIcon = ImageVector.vectorResource(R.drawable.ic_footprints)
                 CenteredIconRow(Icons.Rounded.Map, BolognaColors.onContainerFor(ViewType.Areas, isDark), BolognaColors.containerFor(ViewType.Areas, isDark), s.viewAreas, s.areasDesc)
                 CenteredIconRow(Icons.Rounded.Groups, BolognaColors.onContainerFor(ViewType.Crowding, isDark), BolognaColors.containerFor(ViewType.Crowding, isDark), s.viewCrowding, s.crowdingDesc)
-                CenteredIconRow(Icons.Rounded.BarChart, BolognaColors.onContainerFor(ViewType.Attendance, isDark), BolognaColors.containerFor(ViewType.Attendance, isDark), s.viewAttendance, s.attendanceDesc)
+                CenteredIconRow(footprintsIcon, BolognaColors.onContainerFor(ViewType.Attendance, isDark), BolognaColors.containerFor(ViewType.Attendance, isDark), s.viewAttendance, s.attendanceDesc)
                 CenteredIconRow(Icons.AutoMirrored.Rounded.DirectionsWalk, BolognaColors.onContainerFor(ViewType.Movements, isDark), BolognaColors.containerFor(ViewType.Movements, isDark), s.viewMovements, s.passengersDesc)
-                CenteredIconRow(Icons.Rounded.Percent, BolognaColors.onContainerFor(ViewType.Medians, isDark), BolognaColors.containerFor(ViewType.Medians, isDark), s.viewMedians, s.mediansDesc)
+                CenteredIconRow(Icons.Rounded.Speed, BolognaColors.onContainerFor(ViewType.Medians, isDark), BolognaColors.containerFor(ViewType.Medians, isDark), s.viewMedians, s.mediansDesc)
             }
 
             Spacer(Modifier.height(12.dp))
@@ -1962,8 +1964,9 @@ fun OpenDataModal(
         Spacer(Modifier.height(12.dp))
 
         M3eCard(heading = s.openDataDatasetsTitle) {
+            val footprintsIcon = ImageVector.vectorResource(R.drawable.ic_footprints)
             CenteredIconRow(Icons.Rounded.Groups, BolognaColors.onContainerFor(ViewType.Crowding, isDark), BolognaColors.containerFor(ViewType.Crowding, isDark), s.datasetCrowdingTitle, s.datasetCrowding)
-            CenteredIconRow(Icons.Rounded.BarChart, BolognaColors.onContainerFor(ViewType.Attendance, isDark), BolognaColors.containerFor(ViewType.Attendance, isDark), s.datasetAttendanceTitle, s.datasetAttendance)
+            CenteredIconRow(footprintsIcon, BolognaColors.onContainerFor(ViewType.Attendance, isDark), BolognaColors.containerFor(ViewType.Attendance, isDark), s.datasetAttendanceTitle, s.datasetAttendance)
             CenteredIconRow(Icons.AutoMirrored.Rounded.DirectionsWalk, BolognaColors.onContainerFor(ViewType.Movements, isDark), BolognaColors.containerFor(ViewType.Movements, isDark), s.datasetMovementsTitle, s.datasetMovements)
             Spacer(Modifier.height(8.dp))
             Row(

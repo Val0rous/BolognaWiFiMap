@@ -17,10 +17,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
-import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Map
-import androidx.compose.material.icons.rounded.Percent
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -31,25 +30,22 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.valorous.bolognawifimap.android.R
 import dev.valorous.bolognawifimap.android.ui.theme.BolognaColors
 import dev.valorous.bolognawifimap.shared.i18n.AppStrings
 import dev.valorous.bolognawifimap.shared.model.ViewType
 
-private data class NavItem(
-    val view: ViewType,
-    val icon: ImageVector,
-)
-
-private val NAV_ITEMS = listOf(
-    NavItem(ViewType.Areas, Icons.Rounded.Map),
-    NavItem(ViewType.Crowding, Icons.Rounded.Groups),
-    NavItem(ViewType.Attendance, Icons.Rounded.BarChart),
-    NavItem(ViewType.Movements, Icons.AutoMirrored.Rounded.DirectionsWalk),
-    NavItem(ViewType.Medians, Icons.Rounded.Percent),
+private val NAV_VIEWS = listOf(
+    ViewType.Areas,
+    ViewType.Crowding,
+    ViewType.Attendance,
+    ViewType.Movements,
+    ViewType.Medians,
 )
 
 /**
@@ -67,6 +63,7 @@ fun Navbar(
 ) {
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
         val showLabels = maxWidth >= 580.dp
+        val footprintsIcon = ImageVector.vectorResource(R.drawable.ic_footprints)
 
         Row(
             horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -75,18 +72,25 @@ fun Navbar(
                 .fillMaxWidth()
                 .padding(horizontal = 6.dp, vertical = 6.dp),
         ) {
-            NAV_ITEMS.forEach { item ->
-                val selected = item.view == activeView
-                val container = BolognaColors.containerFor(item.view, isDark)
-                val onContainer = BolognaColors.onContainerFor(item.view, isDark)
+            NAV_VIEWS.forEach { view ->
+                val icon = when (view) {
+                    ViewType.Areas -> Icons.Rounded.Map
+                    ViewType.Crowding -> Icons.Rounded.Groups
+                    ViewType.Attendance -> footprintsIcon
+                    ViewType.Movements -> Icons.AutoMirrored.Rounded.DirectionsWalk
+                    ViewType.Medians -> Icons.Rounded.Speed
+                }
+                val selected = view == activeView
+                val container = BolognaColors.containerFor(view, isDark)
+                val onContainer = BolognaColors.onContainerFor(view, isDark)
 
                 val bg by animateColorAsState(
                     targetValue = if (selected) container else Color.Transparent,
-                    label = "nav_bg_${item.view}",
+                    label = "nav_bg_$view",
                 )
                 val contentColor by animateColorAsState(
                     targetValue = if (selected) onContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                    label = "nav_fg_${item.view}",
+                    label = "nav_fg_$view",
                 )
 
                 Box(
@@ -104,19 +108,19 @@ fun Navbar(
                             .height(40.dp)
                             .clip(RoundedCornerShape(999.dp))
                             .background(bg)
-                            .clickable { onSelectView(item.view) }
+                            .clickable { onSelectView(view) }
                             .padding(horizontal = 10.dp),
                     ) {
                         Icon(
-                            imageVector = item.icon,
-                            contentDescription = strings.viewName(item.view),
+                            imageVector = icon,
+                            contentDescription = strings.viewName(view),
                             tint = contentColor,
                             modifier = Modifier.size(22.dp),
                         )
                         if (showLabels) {
                             Spacer(Modifier.width(6.dp))
                             Text(
-                                text = strings.viewName(item.view),
+                                text = strings.viewName(view),
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = contentColor,

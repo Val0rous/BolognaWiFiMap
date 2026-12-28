@@ -21,11 +21,154 @@ import {
   sampleHourlyValue,
 } from "@/utils/utils";
 import {
+  getMovementDistanceMeters,
   getStreetRoute,
   getStreetRoutePolyline,
   type ResolvedStreetPolyline,
   type StreetRoutesBundle,
 } from "@/scripts/streetRoutes";
+
+export interface ZoneTravelTimeStats {
+  avgIncomingSec: number;
+  avgOutgoingSec: number;
+  avgOverallSec: number;
+  avgSpeedKmh: number;
+  hasData: boolean;
+}
+
+/**
+ * Compute passenger-weighted average incoming, outgoing, and overall travel time (seconds)
+ * plus distance-weighted average speed (km/h) for a single zone at `(date, hour, minute)`.
+ */
+export function computeZoneTravelTime(params: {
+  zoneId: string;
+  areas: Area[];
+  date: string;
+  hour: number;
+  minute: number;
+  interpolated: boolean;
+  movements: MovementsByDate;
+  medians: MediansByDate;
+  useStreetDistance?: boolean;
+}): ZoneTravelTimeStats {
+  const {
+    zoneId,
+    areas,
+    date,
+    hour,
+    minute,
+    interpolated,
+    movements,
+    medians,
+    useStreetDistance = true,
+  } = params;
+  const dailyMed = medians[date];
+  if (!dailyMed) {
+    return { avgIncomingSec: 0, avgOutgoingSec: 0, avgOverallSec: 0, avgSpeedKmh: 0, hasData: false };
+  }
+  const dailyPass = movements[date];
+  const nextDate = hour === 23 && interpolated && minute > 0 ? calculateDate(date, 1) : null;
+  const nextDayMed = nextDate ? medians[nextDate] : undefined;
+  const nextDayPass = nextDate ? movements[nextDate] : undefined;
+  const areaById = new Map(areas.map((a) => [a.zone_id, a]));
+
+  let inSum = 0;
+  let inW = 0;
+  let outSum = 0;
+  let outW = 0;
+  let totalDistW = 0;
+  let totalSecW = 0;
+
+  for (const fromId of Object.keys(dailyMed)) {
+    const dests = dailyMed[fromId];
+    if (!dests) continue;
+    if (fromId === zoneId) {
+      const fromArea = areaById.get(fromId);
+      for (const toId of Object.keys(dests)) {
+        if (toId === fromId) continue;
+        const med = sampleHourlyMedian(
+          dests[toId],
+          hour,
+          minute,
+          interpolated,
+          nextDayMed?.[fromId]?.[toId]?.[0]
+        );
+        if (!Number.isFinite(med) || med <= 0) continue;
+        const pass = sampleHourlyValue(
+          dailyPass?.[fromId]?.[toId],
+          hour,
+          minute,
+          interpolated,
+          nextDayPass?.[fromId]?.[toId]?.[0]
+        );
+        const w = Number.isFinite(pass) && pass > 0 ? pass : 1;
+        outSum += med * w;
+        outW += w;
+        const toArea = areaById.get(toId);
+        if (fromArea && toArea) {
+          const dist = getMovementDistanceMeters(
+            fromId,
+            toId,
+            fromArea.latitude,
+            fromArea.longitude,
+            toArea.latitude,
+            toArea.longitude,
+            useStreetDistance
+          ).meters;
+          if (dist > 0) {
+            totalDistW += dist * w;
+            totalSecW += med * w;
+          }
+        }
+      }
+    } else if (dests[zoneId]) {
+      const med = sampleHourlyMedian(
+        dests[zoneId],
+        hour,
+        minute,
+        interpolated,
+        nextDayMed?.[fromId]?.[zoneId]?.[0]
+      );
+      if (!Number.isFinite(med) || med <= 0) continue;
+      const pass = sampleHourlyValue(
+        dailyPass?.[fromId]?.[zoneId],
+        hour,
+        minute,
+        interpolated,
+        nextDayPass?.[fromId]?.[zoneId]?.[0]
+      );
+      const w = Number.isFinite(pass) && pass > 0 ? pass : 1;
+      inSum += med * w;
+      inW += w;
+      const fromArea = areaById.get(fromId);
+      const toArea = areaById.get(zoneId);
+      if (fromArea && toArea) {
+        const dist = getMovementDistanceMeters(
+          fromId,
+          zoneId,
+          fromArea.latitude,
+          fromArea.longitude,
+          toArea.latitude,
+          toArea.longitude,
+          useStreetDistance
+        ).meters;
+        if (dist > 0) {
+          totalDistW += dist * w;
+          totalSecW += med * w;
+        }
+      }
+    }
+  }
+
+  const totalW = inW + outW;
+  return {
+    avgIncomingSec: inW > 0 ? inSum / inW : 0,
+    avgOutgoingSec: outW > 0 ? outSum / outW : 0,
+    avgOverallSec: totalW > 0 ? (inSum + outSum) / totalW : 0,
+    avgSpeedKmh: totalSecW > 0 ? (totalDistW / totalSecW) * 3.6 : 0,
+    hasData: totalW > 0,
+  };
+}
 
 export interface AreaFeatureProps {
   zone_id: string;
@@ -191,17 +334,18 @@ export function buildAreasGeoJson(params: {
     crowding,
     attendance,
     movements,
+    medians,
     selectedAreaId,
     selectedMovement,
   } = params;
 
   const nextDate = hour === 23 && interpolated && minute > 0 ? calculateDate(date, 1) : null;
 
-  // Precompute hourly (or interpolated) inflow & outflow per zone for Movements / Medians
+  // Precompute hourly (or interpolated) inflow & outflow per zone for Movements
   const zoneInflow = new Map<string, number>();
   const zoneOutflow = new Map<string, number>();
 
-  if (view === View.Movements || view === View.Medians) {
+  if (view === View.Movements) {
     const dailyPass = movements[date];
     const nextDayPass = nextDate ? movements[nextDate] : undefined;
     if (dailyPass) {
@@ -215,6 +359,46 @@ export function buildAreasGeoJson(params: {
           if (!Number.isFinite(pass) || pass <= 0) continue;
           zoneOutflow.set(fromId, (zoneOutflow.get(fromId) ?? 0) + pass);
           zoneInflow.set(toId, (zoneInflow.get(toId) ?? 0) + pass);
+        }
+      }
+    }
+  }
+
+  // Precompute passenger-weighted average travel time (seconds) per zone for Travel time (Medians)
+  const zoneMedWeightedSum = new Map<string, number>();
+  const zoneMedWeight = new Map<string, number>();
+
+  if (view === View.Medians) {
+    const dailyMed = medians[date];
+    const dailyPass = movements[date];
+    const nextDayMed = nextDate ? medians[nextDate] : undefined;
+    const nextDayPass = nextDate ? movements[nextDate] : undefined;
+    if (dailyMed) {
+      for (const fromId of Object.keys(dailyMed)) {
+        const destinations = dailyMed[fromId];
+        if (!destinations) continue;
+        for (const toId of Object.keys(destinations)) {
+          if (fromId === toId) continue;
+          const med = sampleHourlyMedian(
+            destinations[toId],
+            hour,
+            minute,
+            interpolated,
+            nextDayMed?.[fromId]?.[toId]?.[0]
+          );
+          if (!Number.isFinite(med) || med <= 0) continue;
+          const pass = sampleHourlyValue(
+            dailyPass?.[fromId]?.[toId],
+            hour,
+            minute,
+            interpolated,
+            nextDayPass?.[fromId]?.[toId]?.[0]
+          );
+          const w = Number.isFinite(pass) && pass > 0 ? pass : 1;
+          zoneMedWeightedSum.set(fromId, (zoneMedWeightedSum.get(fromId) ?? 0) + med * w);
+          zoneMedWeight.set(fromId, (zoneMedWeight.get(fromId) ?? 0) + w);
+          zoneMedWeightedSum.set(toId, (zoneMedWeightedSum.get(toId) ?? 0) + med * w);
+          zoneMedWeight.set(toId, (zoneMedWeight.get(toId) ?? 0) + w);
         }
       }
     }
@@ -276,7 +460,7 @@ export function buildAreasGeoJson(params: {
       } else {
         extrusionHeight = 6;
       }
-    } else if (view === View.Movements || view === View.Medians) {
+    } else if (view === View.Movements) {
       const inflow = zoneInflow.get(area.zone_id) ?? 0;
       const outflow = zoneOutflow.get(area.zone_id) ?? 0;
       const netFlow = inflow - outflow;
@@ -286,6 +470,17 @@ export function buildAreasGeoJson(params: {
       if (totalFlow > 0) {
         intensity = Math.min(1, Math.sqrt(totalFlow / AREA_SCALE_REF.ZoneTotalFlow));
         extrusionHeight = computeExtrusionHeight(totalFlow, AREA_SCALE_REF.ZoneTotalFlow);
+      } else {
+        extrusionHeight = 6;
+      }
+    } else if (view === View.Medians) {
+      const wSum = zoneMedWeight.get(area.zone_id) ?? 0;
+      const avgMed = wSum > 0 ? (zoneMedWeightedSum.get(area.zone_id) ?? 0) / wSum : NaN;
+      value = avgMed;
+      opts = mapOptionsFactory(view, avgMed, false);
+      if (Number.isFinite(avgMed) && avgMed > 0) {
+        intensity = Math.min(1, Math.sqrt(avgMed / AREA_SCALE_REF.ZoneAvgMedian));
+        extrusionHeight = computeExtrusionHeight(avgMed, AREA_SCALE_REF.ZoneAvgMedian);
       } else {
         extrusionHeight = 6;
       }
@@ -699,10 +894,21 @@ export function buildMovementsGeoJson(params: {
         });
       }
     } else {
-      // Unselected arteries overview: smooth journey packets along top 32 busiest street routes
-      packetCandidates.sort((a, b) => b.passengers - a.passengers);
-      for (const cand of packetCandidates.slice(0, 32)) {
-        arcs.push(cand);
+      // Unselected arteries overview:
+      // - Movements: busiest 32 street routes by passengers
+      // - Travel time (Medians): longest-duration 32 active corridors (preferring >= 5 passengers to filter 1-trip noise)
+      if (view === View.Medians) {
+        const activePool = packetCandidates.filter((c) => c.passengers >= 5);
+        const pool = activePool.length >= 12 ? activePool : packetCandidates;
+        pool.sort((a, b) => b.medianSeconds - a.medianSeconds);
+        for (const cand of pool.slice(0, 32)) {
+          arcs.push(cand);
+        }
+      } else {
+        packetCandidates.sort((a, b) => b.passengers - a.passengers);
+        for (const cand of packetCandidates.slice(0, 32)) {
+          arcs.push(cand);
+        }
       }
     }
 

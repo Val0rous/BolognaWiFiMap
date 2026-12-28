@@ -11,7 +11,7 @@ import type {
   YearlyStatsPayload,
   YearlyWeatherPayload,
 } from "@shared/types";
-import type { SelectedMovement } from "@/scripts/polygons";
+import { computeZoneTravelTime, type SelectedMovement } from "@/scripts/polygons";
 import IconClose from "@/components/icons/IconClose.vue";
 import MetricChart, { type ChartBaseline, type ChartSeries } from "./MetricChart.vue";
 import YearlyChart, { type YearlySeries } from "./YearlyChart.vue";
@@ -265,9 +265,8 @@ function handleYearlyHourClick() {
     emit("update:yearly-slot-mode", "hour");
   }
 }
-const isMovementView = computed(
-  () => props.view === View.Movements || props.view === View.Medians
-);
+const isPassengerFlowView = computed(() => props.view === View.Movements);
+const isTravelTimeView = computed(() => props.view === View.Medians);
 
 const modeButtons = computed(() => [
   { id: View.Crowding, label: t("views.crowding"), cls: "crowding" },
@@ -470,6 +469,85 @@ const movementBaseline = computed<ChartBaseline | null>(() => {
   };
 });
 
+// 24-hour passenger-weighted avg incoming & outgoing travel times (seconds) for the selected area
+const areaHourlyTravelTime = computed<{ incoming: number[]; outgoing: number[] }>(() => {
+  const inSum = new Array<number>(24).fill(0);
+  const inW = new Array<number>(24).fill(0);
+  const outSum = new Array<number>(24).fill(0);
+  const outW = new Array<number>(24).fill(0);
+  if (!props.selectedAreaId) return { incoming: inSum, outgoing: outSum };
+
+  const dailyMed = props.medians[effectiveMovDate.value];
+  const dailyPass = props.movements[effectiveMovDate.value];
+  if (!dailyMed) return { incoming: inSum, outgoing: outSum };
+
+  for (const fromId of Object.keys(dailyMed)) {
+    const dests = dailyMed[fromId];
+    if (!dests) continue;
+    if (fromId === props.selectedAreaId) {
+      for (const toId of Object.keys(dests)) {
+        if (toId === fromId) continue;
+        const medArr = dests[toId];
+        if (!medArr) continue;
+        const passArr = dailyPass?.[fromId]?.[toId];
+        for (let h = 0; h < 24; h++) {
+          const m = medArr[h] ?? 0;
+          if (m <= 0) continue;
+          const p = passArr?.[h] ?? 0;
+          const w = p > 0 ? p : 1;
+          outSum[h] = (outSum[h] ?? 0) + m * w;
+          outW[h] = (outW[h] ?? 0) + w;
+        }
+      }
+    } else if (dests[props.selectedAreaId]) {
+      const medArr = dests[props.selectedAreaId];
+      if (!medArr) continue;
+      const passArr = dailyPass?.[fromId]?.[props.selectedAreaId];
+      for (let h = 0; h < 24; h++) {
+        const m = medArr[h] ?? 0;
+        if (m <= 0) continue;
+        const p = passArr?.[h] ?? 0;
+        const w = p > 0 ? p : 1;
+        inSum[h] = (inSum[h] ?? 0) + m * w;
+        inW[h] = (inW[h] ?? 0) + w;
+      }
+    }
+  }
+
+  return {
+    incoming: inSum.map((s, h) => ((inW[h] ?? 0) > 0 ? Math.round(s / (inW[h] ?? 1)) : 0)),
+    outgoing: outSum.map((s, h) => ((outW[h] ?? 0) > 0 ? Math.round(s / (outW[h] ?? 1)) : 0)),
+  };
+});
+
+const areaTravelTimeNow = computed(() => {
+  if (!props.selectedAreaId) {
+    return { avgIncomingSec: 0, avgOutgoingSec: 0, avgOverallSec: 0, avgSpeedKmh: 0, hasData: false };
+  }
+  // Touch streetRoutes.value so estimated speed updates once street-routes.json loads
+  void streetRoutes.value;
+  return computeZoneTravelTime({
+    zoneId: props.selectedAreaId,
+    areas: props.areas,
+    date: effectiveMovDate.value,
+    hour: props.hour,
+    minute: props.minute,
+    interpolated: settings.dataMode === "interpolated",
+    movements: props.movements,
+    medians: props.medians,
+    useStreetDistance: settings.movementPathMode !== "arcs",
+  });
+});
+
+const areaTravelTimeSpeedLabel = computed<string>(() => {
+  const spd = areaTravelTimeNow.value.avgSpeedKmh;
+  if (!Number.isFinite(spd) || spd <= 0) return t("sheet.noData");
+  return spd < 10 ? `${spd.toFixed(1)} km/h` : `${Math.round(spd)} km/h`;
+});
+
+const incomingTimeStats = computed(() => computeStats(areaHourlyTravelTime.value.incoming));
+const outgoingTimeStats = computed(() => computeStats(areaHourlyTravelTime.value.outgoing));
+
 const areaFlowChartSeries = computed<ChartSeries[]>(() => [
   {
     label: t("sheet.inflow"),
@@ -480,6 +558,21 @@ const areaFlowChartSeries = computed<ChartSeries[]>(() => [
   {
     label: t("sheet.outflow"),
     values: areaHourlyFlow.value.outflow,
+    color: isDark.value ? "#9FA8DA" : "#3F51B5",
+    type: "line",
+  },
+]);
+
+const areaTravelTimeChartSeries = computed<ChartSeries[]>(() => [
+  {
+    label: t("sheet.incomingTime"),
+    values: areaHourlyTravelTime.value.incoming,
+    color: isDark.value ? "#F48FB1" : "#D81B60",
+    type: "line",
+  },
+  {
+    label: t("sheet.outgoingTime"),
+    values: areaHourlyTravelTime.value.outgoing,
     color: isDark.value ? "#CE93D8" : "#9C27B0",
     type: "line",
   },
@@ -523,7 +616,63 @@ const areaYearlyFlowSeries = computed<YearlySeries[]>(() => {
     {
       label: t("sheet.outflow"),
       values: z.out,
+      color: isDark.value ? "#9FA8DA" : "#3F51B5",
+    },
+  ];
+});
+
+const areaYearlyTravelTimeSeries = computed<YearlySeries[]>(() => {
+  if (!props.selectedAreaId || !props.yearlyStats || !props.yearlyStats.pairs) return [];
+  const n = props.yearlyStats.dates.length;
+  if (n === 0) return [];
+  const inSum = new Float64Array(n);
+  const inW = new Float64Array(n);
+  const outSum = new Float64Array(n);
+  const outW = new Float64Array(n);
+
+  for (const [key, ps] of Object.entries(props.yearlyStats.pairs)) {
+    const sep = key.indexOf("|");
+    if (sep <= 0) continue;
+    const fromId = key.slice(0, sep);
+    const toId = key.slice(sep + 1);
+    if (fromId !== props.selectedAreaId && toId !== props.selectedAreaId) continue;
+    const len = Math.min(n, ps.m.length);
+    const isOut = fromId === props.selectedAreaId;
+    for (let i = 0; i < len; i++) {
+      const m = ps.m[i] ?? 0;
+      if (m <= 0) continue;
+      const p = ps.p[i] ?? 0;
+      const w = p > 0 ? p : 1;
+      if (isOut) {
+        outSum[i] = (outSum[i] ?? 0) + m * w;
+        outW[i] = (outW[i] ?? 0) + w;
+      } else {
+        inSum[i] = (inSum[i] ?? 0) + m * w;
+        inW[i] = (inW[i] ?? 0) + w;
+      }
+    }
+  }
+
+  const incoming = Array.from({ length: n }, (_, i) =>
+    (inW[i] ?? 0) > 0 ? Math.round((inSum[i] ?? 0) / (inW[i] ?? 1)) : 0
+  );
+  const outgoing = Array.from({ length: n }, (_, i) =>
+    (outW[i] ?? 0) > 0 ? Math.round((outSum[i] ?? 0) / (outW[i] ?? 1)) : 0
+  );
+  const fmt = (v: number) => (v > 0 ? formatDurationSeconds(v) : t("sheet.noData"));
+
+  return [
+    {
+      label: t("sheet.incomingTime"),
+      values: incoming,
+      color: isDark.value ? "#F48FB1" : "#D81B60",
+      formatValue: fmt,
+    },
+    {
+      label: t("sheet.outgoingTime"),
+      values: outgoing,
       color: isDark.value ? "#CE93D8" : "#9C27B0",
+      formatValue: fmt,
     },
   ];
 });
@@ -554,7 +703,7 @@ const movementYearlySeries = computed<YearlySeries[]>(() => {
     {
       label: t("sheet.medianTime"),
       values: p.m,
-      color: isDark.value ? "#CE93D8" : "#9C27B0",
+      color: isDark.value ? "#F48FB1" : "#D81B60",
       formatValue: (v: number) => (v > 0 ? formatDurationSeconds(v) : t("sheet.noData")),
     },
   ];
@@ -586,22 +735,34 @@ const areaConnections = computed(() => {
   if (!props.selectedAreaId) return [];
   const outgoing = props.movements[effectiveMovDate.value]?.[props.selectedAreaId];
   const outgoingMedians = props.medians[effectiveMovDate.value]?.[props.selectedAreaId];
-  if (!outgoing) return [];
+  if (!outgoing && !outgoingMedians) return [];
 
+  const toIds = new Set<string>([
+    ...Object.keys(outgoing ?? {}),
+    ...Object.keys(outgoingMedians ?? {}),
+  ]);
   const list: { toId: string; toName: string; passengers: number; medianSec: number }[] = [];
-  for (const toId of Object.keys(outgoing)) {
-    const pass = outgoing[toId]?.[props.hour] ?? 0;
-    if (pass <= 0) continue;
+  for (const toId of toIds) {
+    if (toId === props.selectedAreaId) continue;
+    const pass = outgoing?.[toId]?.[props.hour] ?? 0;
+    const med = outgoingMedians?.[toId]?.[props.hour] ?? 0;
+    if (props.view === View.Medians ? med <= 0 : pass <= 0) continue;
     const toArea = areaById.value.get(toId);
     list.push({
       toId,
       toName: toArea?.zone_name ?? toId,
       passengers: pass,
-      medianSec: outgoingMedians?.[toId]?.[props.hour] ?? 0,
+      medianSec: med,
     });
   }
 
-  return list.sort((a, b) => b.passengers - a.passengers).slice(0, 6);
+  return list
+    .sort((a, b) =>
+      props.view === View.Medians
+        ? b.medianSec - a.medianSec || b.passengers - a.passengers
+        : b.passengers - a.passengers
+    )
+    .slice(0, 6);
 });
 
 // Movement detail data
@@ -698,7 +859,7 @@ const movementChartSeries = computed<ChartSeries[]>(() => [
   {
     label: t("sheet.medianTime"),
     values: movementMedians.value,
-    color: isDark.value ? "#CE93D8" : "#9C27B0",
+    color: isDark.value ? "#F48FB1" : "#D81B60",
     type: "line",
   },
 ]);
@@ -774,7 +935,7 @@ const hourLabel = computed(() =>
 
         <div class="sheet-body">
           <!-- Presence metrics (Crowding / Attendance / Areas) -->
-          <template v-if="!isMovementView">
+          <template v-if="!isPassengerFlowView && !isTravelTimeView">
             <div class="stat-grid">
               <div class="stat-card crowding" :class="{ focused: view === View.Crowding }">
                 <span class="stat-label">{{ t("sheet.crowding") }}</span>
@@ -938,10 +1099,10 @@ const hourLabel = computed(() =>
             </div>
           </template>
 
-          <!-- Zone movement metrics (Passengers / Medians mode on an area) -->
-          <template v-else>
+          <!-- Zone passenger flow metrics (Passengers mode on an area) -->
+          <template v-else-if="isPassengerFlowView">
             <div class="stat-grid">
-              <div class="stat-card movements" :class="{ focused: view === View.Movements }">
+              <div class="stat-card movements focused">
                 <span class="stat-label">{{ t("sheet.inflow") }}</span>
                 <span class="stat-value">{{ areaFlow.inflow }}</span>
                 <span class="stat-meta">
@@ -950,7 +1111,7 @@ const hourLabel = computed(() =>
                 </span>
               </div>
 
-              <div class="stat-card medians" :class="{ focused: view === View.Medians }">
+              <div class="stat-card outflow">
                 <span class="stat-label">{{ t("sheet.outflow") }}</span>
                 <span class="stat-value">{{ areaFlow.outflow }}</span>
                 <span class="stat-meta">
@@ -1096,6 +1257,191 @@ const hourLabel = computed(() =>
                     <span v-if="conn.medianSec > 0" class="pill median">
                       {{ formatDurationSeconds(conn.medianSec) }}
                     </span>
+                  </span>
+                </button>
+              </div>
+              <p v-else class="empty-connections">{{ t("sheet.noConnections") }}</p>
+            </div>
+          </template>
+
+          <!-- Zone travel time metrics (Travel time / Medians mode on an area) -->
+          <template v-else>
+            <div class="stat-grid">
+              <div class="stat-card medians focused">
+                <span class="stat-label">{{ t("sheet.incomingTime") }}</span>
+                <span class="stat-value">
+                  {{
+                    areaTravelTimeNow.avgIncomingSec > 0
+                      ? formatDurationSeconds(Math.round(areaTravelTimeNow.avgIncomingSec))
+                      : t("sheet.noData")
+                  }}
+                </span>
+                <span class="stat-meta">
+                  {{ t("sheet.average") }}
+                  {{
+                    incomingTimeStats.avg > 0
+                      ? formatDurationSeconds(incomingTimeStats.avg)
+                      : t("sheet.noData")
+                  }}
+                  · {{ t("sheet.peak") }}
+                  {{
+                    incomingTimeStats.peak > 0
+                      ? formatDurationSeconds(incomingTimeStats.peak)
+                      : t("sheet.noData")
+                  }}
+                </span>
+              </div>
+
+              <div class="stat-card outgoing-time">
+                <span class="stat-label">{{ t("sheet.outgoingTime") }}</span>
+                <span class="stat-value">
+                  {{
+                    areaTravelTimeNow.avgOutgoingSec > 0
+                      ? formatDurationSeconds(Math.round(areaTravelTimeNow.avgOutgoingSec))
+                      : t("sheet.noData")
+                  }}
+                </span>
+                <span class="stat-meta">
+                  {{ t("sheet.average") }}
+                  {{
+                    outgoingTimeStats.avg > 0
+                      ? formatDurationSeconds(outgoingTimeStats.avg)
+                      : t("sheet.noData")
+                  }}
+                  · {{ t("sheet.peak") }}
+                  {{
+                    outgoingTimeStats.peak > 0
+                      ? formatDurationSeconds(outgoingTimeStats.peak)
+                      : t("sheet.noData")
+                  }}
+                </span>
+              </div>
+            </div>
+
+            <div class="flow-strip">
+              <span class="flow-title">
+                {{ t("sheet.avgTrip") }}:
+                <strong>
+                  {{
+                    areaTravelTimeNow.avgOverallSec > 0
+                      ? formatDurationSeconds(Math.round(areaTravelTimeNow.avgOverallSec))
+                      : t("sheet.noData")
+                  }}
+                </strong>
+              </span>
+              <span class="flow-pills">
+                <span class="flow-detail">{{ t("sheet.avgSpeed") }}</span>
+                <span class="flow-badge travel-speed">{{ areaTravelTimeSpeedLabel }}</span>
+              </span>
+            </div>
+
+            <div class="chart-card">
+              <div class="chart-header">
+                <div class="chart-heading-col">
+                  <span class="section-label">
+                    {{
+                      chartScope === "year"
+                        ? `${t("sheet.yearlyTravelTime")} · ${activeYear}`
+                        : t("sheet.hourlyTravelTime")
+                    }}
+                  </span>
+                  <span class="section-hint">
+                    {{ chartScope === "year" ? t("sheet.tapDateHint") : t("sheet.tapHourHint") }}
+                  </span>
+                </div>
+                <div v-if="hasYearlyData || loadingYearly" class="scope-toggle" role="tablist">
+                  <button
+                    role="tab"
+                    :aria-selected="chartScope === 'day'"
+                    class="scope-btn"
+                    :class="{ active: chartScope === 'day' }"
+                    @click="chartScope = 'day'"
+                  >
+                    {{ t("sheet.chartDay") }}
+                  </button>
+                  <button
+                    role="tab"
+                    :aria-selected="chartScope === 'year'"
+                    class="scope-btn"
+                    :class="{ active: chartScope === 'year' }"
+                    @click="chartScope = 'year'"
+                  >
+                    {{ t("sheet.chartYear") }}
+                  </button>
+                </div>
+              </div>
+              <div v-if="chartScope === 'year' && hasYearlyData" class="slot-filter-row">
+                <div class="slot-toggle" role="radiogroup">
+                  <button
+                    role="radio"
+                    :aria-checked="yearlySlotMode === 'max'"
+                    class="slot-btn"
+                    :class="{ active: yearlySlotMode === 'max' }"
+                    @click="emit('update:yearly-slot-mode', 'max')"
+                  >
+                    {{ t("sheet.yearlyMax") }}
+                  </button>
+                  <button
+                    role="radio"
+                    :aria-checked="yearlySlotMode === 'hour'"
+                    class="slot-btn"
+                    :class="{ active: yearlySlotMode === 'hour' }"
+                    :title="yearlySlotMode === 'hour' ? t('timeMachine.selectHour') : undefined"
+                    @click="handleYearlyHourClick"
+                  >
+                    {{ discreteHourLabel }}
+                  </button>
+                </div>
+              </div>
+              <div
+                v-if="chartScope === 'year' && loadingYearly && !yearlyStats"
+                class="chart-skeleton"
+                role="status"
+                aria-live="polite"
+              >
+                <span>{{ t("loading.chartLoading") }}</span>
+              </div>
+              <YearlyChart
+                v-else-if="chartScope === 'year' && hasYearlyData && yearlyStats"
+                :year="yearlyStats.year"
+                :dates="yearlyStats.dates"
+                :series="areaYearlyTravelTimeSeries"
+                :daily-precip-mm="yearlyDailyPrecip"
+                :selected-date="date"
+                @update:date="emit('update:date', $event)"
+              />
+              <MetricChart
+                v-else
+                :series="areaTravelTimeChartSeries"
+                :selected-hour="hour"
+                :selected-minute="minute"
+                :primary-format-as-duration="true"
+                @update:time="emit('update:time', $event)"
+              />
+            </div>
+
+            <div class="connections-card">
+              <span class="section-label">
+                {{ t("sheet.topConnections") }} {{ hourLabel }}
+              </span>
+              <div v-if="areaConnections.length > 0" class="connection-list">
+                <button
+                  v-for="conn in areaConnections"
+                  :key="conn.toId"
+                  class="connection-row"
+                  @click="
+                    emit('select-movement', {
+                      fromId: selectedArea.zone_id,
+                      toId: conn.toId,
+                    })
+                  "
+                >
+                  <span class="conn-name">→ {{ conn.toName }}</span>
+                  <span class="conn-metrics">
+                    <span v-if="conn.medianSec > 0" class="pill median">
+                      {{ formatDurationSeconds(conn.medianSec) }}
+                    </span>
+                    <span v-if="conn.passengers > 0" class="pill passengers">{{ conn.passengers }}</span>
                   </span>
                 </button>
               </div>
@@ -1668,12 +2014,30 @@ const hourLabel = computed(() =>
     }
   }
 
+  &.outflow {
+    .stat-label {
+      color: #3f51b5;
+    }
+    :root[data-theme="dark"] & .stat-label {
+      color: #9fa8da;
+    }
+  }
+
   &.medians {
     .stat-label {
       color: var(--view-medians);
     }
     &.focused {
       border-color: color-mix(in srgb, var(--view-medians) 55%, transparent);
+    }
+  }
+
+  &.outgoing-time {
+    .stat-label {
+      color: #9c27b0;
+    }
+    :root[data-theme="dark"] & .stat-label {
+      color: #ce93d8;
     }
   }
 }
@@ -1733,6 +2097,11 @@ const hourLabel = computed(() =>
     &.filling {
       background: var(--view-movements-container);
       color: var(--view-movements-on-container);
+    }
+
+    &.travel-speed {
+      background: var(--view-medians-container);
+      color: var(--view-medians-on-container);
     }
 
     &.emptying {

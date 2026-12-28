@@ -27,7 +27,7 @@ const VIEW_ACCENT: Record<ViewType, { primary: string; soft: string; glow: strin
   [View.Crowding]: { primary: "#FB8C00", soft: "#FFCC80", glow: "#E65100" },
   [View.Attendance]: { primary: "#E53935", soft: "#EF9A9A", glow: "#B71C1C" },
   [View.Movements]: { primary: "#673AB7", soft: "#CEB7FF", glow: "#4527A0" },
-  [View.Medians]: { primary: "#9C27B0", soft: "#F0B6FA", glow: "#6A1B9A" },
+  [View.Medians]: { primary: "#D81B60", soft: "#F8BBD0", glow: "#880E4F" },
 };
 
 function roundRectPath(

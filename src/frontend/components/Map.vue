@@ -21,6 +21,7 @@ import { getMapStyle } from "@/scripts/mapStyles";
 import {
   buildAreasGeoJson,
   buildMovementsGeoJson,
+  computeZoneTravelTime,
   evaluateQuadraticArc,
   type ActiveMovementArc,
   type ActiveZonePulse,
@@ -226,7 +227,7 @@ const hoverTooltip = computed(() => {
   } else if (props.view === View.Attendance) {
     badge = att > 0 ? `${att}` : t("sheet.noData");
     detail = att > 0 ? t("sheet.attendance") : "";
-  } else if (props.view === View.Movements || props.view === View.Medians) {
+  } else if (props.view === View.Movements) {
     const daily = props.movements[props.date];
     const nextDay = nextDate ? props.movements[nextDate] : undefined;
     let inflow = 0;
@@ -272,6 +273,33 @@ const hoverTooltip = computed(() => {
     } else {
       badge = t("sheet.noData");
       detail = t("sheet.netFlow");
+    }
+  } else if (props.view === View.Medians) {
+    // Touch streetRoutes.value so hover speed updates once street-routes.json loads
+    void streetRoutes.value;
+    const tt = computeZoneTravelTime({
+      zoneId: area.zone_id,
+      areas: props.areas,
+      date: props.date,
+      hour: props.hour,
+      minute: props.minute,
+      interpolated,
+      movements: props.movements,
+      medians: props.medians,
+      useStreetDistance: settings.movementPathMode !== "arcs",
+    });
+    if (tt.hasData && tt.avgOverallSec > 0) {
+      badge = formatDurationSeconds(Math.round(tt.avgOverallSec));
+      const spd =
+        tt.avgSpeedKmh > 0
+          ? tt.avgSpeedKmh < 10
+            ? `${tt.avgSpeedKmh.toFixed(1)} km/h`
+            : `${Math.round(tt.avgSpeedKmh)} km/h`
+          : "";
+      detail = spd ? `${t("sheet.avgTrip")} · ${spd}` : t("sheet.avgTrip");
+    } else {
+      badge = t("sheet.noData");
+      detail = t("sheet.avgTrip");
     }
   } else {
     accent = "var(--view-areas)";

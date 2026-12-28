@@ -26,6 +26,7 @@ export const AREA_SCALE_REF = {
   Attendance: 1200,
   ZoneTotalFlow: 2200,
   ZoneAbsNetFlow: 90,
+  ZoneAvgMedian: 2400,
 } as const;
 
 const maxValuesByView: Record<MetricView, number> = {
@@ -39,7 +40,7 @@ const areaRefByView: Record<MetricView, number> = {
   [View.Attendance]: AREA_SCALE_REF.Attendance,
   [View.Crowding]: AREA_SCALE_REF.Crowding,
   [View.Movements]: AREA_SCALE_REF.ZoneTotalFlow,
-  [View.Medians]: AREA_SCALE_REF.ZoneTotalFlow,
+  [View.Medians]: AREA_SCALE_REF.ZoneAvgMedian,
 };
 
 /**
@@ -94,14 +95,14 @@ const areaRamps: Record<MetricView, readonly Rgb[]> = {
   [View.Crowding]: shades.map((s) => parseHexRgb(Colors[`Orange${s}` as ColorKey])),
   [View.Attendance]: shades.map((s) => parseHexRgb(Colors[`Red${s}` as ColorKey])),
   [View.Movements]: shades.map((s) => parseHexRgb(Colors[`DeepPurple${s}` as ColorKey])),
-  [View.Medians]: shades.map((s) => parseHexRgb(Colors[`Purple${s}` as ColorKey])),
+  [View.Medians]: shades.map((s) => parseHexRgb(Colors[`Pink${s}` as ColorKey])),
 };
 
 const lineRamps: Record<MetricView, readonly Rgb[]> = {
   [View.Crowding]: lineShades.map((s) => parseHexRgb(Colors[`Orange${s}` as ColorKey])),
   [View.Attendance]: lineShades.map((s) => parseHexRgb(Colors[`Red${s}` as ColorKey])),
   [View.Movements]: lineShades.map((s) => parseHexRgb(Colors[`DeepPurple${s}` as ColorKey])),
-  [View.Medians]: lineShades.map((s) => parseHexRgb(Colors[`Purple${s}` as ColorKey])),
+  [View.Medians]: lineShades.map((s) => parseHexRgb(Colors[`Pink${s}` as ColorKey])),
 };
 
 const weightFactory = (view: ViewType, value: number): number => {

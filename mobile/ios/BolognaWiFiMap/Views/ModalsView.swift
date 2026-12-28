@@ -799,9 +799,9 @@ struct GuideAboutSheet: View {
                         modalCard(heading: s.viewsTitle) {
                             centeredRow("map.fill", ViewTheme.accent(for: .areas, dark: isDark), ViewTheme.container(for: .areas, dark: isDark), s.viewAreas, s.areasDesc)
                             centeredRow("person.3.fill", ViewTheme.accent(for: .crowding, dark: isDark), ViewTheme.container(for: .crowding, dark: isDark), s.viewCrowding, s.crowdingDesc)
-                            centeredRow("chart.bar.fill", ViewTheme.accent(for: .attendance, dark: isDark), ViewTheme.container(for: .attendance, dark: isDark), s.viewAttendance, s.attendanceDesc)
+                            centeredRow("shoeprints.fill", ViewTheme.accent(for: .attendance, dark: isDark), ViewTheme.container(for: .attendance, dark: isDark), s.viewAttendance, s.attendanceDesc)
                             centeredRow("figure.walk", ViewTheme.accent(for: .movements, dark: isDark), ViewTheme.container(for: .movements, dark: isDark), s.viewMovements, s.passengersDesc)
-                            centeredRow("percent", ViewTheme.accent(for: .medians, dark: isDark), ViewTheme.container(for: .medians, dark: isDark), s.viewMedians, s.mediansDesc)
+                            centeredRow("speedometer", ViewTheme.accent(for: .medians, dark: isDark), ViewTheme.container(for: .medians, dark: isDark), s.viewMedians, s.mediansDesc)
                         }
 
                         modalCard(heading: s.controlsTitle) {
@@ -961,7 +961,7 @@ struct OpenDataSheet: View {
 
                 modalCard(heading: s.openDataDatasetsTitle) {
                     centeredRow("person.3.fill", ViewTheme.accent(for: .crowding, dark: isDark), ViewTheme.container(for: .crowding, dark: isDark), s.datasetCrowdingTitle, s.datasetCrowding)
-                    centeredRow("chart.bar.fill", ViewTheme.accent(for: .attendance, dark: isDark), ViewTheme.container(for: .attendance, dark: isDark), s.datasetAttendanceTitle, s.datasetAttendance)
+                    centeredRow("shoeprints.fill", ViewTheme.accent(for: .attendance, dark: isDark), ViewTheme.container(for: .attendance, dark: isDark), s.datasetAttendanceTitle, s.datasetAttendance)
                     centeredRow("figure.walk", ViewTheme.accent(for: .movements, dark: isDark), ViewTheme.container(for: .movements, dark: isDark), s.datasetMovementsTitle, s.datasetMovements)
                     Link(destination: URL(string: "https://opendata.comune.bologna.it")!) {
                         HStack(spacing: 5) {
@@ -1696,9 +1696,9 @@ private func snapshotAccentColors(for view: ViewType) -> SnapshotAccentColors {
         )
     case .medians:
         return SnapshotAccentColors(
-            primary: UIColor(red: 0x9C/255.0, green: 0x27/255.0, blue: 0xB0/255.0, alpha: 1),
-            soft: UIColor(red: 0xF0/255.0, green: 0xB6/255.0, blue: 0xFA/255.0, alpha: 1),
-            glow: UIColor(red: 0x6A/255.0, green: 0x1B/255.0, blue: 0x9A/255.0, alpha: 1)
+            primary: UIColor(red: 0xD8/255.0, green: 0x1B/255.0, blue: 0x60/255.0, alpha: 1),
+            soft: UIColor(red: 0xF8/255.0, green: 0xBB/255.0, blue: 0xD0/255.0, alpha: 1),
+            glow: UIColor(red: 0x88/255.0, green: 0x0E/255.0, blue: 0x4F/255.0, alpha: 1)
         )
     default:
         return SnapshotAccentColors(

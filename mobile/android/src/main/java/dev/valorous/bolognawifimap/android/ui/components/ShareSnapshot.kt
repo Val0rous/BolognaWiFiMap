@@ -98,7 +98,7 @@ private fun accentForSnapshot(view: ViewType): SnapshotAccent = when (view) {
     ViewType.Crowding -> SnapshotAccent(0xFFFB8C00.toInt(), 0xFFFFCC80.toInt(), 0xFFE65100.toInt())
     ViewType.Attendance -> SnapshotAccent(0xFFE53935.toInt(), 0xFFEF9A9A.toInt(), 0xFFB71C1C.toInt())
     ViewType.Movements -> SnapshotAccent(0xFF673AB7.toInt(), 0xFFCEB7FF.toInt(), 0xFF4527A0.toInt())
-    ViewType.Medians -> SnapshotAccent(0xFF9C27B0.toInt(), 0xFFF0B6FA.toInt(), 0xFF6A1B9A.toInt())
+    ViewType.Medians -> SnapshotAccent(0xFFD81B60.toInt(), 0xFFF8BBD0.toInt(), 0xFF880E4F.toInt())
 }
 
 private fun drawBrandMark(canvas: Canvas, x: Float, y: Float, size: Float, accent: SnapshotAccent) {

@@ -156,6 +156,11 @@ abstract class AppStrings {
     abstract val hourlyProfile: String
     abstract val yearlyProfile: String
     abstract val yearlyFlow: String
+    abstract val hourlyTravelTime: String
+    abstract val yearlyTravelTime: String
+    abstract val incomingTime: String
+    abstract val outgoingTime: String
+    abstract val avgTrip: String
     abstract val chartDay: String
     abstract val chartYear: String
     abstract val yearlyMax: String
@@ -421,7 +426,7 @@ object Strings {
         override val crowdingDesc = "Simultaneous density per zone. Brighter orange and a warm glow highlight the busiest spots."
         override val attendanceDesc = "Hourly footfall passing through each zone, accented by expanding ripple rings."
         override val passengersDesc = "Hourly trips between zones. Darker zones are filling up, while lighter zones are emptying out."
-        override val mediansDesc = "Median travel time between zones. Tap a route to view street distance and estimated travel speed."
+        override val mediansDesc = "Travel time between zones. Darker pink areas have longer trips. Tap a zone or route to inspect duration and estimated speed."
         override val controlsTitle = "Controls & Tips"
         override val tipTimeMachineTitle = "TimeMachine & Timelapse"
         override val tipTimeMachine = "Drag or fling the bottom bar, tap left or right to step, switch between Day and Year, or press Play."
@@ -454,7 +459,7 @@ object Strings {
         override val viewAttendance = "Attendance"
         override val viewMovements = "Passengers"
         override val viewMovementsTitle = "Movements"
-        override val viewMedians = "Medians"
+        override val viewMedians = "Travel time"
         override val mapStyleTitle = "Map style"
         override val layerStreets = "Streets"
         override val layerSatellite = "Satellite"
@@ -525,6 +530,11 @@ object Strings {
         override val hourlyProfile = "Daily profile"
         override val yearlyProfile = "Yearly daily peak"
         override val yearlyFlow = "Yearly daily flow"
+        override val hourlyTravelTime = "Daily travel time"
+        override val yearlyTravelTime = "Yearly travel time"
+        override val incomingTime = "Incoming time"
+        override val outgoingTime = "Outgoing time"
+        override val avgTrip = "Avg trip"
         override val chartDay = "Day"
         override val chartYear = "Year"
         override val yearlyMax = "Daily max"
@@ -656,7 +666,7 @@ object Strings {
         override val shareTimelapseCancel = "Cancel"
         override val shareTimelapseSaved = "Timelapse video saved"
         override val shareTimelapseFailed = "Could not export timelapse"
-        override val shareTimelapseAreasHint = "Switch to Crowding, Attendance, Movements, or Medians to export a timelapse."
+        override val shareTimelapseAreasHint = "Switch to Crowding, Attendance, Passengers, or Travel time to export a timelapse."
         override val searchOpenTooltip = "Search zones"
         override val searchTitle = "Explore Bologna"
         override val searchPlaceholder = "Search 81 Wi-Fi zones..."
@@ -702,7 +712,7 @@ object Strings {
         override val crowdingDesc = "Densità simultanea per zona. Arancione più intenso e un bagliore caldo evidenziano i punti più affollati."
         override val attendanceDesc = "Passaggi orari in ogni area, accompagnati da anelli concentrici in espansione."
         override val passengersDesc = "Spostamenti orari tra aree. Le zone più scure si stanno riempiendo, mentre quelle più chiare si stanno svuotando."
-        override val mediansDesc = "Tempo mediano di percorrenza tra zone. Tocca un percorso per vedere distanza su strada e velocità stimata."
+        override val mediansDesc = "Tempo di percorrenza tra zone. Le aree rosa più scure indicano tragitti più lunghi. Tocca una zona o un percorso per durata e velocità stimata."
         override val controlsTitle = "Controlli e suggerimenti"
         override val tipTimeMachineTitle = "TimeMachine e Timelapse"
         override val tipTimeMachine = "Trascina la barra in basso, tocca sinistra o destra per avanzare, passa tra Giorno e Anno o premi Play."
@@ -735,7 +745,7 @@ object Strings {
         override val viewAttendance = "Affluenza"
         override val viewMovements = "Spostamenti"
         override val viewMovementsTitle = "Spostamenti"
-        override val viewMedians = "Mediane"
+        override val viewMedians = "Tempi"
         override val mapStyleTitle = "Stile mappa"
         override val layerStreets = "Strade"
         override val layerSatellite = "Satellite"
@@ -806,6 +816,11 @@ object Strings {
         override val hourlyProfile = "Profilo giornaliero"
         override val yearlyProfile = "Picco giornaliero annuo"
         override val yearlyFlow = "Flusso giornaliero annuo"
+        override val hourlyTravelTime = "Tempi giornalieri"
+        override val yearlyTravelTime = "Tempi annuali"
+        override val incomingTime = "Tempo entrata"
+        override val outgoingTime = "Tempo uscita"
+        override val avgTrip = "Tragitto medio"
         override val chartDay = "Giorno"
         override val chartYear = "Anno"
         override val yearlyMax = "Max giorno"
@@ -937,7 +952,7 @@ object Strings {
         override val shareTimelapseCancel = "Annulla"
         override val shareTimelapseSaved = "Video timelapse salvato"
         override val shareTimelapseFailed = "Impossibile esportare il timelapse"
-        override val shareTimelapseAreasHint = "Passa ad Affollamento, Affluenza, Spostamenti o Mediane per esportare un timelapse."
+        override val shareTimelapseAreasHint = "Passa ad Affollamento, Affluenza, Spostamenti o Tempi per esportare un timelapse."
         override val searchOpenTooltip = "Cerca zone"
         override val searchTitle = "Esplora Bologna"
         override val searchPlaceholder = "Cerca tra le 81 zone Wi-Fi..."

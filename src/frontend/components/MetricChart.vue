@@ -30,6 +30,8 @@ const props = defineProps<{
   baseline?: ChartBaseline | null;
   /** When true, each series scales to its own max (great for dual-unit charts like Passengers + Seconds). */
   independentScales?: boolean;
+  /** When true, format the left Y-axis ticks as compact durations (e.g. "4m", "1h5m"). */
+  primaryFormatAsDuration?: boolean;
   /** When true (and independentScales is true), format the right Y-axis ticks as compact durations. */
   secondaryFormatAsDuration?: boolean;
 }>();
@@ -165,8 +167,9 @@ const leftYTicks = computed(() => {
     return [];
   }
   const mid = top / 2;
-  const topLbl = formatYAxisTick(top, false);
-  const midLbl = formatYAxisTick(mid, false);
+  const isDur = Boolean(props.primaryFormatAsDuration);
+  const topLbl = formatYAxisTick(top, isDur);
+  const midLbl = formatYAxisTick(mid, isDur);
   const ticks = [{ y: PAD_T, label: topLbl }];
   if (midLbl && midLbl !== topLbl) ticks.push({ y: PAD_T + PLOT_H * 0.5, label: midLbl });
   return ticks;

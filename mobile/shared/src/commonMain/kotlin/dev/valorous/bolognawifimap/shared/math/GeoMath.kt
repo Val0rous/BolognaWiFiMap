@@ -23,6 +23,7 @@ object MaxValues {
     const val ATTENDANCE_AREA_REF = 1200.0
     const val ZONE_TOTAL_FLOW_REF = 2200.0
     const val ZONE_ABS_NET_FLOW_REF = 90.0
+    const val ZONE_AVG_MEDIAN_REF = 2400.0
 
     fun forView(view: ViewType): Double = when (view) {
         ViewType.Attendance -> ATTENDANCE
@@ -35,7 +36,8 @@ object MaxValues {
     fun areaRefFor(view: ViewType): Double = when (view) {
         ViewType.Attendance -> ATTENDANCE_AREA_REF
         ViewType.Crowding -> CROWDING_AREA_REF
-        ViewType.Movements, ViewType.Medians -> ZONE_TOTAL_FLOW_REF
+        ViewType.Movements -> ZONE_TOTAL_FLOW_REF
+        ViewType.Medians -> ZONE_AVG_MEDIAN_REF
         ViewType.Areas -> 1.0
     }
 }

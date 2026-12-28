@@ -49,7 +49,7 @@ const it: MessageSchema = {
     passengersDesc:
       "Spostamenti orari tra aree. Le zone più scure si stanno riempiendo, mentre quelle più chiare si stanno svuotando.",
     mediansDesc:
-      "Tempo mediano di percorrenza tra zone. Tocca un percorso per vedere distanza su strada e velocità stimata.",
+      "Tempo di percorrenza tra zone. Le aree rosa più scure indicano tragitti più lunghi. Tocca una zona o un percorso per durata e velocità stimata.",
     controlsTitle: "Controlli e suggerimenti",
     tipTimeMachineTitle: "TimeMachine e Timelapse",
     tipTimeMachine:
@@ -91,9 +91,9 @@ const it: MessageSchema = {
     attendance: "Affluenza",
     movements: "Spostamenti",
     movementsTitle: "Spostamenti",
-    medians: "Mediane",
+    medians: "Tempi",
     movementsFull: "Spostamenti: Passaggi",
-    mediansFull: "Spostamenti: Mediane",
+    mediansFull: "Spostamenti: Tempi",
   },
   layers: {
     mapType: "Stile mappa",
@@ -174,6 +174,11 @@ const it: MessageSchema = {
     hourlyProfile: "Profilo giornaliero",
     yearlyProfile: "Picco giornaliero annuo",
     yearlyFlow: "Flusso giornaliero annuo",
+    hourlyTravelTime: "Tempi giornalieri",
+    yearlyTravelTime: "Tempi annuali",
+    incomingTime: "Tempo entrata",
+    outgoingTime: "Tempo uscita",
+    avgTrip: "Tragitto medio",
     chartDay: "Giorno",
     chartYear: "Anno",
     yearlyMax: "Max giorno",
@@ -375,7 +380,7 @@ const it: MessageSchema = {
     timelapseCancel: "Annulla",
     timelapseSaved: "Video timelapse salvato",
     timelapseFailed: "Impossibile esportare il timelapse",
-    timelapseAreasHint: "Passa ad Affollamento, Affluenza, Spostamenti o Mediane per esportare un timelapse.",
+    timelapseAreasHint: "Passa ad Affollamento, Affluenza, Spostamenti o Tempi per esportare un timelapse.",
     timelapseUnsupported: "La registrazione video non è supportata da questo browser.",
   },
   search: {

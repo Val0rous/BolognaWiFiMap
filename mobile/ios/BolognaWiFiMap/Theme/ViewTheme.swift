@@ -12,7 +12,7 @@ enum ViewTheme {
         case .crowding: return Color(hex: dark ? 0xFFB74D : 0xFB8C00)
         case .attendance: return Color(hex: dark ? 0xEF6C6A : 0xE53935)
         case .movements: return Color(hex: dark ? 0xB39DDB : 0x673AB7)
-        case .medians: return Color(hex: dark ? 0xCE93D8 : 0x9C27B0)
+        case .medians: return Color(hex: dark ? 0xF48FB1 : 0xD81B60)
         default: return Color(hex: dark ? 0x64B5F6 : 0x1E88E5)
         }
     }
@@ -23,7 +23,7 @@ enum ViewTheme {
         case .crowding: return Color(hex: dark ? 0x5C3300 : 0xFFE0B2)
         case .attendance: return Color(hex: dark ? 0x631618 : 0xFFCDD2)
         case .movements: return Color(hex: dark ? 0x381F6E : 0xDFD3F8)
-        case .medians: return Color(hex: dark ? 0x4D1959 : 0xF1CCF7)
+        case .medians: return Color(hex: dark ? 0x5C1434 : 0xFFD6E7)
         default: return Color(hex: dark ? 0x123C69 : 0xD6EAFF)
         }
     }
@@ -34,7 +34,7 @@ enum ViewTheme {
         case .crowding: return Color(hex: dark ? 0xFFE2BC : 0x663000)
         case .attendance: return Color(hex: dark ? 0xFFD8D9 : 0x6E0F10)
         case .movements: return Color(hex: dark ? 0xE8DDFF : 0x2E1065)
-        case .medians: return Color(hex: dark ? 0xF8D8FF : 0x4A0D57)
+        case .medians: return Color(hex: dark ? 0xFFD6E7 : 0x5E0B2B)
         default: return Color(hex: dark ? 0xCCE6FF : 0x083B72)
         }
     }
@@ -43,9 +43,9 @@ enum ViewTheme {
         switch view {
         case .areas: return "map.fill"
         case .crowding: return "person.3.fill"
-        case .attendance: return "chart.bar.fill"
+        case .attendance: return "shoeprints.fill"
         case .movements: return "figure.walk"
-        case .medians: return "percent"
+        case .medians: return "speedometer"
         default: return "map.fill"
         }
     }

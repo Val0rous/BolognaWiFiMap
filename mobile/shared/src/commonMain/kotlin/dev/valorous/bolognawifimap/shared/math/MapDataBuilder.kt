@@ -53,6 +53,7 @@ object MapDataBuilder {
         crowdingByDate: Map<String, CrowdingMap>,
         attendanceByDate: Map<String, AttendanceMap>,
         movementsByDate: Map<String, MovementsMap>,
+        mediansByDate: Map<String, MediansMap>,
         selectedAreaId: String?,
         selectedMovement: SelectedMovement?,
     ): AreasMapBuildResult {
@@ -61,7 +62,7 @@ object MapDataBuilder {
         val zoneInflow = HashMap<String, Double>()
         val zoneOutflow = HashMap<String, Double>()
 
-        if (view == ViewType.Movements || view == ViewType.Medians) {
+        if (view == ViewType.Movements) {
             val dailyPass = movementsByDate[date]
             val nextDayPass = nextDate?.let { movementsByDate[it] }
             if (dailyPass != null) {
@@ -73,6 +74,43 @@ object MapDataBuilder {
                         if (!pass.isFinite() || pass <= 0.0) continue
                         zoneOutflow[fromId] = (zoneOutflow[fromId] ?: 0.0) + pass
                         zoneInflow[toId] = (zoneInflow[toId] ?: 0.0) + pass
+                    }
+                }
+            }
+        }
+
+        val zoneMedWeightedSum = HashMap<String, Double>()
+        val zoneMedWeight = HashMap<String, Double>()
+
+        if (view == ViewType.Medians) {
+            val dailyMed = mediansByDate[date]
+            val dailyPass = movementsByDate[date]
+            val nextDayMed = nextDate?.let { mediansByDate[it] }
+            val nextDayPass = nextDate?.let { movementsByDate[it] }
+            if (dailyMed != null) {
+                for ((fromId, destinations) in dailyMed) {
+                    for ((toId, series) in destinations) {
+                        if (fromId == toId) continue
+                        val med = GeoMath.sampleHourlyMedian(
+                            series = series,
+                            hour = hour,
+                            minute = minute,
+                            interpolated = interpolated,
+                            nextDayHour0 = nextDayMed?.get(fromId)?.get(toId)?.firstOrNull(),
+                        )
+                        if (!med.isFinite() || med <= 0.0) continue
+                        val pass = GeoMath.sampleHourlyValue(
+                            series = dailyPass?.get(fromId)?.get(toId),
+                            hour = hour,
+                            minute = minute,
+                            interpolated = interpolated,
+                            nextDayHour0 = nextDayPass?.get(fromId)?.get(toId)?.firstOrNull(),
+                        )
+                        val w = if (pass.isFinite() && pass > 0.0) pass else 1.0
+                        zoneMedWeightedSum[fromId] = (zoneMedWeightedSum[fromId] ?: 0.0) + med * w
+                        zoneMedWeight[fromId] = (zoneMedWeight[fromId] ?: 0.0) + w
+                        zoneMedWeightedSum[toId] = (zoneMedWeightedSum[toId] ?: 0.0) + med * w
+                        zoneMedWeight[toId] = (zoneMedWeight[toId] ?: 0.0) + w
                     }
                 }
             }
@@ -143,7 +181,7 @@ object MapDataBuilder {
                         }
                     }
 
-                    ViewType.Movements, ViewType.Medians -> {
+                    ViewType.Movements -> {
                         val inf = zoneInflow[area.zoneId] ?: 0.0
                         val outf = zoneOutflow[area.zoneId] ?: 0.0
                         val netFlow = inf - outf
@@ -153,6 +191,19 @@ object MapDataBuilder {
                         if (totalFlow > 0.0) {
                             intensity = min(1.0, sqrt(totalFlow / MaxValues.ZONE_TOTAL_FLOW_REF))
                             extrusionHeight = ColorScale.computeExtrusionHeight(totalFlow, MaxValues.ZONE_TOTAL_FLOW_REF)
+                        } else {
+                            extrusionHeight = 6.0
+                        }
+                    }
+
+                    ViewType.Medians -> {
+                        val wSum = zoneMedWeight[area.zoneId] ?: 0.0
+                        val avgMed = if (wSum > 0.0) (zoneMedWeightedSum[area.zoneId] ?: 0.0) / wSum else Double.NaN
+                        value = avgMed
+                        opts = ColorScale.optionsFor(view, avgMed, false)
+                        if (avgMed.isFinite() && avgMed > 0.0) {
+                            intensity = min(1.0, sqrt(avgMed / MaxValues.ZONE_AVG_MEDIAN_REF))
+                            extrusionHeight = ColorScale.computeExtrusionHeight(avgMed, MaxValues.ZONE_AVG_MEDIAN_REF)
                         } else {
                             extrusionHeight = 6.0
                         }
@@ -563,8 +614,14 @@ object MapDataBuilder {
                     )
                 }
             } else {
-                packetCandidates.sortByDescending { it.passengers }
-                arcs.addAll(packetCandidates.take(32))
+                if (view == ViewType.Medians) {
+                    val activePool = packetCandidates.filter { it.passengers >= 5.0 }
+                    val pool = if (activePool.size >= 12) activePool else packetCandidates
+                    arcs.addAll(pool.sortedByDescending { it.medianSeconds }.take(32))
+                } else {
+                    packetCandidates.sortByDescending { it.passengers }
+                    arcs.addAll(packetCandidates.take(32))
+                }
             }
 
             return MovementsMapBuildResult(serializeMovements(drafts), arcs)

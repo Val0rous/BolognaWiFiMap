@@ -567,149 +567,280 @@ private fun AreaDetailsContent(
     val (hourlyIn, hourlyOut) = remember(state.date, state.movementsByDate, areaId) {
         store.zoneHourlyFlow(areaId)
     }
+    val travelTimeNow = remember(state.date, state.hour, state.minute, state.interpolated, state.movementsByDate, state.mediansByDate, state.streetRoutes, state.settings.movementPathMode, areaId) {
+        store.zoneTravelTime(areaId)
+    }
+    val (hourlyInMed, hourlyOutMed) = remember(state.date, state.movementsByDate, state.mediansByDate, areaId) {
+        store.zoneHourlyTravelTime(areaId)
+    }
 
-    val isMovMode = state.view == ViewType.Movements || state.view == ViewType.Medians
+    val isPassengerFlowMode = state.view == ViewType.Movements
+    val isTravelTimeMode = state.view == ViewType.Medians
+    val outflowAccent = if (isDark) Color(0xFF9FA8DA) else Color(0xFF3F51B5)
+    val outgoingTimeAccent = if (isDark) Color(0xFFCE93D8) else Color(0xFF9C27B0)
 
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-        if (isMovMode) {
-            val inTotal = hourlyIn.sum().roundToInt()
-            val inPeak = hourlyIn.maxOrNull()?.roundToInt() ?: 0
-            val outTotal = hourlyOut.sum().roundToInt()
-            val outPeak = hourlyOut.maxOrNull()?.roundToInt() ?: 0
-            MetricCard(
-                title = s.inflow,
-                value = "${netFlow.inflow.roundToInt()}",
-                subtitle = "${s.dailyTotal} $inTotal · ${s.peak} $inPeak",
-                accent = BolognaColors.accentFor(ViewType.Movements, isDark),
-                modifier = Modifier.weight(1f),
-            )
-            MetricCard(
-                title = s.outflow,
-                value = "${netFlow.outflow.roundToInt()}",
-                subtitle = "${s.dailyTotal} $outTotal · ${s.peak} $outPeak",
-                accent = BolognaColors.accentFor(ViewType.Medians, isDark),
-                modifier = Modifier.weight(1f),
-            )
-        } else {
-            val cPeak = crowdSeries?.maxOrNull()?.roundToInt() ?: 0
-            val cNonZero = crowdSeries?.filter { it > 0.0 }.orEmpty()
-            val cAvg = if (cNonZero.isNotEmpty()) cNonZero.average().roundToInt() else 0
-            val aPeak = attSeries?.maxOrNull()?.roundToInt() ?: 0
-            val aNonZero = attSeries?.filter { it > 0.0 }.orEmpty()
-            val aAvg = if (aNonZero.isNotEmpty()) aNonZero.average().roundToInt() else 0
-            MetricCard(
-                title = s.crowding,
-                value = if (crowdNow.isFinite() && crowdNow > 0) "${crowdNow.roundToInt()}" else s.noData,
-                subtitle = "${s.peak} $cPeak · ${s.average} $cAvg",
-                accent = BolognaColors.accentFor(ViewType.Crowding, isDark),
-                modifier = Modifier.weight(1f),
-            )
-            MetricCard(
-                title = s.attendance,
-                value = if (attNow.isFinite() && attNow > 0) "${attNow.roundToInt()}" else s.noData,
-                subtitle = "${s.peak} $aPeak · ${s.average} $aAvg",
-                accent = BolognaColors.accentFor(ViewType.Attendance, isDark),
-                modifier = Modifier.weight(1f),
-            )
+        when {
+            isPassengerFlowMode -> {
+                val inTotal = hourlyIn.sum().roundToInt()
+                val inPeak = hourlyIn.maxOrNull()?.roundToInt() ?: 0
+                val outTotal = hourlyOut.sum().roundToInt()
+                val outPeak = hourlyOut.maxOrNull()?.roundToInt() ?: 0
+                MetricCard(
+                    title = s.inflow,
+                    value = "${netFlow.inflow.roundToInt()}",
+                    subtitle = "${s.dailyTotal} $inTotal · ${s.peak} $inPeak",
+                    accent = BolognaColors.accentFor(ViewType.Movements, isDark),
+                    modifier = Modifier.weight(1f),
+                )
+                MetricCard(
+                    title = s.outflow,
+                    value = "${netFlow.outflow.roundToInt()}",
+                    subtitle = "${s.dailyTotal} $outTotal · ${s.peak} $outPeak",
+                    accent = outflowAccent,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            isTravelTimeMode -> {
+                val inNonZero = hourlyInMed.filter { it > 0.0 }
+                val inAvg = if (inNonZero.isNotEmpty()) inNonZero.average() else 0.0
+                val inPeak = hourlyInMed.maxOrNull() ?: 0.0
+                val outNonZero = hourlyOutMed.filter { it > 0.0 }
+                val outAvg = if (outNonZero.isNotEmpty()) outNonZero.average() else 0.0
+                val outPeak = hourlyOutMed.maxOrNull() ?: 0.0
+                MetricCard(
+                    title = s.incomingTime,
+                    value = if (travelTimeNow.avgIncomingSec > 0.0) GeoMath.formatDurationSeconds(travelTimeNow.avgIncomingSec) else s.noData,
+                    subtitle = "${s.average} ${if (inAvg > 0.0) GeoMath.formatDurationSeconds(inAvg) else s.noData} · ${s.peak} ${if (inPeak > 0.0) GeoMath.formatDurationSeconds(inPeak) else s.noData}",
+                    accent = BolognaColors.accentFor(ViewType.Medians, isDark),
+                    modifier = Modifier.weight(1f),
+                )
+                MetricCard(
+                    title = s.outgoingTime,
+                    value = if (travelTimeNow.avgOutgoingSec > 0.0) GeoMath.formatDurationSeconds(travelTimeNow.avgOutgoingSec) else s.noData,
+                    subtitle = "${s.average} ${if (outAvg > 0.0) GeoMath.formatDurationSeconds(outAvg) else s.noData} · ${s.peak} ${if (outPeak > 0.0) GeoMath.formatDurationSeconds(outPeak) else s.noData}",
+                    accent = outgoingTimeAccent,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            else -> {
+                val cPeak = crowdSeries?.maxOrNull()?.roundToInt() ?: 0
+                val cNonZero = crowdSeries?.filter { it > 0.0 }.orEmpty()
+                val cAvg = if (cNonZero.isNotEmpty()) cNonZero.average().roundToInt() else 0
+                val aPeak = attSeries?.maxOrNull()?.roundToInt() ?: 0
+                val aNonZero = attSeries?.filter { it > 0.0 }.orEmpty()
+                val aAvg = if (aNonZero.isNotEmpty()) aNonZero.average().roundToInt() else 0
+                MetricCard(
+                    title = s.crowding,
+                    value = if (crowdNow.isFinite() && crowdNow > 0) "${crowdNow.roundToInt()}" else s.noData,
+                    subtitle = "${s.peak} $cPeak · ${s.average} $cAvg",
+                    accent = BolognaColors.accentFor(ViewType.Crowding, isDark),
+                    modifier = Modifier.weight(1f),
+                )
+                MetricCard(
+                    title = s.attendance,
+                    value = if (attNow.isFinite() && attNow > 0) "${attNow.roundToInt()}" else s.noData,
+                    subtitle = "${s.peak} $aPeak · ${s.average} $aAvg",
+                    accent = BolognaColors.accentFor(ViewType.Attendance, isDark),
+                    modifier = Modifier.weight(1f),
+                )
+            }
         }
     }
 
-    // Net flow strip — always shown on Area details (matching Web's `.flow-strip`)
     Spacer(Modifier.height(8.dp))
-    val inInt = netFlow.inflow.roundToInt()
-    val outInt = netFlow.outflow.roundToInt()
-    val netInt = netFlow.net.roundToInt()
-    val hasFlow = netFlow.total > 0.0
-    val isFilling = hasFlow && netInt > 0
-    val isEmptying = hasFlow && netInt < 0
-    val flowBadgeText = when {
-        !hasFlow -> "0 · ${s.noData}"
-        netInt > 0 -> "+$netInt · ${s.filling}"
-        netInt < 0 -> "$netInt · ${s.emptying}"
-        else -> "0 · ${s.balanced}"
-    }
-    val flowBadgeBg = when {
-        isFilling -> BolognaColors.containerFor(ViewType.Movements, isDark)
-        isEmptying -> MaterialTheme.colorScheme.surfaceContainerHighest
-        else -> MaterialTheme.colorScheme.surfaceContainerHighest
-    }
-    val flowBadgeFg = when {
-        isFilling -> BolognaColors.onContainerFor(ViewType.Movements, isDark)
-        isEmptying -> MaterialTheme.colorScheme.onSurface
-        else -> MaterialTheme.colorScheme.onSurfaceVariant
-    }
+    if (isTravelTimeMode) {
+        val avgTripText = if (travelTimeNow.avgOverallSec > 0.0) GeoMath.formatDurationSeconds(travelTimeNow.avgOverallSec) else s.noData
+        val speedLabel = if (travelTimeNow.avgSpeedKmh > 0.0) {
+            if (travelTimeNow.avgSpeedKmh < 10.0) {
+                val tenths = (travelTimeNow.avgSpeedKmh * 10.0).roundToInt()
+                "${tenths / 10}.${tenths % 10} km/h"
+            } else {
+                "${travelTimeNow.avgSpeedKmh.roundToInt()} km/h"
+            }
+        } else s.noData
 
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-    ) {
-        Text(
-            text = s.netFlow,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
+                .padding(horizontal = 12.dp, vertical = 8.dp),
         ) {
             Text(
-                text = "${s.inflow} $inInt",
+                text = "${s.avgTrip}: $avgTripText",
                 fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Text(
-                text = "${s.outflow} $outInt",
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Text(
-                text = flowBadgeText,
-                fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
-                color = flowBadgeFg,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(flowBadgeBg)
-                    .padding(horizontal = 8.dp, vertical = 2.dp),
+                color = MaterialTheme.colorScheme.onSurface,
             )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = s.avgSpeed,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = speedLabel,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = BolognaColors.onContainerFor(ViewType.Medians, isDark),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(BolognaColors.containerFor(ViewType.Medians, isDark))
+                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                )
+            }
+        }
+    } else {
+        // Net flow strip — shown on Presence & Passengers Area details
+        val inInt = netFlow.inflow.roundToInt()
+        val outInt = netFlow.outflow.roundToInt()
+        val netInt = netFlow.net.roundToInt()
+        val hasFlow = netFlow.total > 0.0
+        val isFilling = hasFlow && netInt > 0
+        val isEmptying = hasFlow && netInt < 0
+        val flowBadgeText = when {
+            !hasFlow -> "0 · ${s.noData}"
+            netInt > 0 -> "+$netInt · ${s.filling}"
+            netInt < 0 -> "$netInt · ${s.emptying}"
+            else -> "0 · ${s.balanced}"
+        }
+        val flowBadgeBg = when {
+            isFilling -> BolognaColors.containerFor(ViewType.Movements, isDark)
+            isEmptying -> MaterialTheme.colorScheme.surfaceContainerHighest
+            else -> MaterialTheme.colorScheme.surfaceContainerHighest
+        }
+        val flowBadgeFg = when {
+            isFilling -> BolognaColors.onContainerFor(ViewType.Movements, isDark)
+            isEmptying -> MaterialTheme.colorScheme.onSurface
+            else -> MaterialTheme.colorScheme.onSurfaceVariant
+        }
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+        ) {
+            Text(
+                text = s.netFlow,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = "${s.inflow} $inInt",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = "${s.outflow} $outInt",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = flowBadgeText,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = flowBadgeFg,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(flowBadgeBg)
+                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                )
+            }
         }
     }
 
     Spacer(Modifier.height(12.dp))
 
-    // Matching Web: Area presence uses 2 lines; Area flow uses Inflow bars + Outflow line!
-    val primaryDay = if (isMovMode) hourlyIn else (crowdSeries ?: List(24) { 0.0 })
-    val secondaryDay = if (isMovMode) hourlyOut else (attSeries ?: List(24) { 0.0 })
     val yearlyZone = state.currentYearlyPayload?.zones?.get(areaId)
-    val primaryYear = if (isMovMode) (yearlyZone?.inflow ?: emptyList()) else (yearlyZone?.c ?: emptyList())
-    val secondaryYear = if (isMovMode) (yearlyZone?.out ?: emptyList()) else (yearlyZone?.a ?: emptyList())
+    val (yearInMed, yearOutMed) = remember(state.currentYearlyPayload, areaId, isTravelTimeMode) {
+        if (isTravelTimeMode) store.zoneYearlyTravelTime(areaId) else (emptyList<Double>() to emptyList())
+    }
+    val primaryDay = when {
+        isTravelTimeMode -> hourlyInMed
+        isPassengerFlowMode -> hourlyIn
+        else -> crowdSeries ?: List(24) { 0.0 }
+    }
+    val secondaryDay = when {
+        isTravelTimeMode -> hourlyOutMed
+        isPassengerFlowMode -> hourlyOut
+        else -> attSeries ?: List(24) { 0.0 }
+    }
+    val primaryYear = when {
+        isTravelTimeMode -> yearInMed
+        isPassengerFlowMode -> yearlyZone?.inflow ?: emptyList()
+        else -> yearlyZone?.c ?: emptyList()
+    }
+    val secondaryYear = when {
+        isTravelTimeMode -> yearOutMed
+        isPassengerFlowMode -> yearlyZone?.out ?: emptyList()
+        else -> yearlyZone?.a ?: emptyList()
+    }
 
     DualScaleChartSection(
         store = store,
         state = state,
         isDesktopPanel = isDesktopPanel,
-        primaryLabel = if (isMovMode) s.inflow else s.crowding,
-        secondaryLabel = if (isMovMode) s.outflow else s.attendance,
-        primaryColor = if (isMovMode) BolognaColors.accentFor(ViewType.Movements, isDark) else BolognaColors.accentFor(ViewType.Crowding, isDark),
-        secondaryColor = if (isMovMode) BolognaColors.accentFor(ViewType.Medians, isDark) else BolognaColors.accentFor(ViewType.Attendance, isDark),
+        primaryLabel = when {
+            isTravelTimeMode -> s.incomingTime
+            isPassengerFlowMode -> s.inflow
+            else -> s.crowding
+        },
+        secondaryLabel = when {
+            isTravelTimeMode -> s.outgoingTime
+            isPassengerFlowMode -> s.outflow
+            else -> s.attendance
+        },
+        primaryColor = when {
+            isTravelTimeMode -> BolognaColors.accentFor(ViewType.Medians, isDark)
+            isPassengerFlowMode -> BolognaColors.accentFor(ViewType.Movements, isDark)
+            else -> BolognaColors.accentFor(ViewType.Crowding, isDark)
+        },
+        secondaryColor = when {
+            isTravelTimeMode -> outgoingTimeAccent
+            isPassengerFlowMode -> outflowAccent
+            else -> BolognaColors.accentFor(ViewType.Attendance, isDark)
+        },
         primaryAsBarsInDay = false,
         independentScales = false,
+        primaryFormatAsDuration = isTravelTimeMode,
+        secondaryFormatAsDuration = isTravelTimeMode,
+        titleDayOverride = when {
+            isTravelTimeMode -> s.hourlyTravelTime
+            isPassengerFlowMode -> s.hourlyFlow
+            else -> null
+        },
+        titleYearOverride = when {
+            isTravelTimeMode -> s.yearlyTravelTime
+            isPassengerFlowMode -> s.yearlyFlow
+            else -> null
+        },
         dayPrimary = primaryDay,
         daySecondary = secondaryDay,
         yearPrimary = primaryYear,
         yearSecondary = secondaryYear,
     )
 
-    val connections = remember(state.date, state.hour, state.minute, state.interpolated, state.movementsByDate, areaId) {
+    val connections = remember(state.view, state.date, state.hour, state.minute, state.interpolated, state.movementsByDate, state.mediansByDate, areaId) {
         store.topConnectionsForZone(areaId)
     }
     Spacer(Modifier.height(12.dp))
@@ -754,14 +885,27 @@ private fun AreaDetailsContent(
                     }
                     Text(
                         text = buildString {
-                            append("${conn.passengers}")
-                            if (conn.medianSeconds > 0) {
-                                append(" · ${GeoMath.formatDurationSeconds(conn.medianSeconds.toDouble())}")
+                            if (isTravelTimeMode) {
+                                if (conn.medianSeconds > 0) {
+                                    append(GeoMath.formatDurationSeconds(conn.medianSeconds.toDouble()))
+                                }
+                                if (conn.passengers > 0) {
+                                    if (isNotEmpty()) append(" · ")
+                                    append("${conn.passengers}")
+                                }
+                            } else {
+                                append("${conn.passengers}")
+                                if (conn.medianSeconds > 0) {
+                                    append(" · ${GeoMath.formatDurationSeconds(conn.medianSeconds.toDouble())}")
+                                }
                             }
                         },
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = BolognaColors.accentFor(ViewType.Movements, isDark),
+                        color = BolognaColors.accentFor(
+                            if (isTravelTimeMode) ViewType.Medians else ViewType.Movements,
+                            isDark,
+                        ),
                     )
                 }
             }
@@ -899,7 +1043,10 @@ private fun DualScaleChartSection(
     secondaryColor: Color,
     primaryAsBarsInDay: Boolean,
     independentScales: Boolean,
+    primaryFormatAsDuration: Boolean = false,
     secondaryFormatAsDuration: Boolean = false,
+    titleDayOverride: String? = null,
+    titleYearOverride: String? = null,
     dayPrimary: List<Double>,
     daySecondary: List<Double>,
     yearPrimary: List<Double>,
@@ -924,7 +1071,7 @@ private fun DualScaleChartSection(
     ) {
         Column {
             Text(
-                text = if (isYear) s.yearlyProfile else s.hourlyProfile,
+                text = if (isYear) (titleYearOverride ?: s.yearlyProfile) else (titleDayOverride ?: s.hourlyProfile),
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface,
@@ -1139,8 +1286,8 @@ private fun DualScaleChartSection(
             val yTextOffset = (yLeftPaint.descent() + yLeftPaint.ascent()) / 2f
             val hasPrimaryData = primary.any { it > 0.0 } || secondary.any { it > 0.0 } || baselineMax > 0.0
             if (hasPrimaryData) {
-                val topLbl = GeoMath.formatChartAxisValue(maxP, isDuration = false)
-                val midLbl = GeoMath.formatChartAxisValue(maxP / 2.0, isDuration = false)
+                val topLbl = GeoMath.formatChartAxisValue(maxP, isDuration = primaryFormatAsDuration)
+                val midLbl = GeoMath.formatChartAxisValue(maxP / 2.0, isDuration = primaryFormatAsDuration)
                 if (topLbl.isNotEmpty()) {
                     drawContext.canvas.nativeCanvas.drawText(topLbl, padL - 5.dp.toPx(), padT - yTextOffset, yLeftPaint)
                 }
@@ -1391,11 +1538,20 @@ private fun DualScaleChartSection(
 
     Spacer(Modifier.height(6.dp))
     val activePrimaryText = if (isYear && activeYearIdx in primary.indices) {
-        primary[activeYearIdx].roundToInt().toString()
+        val v = primary[activeYearIdx]
+        if (primaryFormatAsDuration) {
+            if (v > 0.0) GeoMath.formatDurationSeconds(v) else s.noData
+        } else {
+            v.roundToInt().toString()
+        }
     } else null
     val activeSecondaryText = if (isYear && activeYearIdx in secondary.indices) {
         val v = secondary[activeYearIdx]
-        if (secondaryFormatAsDuration) GeoMath.formatDurationSeconds(v) else v.roundToInt().toString()
+        if (secondaryFormatAsDuration) {
+            if (v > 0.0) GeoMath.formatDurationSeconds(v) else s.noData
+        } else {
+            v.roundToInt().toString()
+        }
     } else null
     Row(
         horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),

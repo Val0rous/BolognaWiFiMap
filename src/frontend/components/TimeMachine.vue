@@ -114,7 +114,7 @@ const accentHex = computed(() => {
     case View.Movements:
       return dark ? "#B39DDB" : "#673AB7";
     case View.Medians:
-      return dark ? "#CE93D8" : "#9C27B0";
+      return dark ? "#F48FB1" : "#D81B60";
     default:
       return dark ? "#64B5F6" : "#1E88E5";
   }

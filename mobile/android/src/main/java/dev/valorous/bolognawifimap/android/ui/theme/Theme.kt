@@ -28,9 +28,9 @@ object BolognaColors {
     val MovementsContainerLight = Color(0xFFDFD3F8)
     val MovementsOnContainerLight = Color(0xFF2E1065)
 
-    val MediansLight = Color(0xFF9C27B0)
-    val MediansContainerLight = Color(0xFFF1CCF7)
-    val MediansOnContainerLight = Color(0xFF4A0D57)
+    val MediansLight = Color(0xFFD81B60)
+    val MediansContainerLight = Color(0xFFFFD6E7)
+    val MediansOnContainerLight = Color(0xFF5E0B2B)
 
     // Dark view accents
     val AreasDark = Color(0xFF64B5F6)
@@ -49,9 +49,9 @@ object BolognaColors {
     val MovementsContainerDark = Color(0xFF381F6E)
     val MovementsOnContainerDark = Color(0xFFE8DDFF)
 
-    val MediansDark = Color(0xFFCE93D8)
-    val MediansContainerDark = Color(0xFF4D1959)
-    val MediansOnContainerDark = Color(0xFFF8D8FF)
+    val MediansDark = Color(0xFFF48FB1)
+    val MediansContainerDark = Color(0xFF5C1434)
+    val MediansOnContainerDark = Color(0xFFFFD6E7)
 
     val FromBadge = Color(0xFF10B981)
     val ToBadge = Color(0xFFEF4444)
@@ -106,7 +106,7 @@ private fun buildDarkScheme(view: ViewType): ColorScheme {
         ViewType.Crowding -> Color(0xFF4A2200)
         ViewType.Attendance -> Color(0xFF520A0C)
         ViewType.Movements -> Color(0xFF240C54)
-        ViewType.Medians -> Color(0xFF3D0748)
+        ViewType.Medians -> Color(0xFF4E0823)
         ViewType.Areas -> Color(0xFF00315D)
     }
     return darkColorScheme(

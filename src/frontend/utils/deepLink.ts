@@ -70,6 +70,9 @@ function parseViewParam(raw: string | null): ViewType | undefined {
     case "passengers":
       return View.Movements;
     case "medians":
+    case "traveltime":
+    case "travel_time":
+    case "travel-time":
       return View.Medians;
     default:
       return undefined;

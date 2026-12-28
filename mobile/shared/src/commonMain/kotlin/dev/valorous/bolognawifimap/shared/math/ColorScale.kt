@@ -36,22 +36,22 @@ object ColorScale {
         0xEDE7F6, 0xD1C4E9, 0xB39DDB, 0x9575CD, 0x7E57C2,
         0x673AB7, 0x5E35B1, 0x512DA8, 0x4527A0, 0x311B92,
     )
-    private val purpleShades = intArrayOf(
-        0xF3E5F5, 0xE1BEE7, 0xCE93D8, 0xBA68C8, 0xAB47BC,
-        0x9C27B0, 0x8E24AA, 0x7B1FA2, 0x6A1B9A, 0x4A148C,
+    private val pinkShades = intArrayOf(
+        0xFCE4EC, 0xF8BBD0, 0xF48FB1, 0xF06292, 0xEC407A,
+        0xE91E63, 0xD81B60, 0xC2185B, 0xAD1457, 0x880E4F,
     )
 
     private val orangeLines = intArrayOf(0xFFD180, 0xFFAB40, 0xFF9100, 0xFF6D00)
     private val redLines = intArrayOf(0xFF8A80, 0xFF5252, 0xFF1744, 0xD50000)
     private val deepPurpleLines = intArrayOf(0xB388FF, 0x7C4DFF, 0x651FFF, 0x6200EA)
-    private val purpleLines = intArrayOf(0xEA80FC, 0xE040FB, 0xD500F9, 0xAA00FF)
+    private val pinkLines = intArrayOf(0xFF80AB, 0xFF4081, 0xF50057, 0xC51162)
     private val blueSingle = intArrayOf(0x1E88E5)
 
     private fun shadesFor(view: ViewType): IntArray = when (view) {
         ViewType.Crowding -> orangeShades
         ViewType.Attendance -> redShades
         ViewType.Movements -> deepPurpleShades
-        ViewType.Medians -> purpleShades
+        ViewType.Medians -> pinkShades
         ViewType.Areas -> blueSingle
     }
 
@@ -59,7 +59,7 @@ object ColorScale {
         ViewType.Crowding -> orangeLines
         ViewType.Attendance -> redLines
         ViewType.Movements -> deepPurpleLines
-        ViewType.Medians -> purpleLines
+        ViewType.Medians -> pinkLines
         ViewType.Areas -> blueSingle
     }
 

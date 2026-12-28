@@ -17,7 +17,7 @@ const Colors = {
 
   // Pinks
   Pink50: "#FCE4EC",
-  Pink100: "#FCE4EC",
+  Pink100: "#F8BBD0",
   Pink200: "#F48FB1",
   Pink300: "#F06292",
   Pink400: "#EC407A",

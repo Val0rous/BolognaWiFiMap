@@ -43,7 +43,8 @@ const en = {
     crowdingDesc: "Simultaneous density per zone. Brighter orange and a warm glow highlight the busiest spots.",
     attendanceDesc: "Hourly footfall passing through each zone, accented by expanding ripple rings.",
     passengersDesc: "Hourly trips between zones. Darker zones are filling up, while lighter zones are emptying out.",
-    mediansDesc: "Median travel time between zones. Tap a route to view street distance and estimated travel speed.",
+    mediansDesc:
+      "Travel time between zones. Darker pink areas have longer trips. Tap a zone or route to inspect duration and estimated speed.",
     controlsTitle: "Controls & Tips",
     tipTimeMachineTitle: "TimeMachine & Timelapse",
     tipTimeMachine:
@@ -85,9 +86,9 @@ const en = {
     attendance: "Attendance",
     movements: "Passengers",
     movementsTitle: "Movements",
-    medians: "Medians",
+    medians: "Travel time",
     movementsFull: "Movements: Passengers",
-    mediansFull: "Movements: Medians",
+    mediansFull: "Movements: Travel time",
   },
   layers: {
     mapType: "Map style",
@@ -168,6 +169,11 @@ const en = {
     hourlyProfile: "Daily profile",
     yearlyProfile: "Yearly daily peak",
     yearlyFlow: "Yearly daily flow",
+    hourlyTravelTime: "Daily travel time",
+    yearlyTravelTime: "Yearly travel time",
+    incomingTime: "Incoming time",
+    outgoingTime: "Outgoing time",
+    avgTrip: "Avg trip",
     chartDay: "Day",
     chartYear: "Year",
     yearlyMax: "Daily max",
@@ -369,7 +375,7 @@ const en = {
     timelapseCancel: "Cancel",
     timelapseSaved: "Timelapse video saved",
     timelapseFailed: "Could not export timelapse",
-    timelapseAreasHint: "Switch to Crowding, Attendance, Movements, or Medians to export a timelapse.",
+    timelapseAreasHint: "Switch to Crowding, Attendance, Passengers, or Travel time to export a timelapse.",
     timelapseUnsupported: "Video recording is not supported by this browser.",
   },
   search: {
