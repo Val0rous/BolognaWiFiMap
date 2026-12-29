@@ -85,6 +85,7 @@ import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Thunderstorm
 import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material.icons.rounded.WbSunny
+import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -1504,7 +1505,7 @@ private fun M3eClockDial(
 
 private data class Quad(val y: Int, val m: Int, val d: Int, val inMonth: Boolean)
 
-// --- 2. Settings Modal (Exact Web `SettingsModal.vue` 20dp Squircle Cards & Order!) ---
+// --- 2. Settings Modal (Grouped 20dp Squircle Sections — Exact Web `SettingsModal.vue` Parity!) ---
 
 @Composable
 fun SettingsModal(
@@ -1516,6 +1517,7 @@ fun SettingsModal(
     val accent = BolognaColors.accentFor(state.view, isDark)
     val cfg = state.settings
     val isInterp = cfg.dataMode == DataDisplayMode.Interpolated
+    val streetsEnabled = cfg.movementPathMode != MovementPathMode.Arcs
 
     M3eSheetDialog(
         onDismiss = { store.closeSettings() },
@@ -1529,170 +1531,151 @@ fun SettingsModal(
             )
         },
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            // 1. Language
-            SettingCard(s.languageLabel, s.languageDesc) {
-                SegmentedPillRow(
-                    options = listOf(AppLocale.En to "English", AppLocale.It to "Italiano"),
-                    selected = state.effectiveLocale,
+        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            // Section 1: General (Appearance, Language, 24-hour time)
+            SettingsGroupSection(title = s.settingsSectionGeneral) {
+                SettingBlockItem(s.themeLabel, s.themeDesc) {
+                    SegmentedPillRow(
+                        options = listOf(
+                            ThemeMode.System to s.themeSystem,
+                            ThemeMode.Light to s.themeLight,
+                            ThemeMode.Dark to s.themeDark,
+                        ),
+                        selected = cfg.theme,
+                        accent = accent,
+                        icons = mapOf(
+                            ThemeMode.System to Icons.Rounded.Contrast,
+                            ThemeMode.Light to Icons.Rounded.LightMode,
+                            ThemeMode.Dark to Icons.Rounded.DarkMode,
+                        ),
+                        onSelect = { store.setTheme(it) },
+                    )
+                }
+
+                SettingGroupDivider()
+
+                SettingBlockItem(s.languageLabel, s.languageDesc) {
+                    SegmentedPillRow(
+                        options = listOf(AppLocale.En to "English", AppLocale.It to "Italiano"),
+                        selected = state.effectiveLocale,
+                        accent = accent,
+                        onSelect = { store.setLocale(it) },
+                    )
+                }
+
+                SettingGroupDivider()
+
+                SettingSwitchItem(
+                    title = s.use24HourTimeLabel,
+                    desc = s.use24HourTimeDesc,
+                    checked = state.use24HourTime,
                     accent = accent,
-                    onSelect = { store.setLocale(it) },
+                    onCheckedChange = { store.setUse24HourTime(it) },
                 )
             }
 
-            // 1b. 24-hour / 12-hour clock format toggle (defaults to system setting)
-            M3eCard {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                        Text(s.use24HourTimeLabel, fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-                        Text(s.use24HourTimeDesc, fontSize = 12.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Switch(
-                        checked = state.use24HourTime,
-                        onCheckedChange = { store.setUse24HourTime(it) },
-                        colors = SwitchDefaults.colors(checkedTrackColor = accent),
+            // Section 2: Map display (Movement paths, Full street width, Place labels, Ambient animations)
+            SettingsGroupSection(title = s.settingsSectionMapDisplay) {
+                SettingBlockItem(s.movementStyleLabel, s.movementStyleDesc) {
+                    SegmentedPillRow(
+                        options = listOf(
+                            MovementPathMode.Arteries to s.modeArteries,
+                            MovementPathMode.Hybrid to s.modeHybrid,
+                            MovementPathMode.Arcs to s.modeArcs,
+                        ),
+                        selected = cfg.movementPathMode,
+                        accent = accent,
+                        icons = mapOf(
+                            MovementPathMode.Arteries to Icons.Rounded.Route,
+                            MovementPathMode.Hybrid to Icons.AutoMirrored.Rounded.AltRoute,
+                            MovementPathMode.Arcs to Icons.Rounded.Gesture,
+                        ),
+                        onSelect = { store.setMovementPathMode(it) },
+                    )
+                }
+
+                SettingGroupDivider()
+
+                SettingSwitchItem(
+                    title = s.fullStreetWidthLabel,
+                    desc = s.fullStreetWidthDesc,
+                    checked = streetsEnabled && cfg.fullStreetWidth,
+                    enabled = streetsEnabled,
+                    accent = accent,
+                    onCheckedChange = { store.setFullStreetWidth(it) },
+                )
+
+                SettingGroupDivider()
+
+                SettingSwitchItem(
+                    title = s.placeLabelsLabel,
+                    desc = s.placeLabelsDesc,
+                    checked = cfg.showPlaceLabels,
+                    accent = accent,
+                    onCheckedChange = { store.setShowPlaceLabels(it) },
+                )
+
+                SettingGroupDivider()
+
+                SettingSwitchItem(
+                    title = s.ambientLabel,
+                    desc = s.ambientDesc,
+                    checked = cfg.ambientAnimations,
+                    accent = accent,
+                    onCheckedChange = { store.setAmbientAnimations(it) },
+                )
+            }
+
+            // Section 3: Time & playback (Data transitions, Time scrubbing, Timelapse speed)
+            SettingsGroupSection(title = s.settingsSectionTimePlayback) {
+                SettingBlockItem(s.dataModeLabel, s.dataModeDesc) {
+                    SegmentedPillRow(
+                        options = listOf(
+                            DataDisplayMode.Raw to s.rawHourly,
+                            DataDisplayMode.Interpolated to s.interpolated,
+                        ),
+                        selected = cfg.dataMode,
+                        accent = accent,
+                        icons = mapOf(
+                            DataDisplayMode.Raw to Icons.Rounded.BarChart,
+                            DataDisplayMode.Interpolated to Icons.AutoMirrored.Rounded.ShowChart,
+                        ),
+                        onSelect = { store.setDataMode(it) },
+                    )
+                }
+
+                SettingGroupDivider()
+
+                SettingBlockItem(s.timeScrubLabel, s.timeScrubDesc, muted = !isInterp) {
+                    SegmentedPillRow(
+                        options = listOf(
+                            TimeScrubMode.Continuous to s.continuous,
+                            TimeScrubMode.Discrete to s.discreteHours,
+                        ),
+                        selected = if (isInterp) cfg.timeScrubMode else TimeScrubMode.Discrete,
+                        accent = accent,
+                        enabled = isInterp,
+                        icons = mapOf(
+                            TimeScrubMode.Continuous to Icons.Rounded.LinearScale,
+                            TimeScrubMode.Discrete to Icons.Rounded.Schedule,
+                        ),
+                        onSelect = { store.setTimeScrubMode(it) },
+                    )
+                }
+
+                SettingGroupDivider()
+
+                SettingBlockItem(s.timelapseSpeedLabel, null) {
+                    SegmentedPillRow(
+                        options = listOf(0.5 to "0.5×", 1.0 to "1×", 2.0 to "2×"),
+                        selected = cfg.timelapseSpeed.coerceAtMost(2.0),
+                        accent = accent,
+                        onSelect = { store.setTimelapseSpeed(it) },
                     )
                 }
             }
 
-            // 2. Appearance
-            SettingCard(s.themeLabel, s.themeDesc) {
-                SegmentedPillRow(
-                    options = listOf(
-                        ThemeMode.System to s.themeSystem,
-                        ThemeMode.Light to s.themeLight,
-                        ThemeMode.Dark to s.themeDark,
-                    ),
-                    selected = cfg.theme,
-                    accent = accent,
-                    icons = mapOf(
-                        ThemeMode.System to Icons.Rounded.Contrast,
-                        ThemeMode.Light to Icons.Rounded.LightMode,
-                        ThemeMode.Dark to Icons.Rounded.DarkMode,
-                    ),
-                    onSelect = { store.setTheme(it) },
-                )
-            }
-
-            // 3. Data transitions
-            SettingCard(s.dataModeLabel, s.dataModeDesc) {
-                SegmentedPillRow(
-                    options = listOf(
-                        DataDisplayMode.Raw to s.rawHourly,
-                        DataDisplayMode.Interpolated to s.interpolated,
-                    ),
-                    selected = cfg.dataMode,
-                    accent = accent,
-                    icons = mapOf(
-                        DataDisplayMode.Raw to Icons.Rounded.BarChart,
-                        DataDisplayMode.Interpolated to Icons.AutoMirrored.Rounded.ShowChart,
-                    ),
-                    onSelect = { store.setDataMode(it) },
-                )
-            }
-
-            // 4. Time scrubbing (always visible, muted & disabled when Raw — exact Web parity!)
-            SettingCard(s.timeScrubLabel, s.timeScrubDesc, muted = !isInterp) {
-                SegmentedPillRow(
-                    options = listOf(
-                        TimeScrubMode.Continuous to s.continuous,
-                        TimeScrubMode.Discrete to s.discreteHours,
-                    ),
-                    selected = if (isInterp) cfg.timeScrubMode else TimeScrubMode.Discrete,
-                    accent = accent,
-                    enabled = isInterp,
-                    icons = mapOf(
-                        TimeScrubMode.Continuous to Icons.Rounded.LinearScale,
-                        TimeScrubMode.Discrete to Icons.Rounded.Schedule,
-                    ),
-                    onSelect = { store.setTimeScrubMode(it) },
-                )
-            }
-
-            // 5. Movement paths
-            SettingCard(s.movementStyleLabel, s.movementStyleDesc) {
-                SegmentedPillRow(
-                    options = listOf(
-                        MovementPathMode.Arteries to s.modeArteries,
-                        MovementPathMode.Hybrid to s.modeHybrid,
-                        MovementPathMode.Arcs to s.modeArcs,
-                    ),
-                    selected = cfg.movementPathMode,
-                    accent = accent,
-                    icons = mapOf(
-                        MovementPathMode.Arteries to Icons.Rounded.Route,
-                        MovementPathMode.Hybrid to Icons.AutoMirrored.Rounded.AltRoute,
-                        MovementPathMode.Arcs to Icons.Rounded.Gesture,
-                    ),
-                    onSelect = { store.setMovementPathMode(it) },
-                )
-            }
-
-            // 5b. Full street width toggle (muted & disabled in Arcs mode)
-            val streetsEnabled = cfg.movementPathMode != MovementPathMode.Arcs
-            M3eCard(modifier = Modifier.alpha(if (streetsEnabled) 1f else 0.54f)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
-                        Text(s.fullStreetWidthLabel, fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-                        Text(s.fullStreetWidthDesc, fontSize = 12.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Switch(
-                        checked = streetsEnabled && cfg.fullStreetWidth,
-                        enabled = streetsEnabled,
-                        onCheckedChange = { store.setFullStreetWidth(it) },
-                    )
-                }
-            }
-
-            // 5c. Place labels (POI names & icons) toggle card
-            M3eCard {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
-                        Text(s.placeLabelsLabel, fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-                        Text(s.placeLabelsDesc, fontSize = 12.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Switch(checked = cfg.showPlaceLabels, onCheckedChange = { store.setShowPlaceLabels(it) })
-                }
-            }
-
-            // 6. Ambient animations toggle card
-            M3eCard {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
-                        Text(s.ambientLabel, fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-                        Text(s.ambientDesc, fontSize = 12.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Switch(checked = cfg.ambientAnimations, onCheckedChange = { store.setAmbientAnimations(it) })
-                }
-            }
-
-            // 7. Timelapse speed (0.5× / 1× / 2× matching Web)
-            SettingCard(s.timelapseSpeedLabel, null) {
-                SegmentedPillRow(
-                    options = listOf(0.5 to "0.5×", 1.0 to "1×", 2.0 to "2×"),
-                    selected = cfg.timelapseSpeed.coerceAtMost(2.0),
-                    accent = accent,
-                    onSelect = { store.setTimelapseSpeed(it) },
-                )
-            }
-
-            // 8. About & Credits shortcut card
+            // About & Credits shortcut card
             val cardShape = RoundedCornerShape(20.dp)
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -1717,13 +1700,53 @@ fun SettingsModal(
 }
 
 @Composable
-private fun SettingCard(
+private fun SettingsGroupSection(
+    title: String,
+    content: @Composable () -> Unit,
+) {
+    val cardShape = RoundedCornerShape(20.dp)
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            text = title.uppercase(),
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 0.5.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 6.dp),
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(cardShape)
+                .background(MaterialTheme.colorScheme.surfaceContainer)
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, cardShape),
+        ) {
+            content()
+        }
+    }
+}
+
+@Composable
+private fun SettingGroupDivider() {
+    HorizontalDivider(
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+        thickness = 0.75.dp,
+    )
+}
+
+@Composable
+private fun SettingBlockItem(
     title: String,
     desc: String?,
     muted: Boolean = false,
     content: @Composable () -> Unit,
 ) {
-    M3eCard(modifier = Modifier.alpha(if (muted) 0.48f else 1f)) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .alpha(if (muted) 0.48f else 1f)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+    ) {
         Text(title, fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
         if (!desc.isNullOrEmpty()) {
             Spacer(Modifier.height(2.dp))
@@ -1731,6 +1754,37 @@ private fun SettingCard(
         }
         Spacer(Modifier.height(8.dp))
         content()
+    }
+}
+
+@Composable
+private fun SettingSwitchItem(
+    title: String,
+    desc: String,
+    checked: Boolean,
+    enabled: Boolean = true,
+    accent: Color,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(enabled = enabled) { onCheckedChange(!checked) }
+            .alpha(if (enabled) 1f else 0.54f)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+    ) {
+        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(title, fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+            Text(desc, fontSize = 12.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(
+            checked = checked,
+            enabled = enabled,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(checkedTrackColor = accent),
+        )
     }
 }
 
@@ -1795,6 +1849,12 @@ fun GuideAboutModal(
                 CenteredIconRow(Icons.Rounded.Route, accentOnContainer, accentContainer, s.tipPacketsTitle, s.tipPackets)
                 // BarChart icon matching Web's "3D Skyline & Charts" item
                 CenteredIconRow(Icons.Rounded.BarChart, accentOnContainer, accentContainer, s.tipInteractTitle, s.tipInteract)
+            }
+
+            Spacer(Modifier.height(12.dp))
+
+            M3eCard(heading = s.contributeTitle) {
+                CenteredIconRow(Icons.Rounded.Wifi, accentOnContainer, accentContainer, s.contributeWifiTitle, s.contributeWifiDesc)
             }
         } else {
             // 1. 3-stat strip

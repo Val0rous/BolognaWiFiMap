@@ -493,7 +493,7 @@ struct DateTimePickerSheet: View {
     }
 }
 
-// --- 2. Settings Sheet (Exact Web `SettingsModal.vue` 20pt Squircle Cards & Order!) ---
+// --- 2. Settings Sheet (Grouped 20pt Squircle Sections — Exact Web `SettingsModal.vue` Parity!) ---
 
 struct SettingsSheet: View {
     let store: BolognaMapStore
@@ -505,6 +505,7 @@ struct SettingsSheet: View {
         let cfg = state.settings
         let accent = ViewTheme.accent(for: state.view, dark: isDark)
         let isInterp = cfg.dataMode == .interpolated
+        let streetsEnabled = cfg.movementPathMode != .arcs
 
         VStack(spacing: 0) {
             HStack {
@@ -526,136 +527,134 @@ struct SettingsSheet: View {
             .padding(.bottom, 8)
 
             ScrollView {
-                VStack(spacing: 10) {
-                    // 1. Language
-                    settingSquircleCard(title: s.languageLabel, desc: s.languageDesc) {
-                        Picker("", selection: Binding(get: { state.effectiveLocale }, set: { store.setLocale(locale: $0) })) {
-                            Text("English").tag(AppLocale.en)
-                            Text("Italiano").tag(AppLocale.it)
+                VStack(spacing: 14) {
+                    // Section 1: General (Appearance, Language, 24-hour time)
+                    settingsGroupSection(title: s.settingsSectionGeneral) {
+                        settingBlockItem(title: s.themeLabel, desc: s.themeDesc) {
+                            IconSegmentedControl(
+                                options: [
+                                    (ThemeMode.system, s.themeSystem, "circle.lefthalf.filled"),
+                                    (ThemeMode.light, s.themeLight, "sun.max.fill"),
+                                    (ThemeMode.dark, s.themeDark, "moon.fill"),
+                                ],
+                                selection: cfg.theme,
+                                accent: accent,
+                                isDark: isDark
+                            ) { store.setTheme(mode: $0) }
                         }
-                        .pickerStyle(.segmented)
-                    }
 
-                    // 1b. 24-hour / 12-hour clock format toggle (defaults to system setting)
-                    modalCard(heading: nil) {
-                        Toggle(isOn: Binding(
-                            get: { state.use24HourTime },
-                            set: { store.setUse24HourTime(enabled: $0) }
-                        )) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(s.use24HourTimeLabel).font(.system(size: 13.5, weight: .bold))
-                                Text(s.use24HourTimeDesc).font(.caption).foregroundStyle(.secondary)
+                        settingGroupDivider()
+
+                        settingBlockItem(title: s.languageLabel, desc: s.languageDesc) {
+                            Picker("", selection: Binding(get: { state.effectiveLocale }, set: { store.setLocale(locale: $0) })) {
+                                Text("English").tag(AppLocale.en)
+                                Text("Italiano").tag(AppLocale.it)
                             }
+                            .pickerStyle(.segmented)
                         }
-                        .tint(accent)
+
+                        settingGroupDivider()
+
+                        settingToggleItem(
+                            title: s.use24HourTimeLabel,
+                            desc: s.use24HourTimeDesc,
+                            isOn: Binding(
+                                get: { state.use24HourTime },
+                                set: { store.setUse24HourTime(enabled: $0) }
+                            ),
+                            accent: accent
+                        )
                     }
 
-                    // 2. Appearance
-                    settingSquircleCard(title: s.themeLabel, desc: s.themeDesc) {
-                        IconSegmentedControl(
-                            options: [
-                                (ThemeMode.system, s.themeSystem, "circle.lefthalf.filled"),
-                                (ThemeMode.light, s.themeLight, "sun.max.fill"),
-                                (ThemeMode.dark, s.themeDark, "moon.fill"),
-                            ],
-                            selection: cfg.theme,
-                            accent: accent,
-                            isDark: isDark
-                        ) { store.setTheme(mode: $0) }
+                    // Section 2: Map display (Movement paths, Full street width, Place labels, Ambient animations)
+                    settingsGroupSection(title: s.settingsSectionMapDisplay) {
+                        settingBlockItem(title: s.movementStyleLabel, desc: s.movementStyleDesc) {
+                            IconSegmentedControl(
+                                options: [
+                                    (MovementPathMode.arteries, s.modeArteries, "point.topleft.down.curvedto.point.bottomright.up"),
+                                    (MovementPathMode.hybrid, s.modeHybrid, "arrow.triangle.branch"),
+                                    (MovementPathMode.arcs, s.modeArcs, "scribble.variable"),
+                                ],
+                                selection: cfg.movementPathMode,
+                                accent: accent,
+                                isDark: isDark
+                            ) { store.setMovementPathMode(mode: $0) }
+                        }
+
+                        settingGroupDivider()
+
+                        settingToggleItem(
+                            title: s.fullStreetWidthLabel,
+                            desc: s.fullStreetWidthDesc,
+                            isOn: Binding(
+                                get: { streetsEnabled && cfg.fullStreetWidth },
+                                set: { store.setFullStreetWidth(enabled: $0) }
+                            ),
+                            enabled: streetsEnabled,
+                            accent: accent
+                        )
+
+                        settingGroupDivider()
+
+                        settingToggleItem(
+                            title: s.placeLabelsLabel,
+                            desc: s.placeLabelsDesc,
+                            isOn: Binding(get: { cfg.showPlaceLabels }, set: { store.setShowPlaceLabels(enabled: $0) }),
+                            accent: accent
+                        )
+
+                        settingGroupDivider()
+
+                        settingToggleItem(
+                            title: s.ambientLabel,
+                            desc: s.ambientDesc,
+                            isOn: Binding(get: { cfg.ambientAnimations }, set: { store.setAmbientAnimations(enabled: $0) }),
+                            accent: accent
+                        )
                     }
 
-                    // 3. Data transitions
-                    settingSquircleCard(title: s.dataModeLabel, desc: s.dataModeDesc) {
-                        IconSegmentedControl(
-                            options: [
-                                (DataDisplayMode.raw, s.rawHourly, "chart.bar.fill"),
-                                (DataDisplayMode.interpolated, s.interpolated, "waveform.path"),
-                            ],
-                            selection: cfg.dataMode,
-                            accent: accent,
-                            isDark: isDark
-                        ) { store.setDataMode(mode: $0) }
-                    }
+                    // Section 3: Time & playback (Data transitions, Time scrubbing, Timelapse speed)
+                    settingsGroupSection(title: s.settingsSectionTimePlayback) {
+                        settingBlockItem(title: s.dataModeLabel, desc: s.dataModeDesc) {
+                            IconSegmentedControl(
+                                options: [
+                                    (DataDisplayMode.raw, s.rawHourly, "chart.bar.fill"),
+                                    (DataDisplayMode.interpolated, s.interpolated, "waveform.path"),
+                                ],
+                                selection: cfg.dataMode,
+                                accent: accent,
+                                isDark: isDark
+                            ) { store.setDataMode(mode: $0) }
+                        }
 
-                    // 4. Time scrubbing (always visible, muted when Raw — exact Web parity!)
-                    settingSquircleCard(title: s.timeScrubLabel, desc: s.timeScrubDesc) {
-                        IconSegmentedControl(
-                            options: [
-                                (TimeScrubMode.continuous, s.continuous, "slider.horizontal.3"),
-                                (TimeScrubMode.discrete, s.discreteHours, "clock.fill"),
-                            ],
-                            selection: isInterp ? cfg.timeScrubMode : TimeScrubMode.discrete,
-                            accent: accent,
-                            isDark: isDark,
-                            enabled: isInterp
-                        ) { store.setTimeScrubMode(mode: $0) }
-                    }
-                    .opacity(isInterp ? 1.0 : 0.48)
+                        settingGroupDivider()
 
-                    // 5. Movement paths
-                    settingSquircleCard(title: s.movementStyleLabel, desc: s.movementStyleDesc) {
-                        IconSegmentedControl(
-                            options: [
-                                (MovementPathMode.arteries, s.modeArteries, "point.topleft.down.curvedto.point.bottomright.up"),
-                                (MovementPathMode.hybrid, s.modeHybrid, "arrow.triangle.branch"),
-                                (MovementPathMode.arcs, s.modeArcs, "scribble.variable"),
-                            ],
-                            selection: cfg.movementPathMode,
-                            accent: accent,
-                            isDark: isDark
-                        ) { store.setMovementPathMode(mode: $0) }
-                    }
+                        settingBlockItem(title: s.timeScrubLabel, desc: s.timeScrubDesc, muted: !isInterp) {
+                            IconSegmentedControl(
+                                options: [
+                                    (TimeScrubMode.continuous, s.continuous, "slider.horizontal.3"),
+                                    (TimeScrubMode.discrete, s.discreteHours, "clock.fill"),
+                                ],
+                                selection: isInterp ? cfg.timeScrubMode : TimeScrubMode.discrete,
+                                accent: accent,
+                                isDark: isDark,
+                                enabled: isInterp
+                            ) { store.setTimeScrubMode(mode: $0) }
+                        }
 
-                    // 5b. Full street width toggle (muted & disabled in Arcs mode)
-                    let streetsEnabled = cfg.movementPathMode != .arcs
-                    modalCard(heading: nil) {
-                        Toggle(isOn: Binding(
-                            get: { streetsEnabled && cfg.fullStreetWidth },
-                            set: { store.setFullStreetWidth(enabled: $0) }
-                        )) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(s.fullStreetWidthLabel).font(.system(size: 13.5, weight: .bold))
-                                Text(s.fullStreetWidthDesc).font(.caption).foregroundStyle(.secondary)
+                        settingGroupDivider()
+
+                        settingBlockItem(title: s.timelapseSpeedLabel, desc: nil) {
+                            Picker("", selection: Binding(get: { min(cfg.timelapseSpeed, 2.0) }, set: { store.setTimelapseSpeed(speed: $0) })) {
+                                Text("0.5×").tag(0.5)
+                                Text("1×").tag(1.0)
+                                Text("2×").tag(2.0)
                             }
+                            .pickerStyle(.segmented)
                         }
-                        .tint(accent)
-                        .disabled(!streetsEnabled)
-                    }
-                    .opacity(streetsEnabled ? 1.0 : 0.48)
-
-                    // 5c. Place labels (POI names & icons) toggle card
-                    modalCard(heading: nil) {
-                        Toggle(isOn: Binding(get: { cfg.showPlaceLabels }, set: { store.setShowPlaceLabels(enabled: $0) })) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(s.placeLabelsLabel).font(.system(size: 13.5, weight: .bold))
-                                Text(s.placeLabelsDesc).font(.caption).foregroundStyle(.secondary)
-                            }
-                        }
-                        .tint(accent)
                     }
 
-                    // 6. Ambient animations card
-                    modalCard(heading: nil) {
-                        Toggle(isOn: Binding(get: { cfg.ambientAnimations }, set: { store.setAmbientAnimations(enabled: $0) })) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(s.ambientLabel).font(.system(size: 13.5, weight: .bold))
-                                Text(s.ambientDesc).font(.caption).foregroundStyle(.secondary)
-                            }
-                        }
-                        .tint(accent)
-                    }
-
-                    // 7. Timelapse speed (0.5x / 1x / 2x)
-                    settingSquircleCard(title: s.timelapseSpeedLabel, desc: nil) {
-                        Picker("", selection: Binding(get: { min(cfg.timelapseSpeed, 2.0) }, set: { store.setTimelapseSpeed(speed: $0) })) {
-                            Text("0.5×").tag(0.5)
-                            Text("1×").tag(1.0)
-                            Text("2×").tag(2.0)
-                        }
-                        .pickerStyle(.segmented)
-                    }
-
-                    // 8. About & Credits card
+                    // About & Credits shortcut card
                     Button {
                         store.openGuide(tab: .about)
                     } label: {
@@ -679,8 +678,28 @@ struct SettingsSheet: View {
         }
     }
 
-    private func settingSquircleCard<Content: View>(title: String, desc: String?, @ViewBuilder content: () -> Content) -> some View {
-        modalCard(heading: nil) {
+    private func settingsGroupSection<Content: View>(title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title.uppercased())
+                .font(.system(size: 11.5, weight: .bold))
+                .tracking(0.5)
+                .foregroundStyle(.secondary)
+                .padding(.leading, 6)
+            VStack(spacing: 0) {
+                content()
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Color.primary.opacity(0.1), lineWidth: 1))
+        }
+    }
+
+    private func settingGroupDivider() -> some View {
+        Divider().opacity(0.45)
+    }
+
+    private func settingBlockItem<Content: View>(title: String, desc: String?, muted: Bool = false, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.system(size: 13.5, weight: .bold))
                 if let desc, !desc.isEmpty {
@@ -689,6 +708,24 @@ struct SettingsSheet: View {
             }
             content()
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .opacity(muted ? 0.48 : 1.0)
+    }
+
+    private func settingToggleItem(title: String, desc: String, isOn: Binding<Bool>, enabled: Bool = true, accent: Color) -> some View {
+        Toggle(isOn: isOn) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.system(size: 13.5, weight: .bold))
+                Text(desc).font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .tint(accent)
+        .disabled(!enabled)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .opacity(enabled ? 1.0 : 0.48)
     }
 }
 
@@ -809,6 +846,10 @@ struct GuideAboutSheet: View {
                             centeredRow("point.topleft.down.curvedto.point.bottomright.up", accent, accentBg, s.tipPacketsTitle, s.tipPackets)
                             // BarChart icon matching Web's "3D Skyline & Charts" item
                             centeredRow("chart.bar.fill", accent, accentBg, s.tipInteractTitle, s.tipInteract)
+                        }
+
+                        modalCard(heading: s.contributeTitle) {
+                            centeredRow("wifi", accent, accentBg, s.contributeWifiTitle, s.contributeWifiDesc)
                         }
                     } else {
                         // 1. 3-stat strip

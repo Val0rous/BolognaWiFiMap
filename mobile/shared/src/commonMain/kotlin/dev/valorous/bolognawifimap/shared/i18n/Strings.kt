@@ -57,6 +57,9 @@ abstract class AppStrings {
     abstract val tipPackets: String
     abstract val tipInteractTitle: String
     abstract val tipInteract: String
+    abstract val contributeTitle: String
+    abstract val contributeWifiTitle: String
+    abstract val contributeWifiDesc: String
     abstract val aboutTitle: String
     abstract val aboutStory: String
     abstract val statZonesValue: String
@@ -98,6 +101,9 @@ abstract class AppStrings {
     abstract val tmPause: String
     // Settings
     abstract val settingsTitle: String
+    abstract val settingsSectionGeneral: String
+    abstract val settingsSectionMapDisplay: String
+    abstract val settingsSectionTimePlayback: String
     abstract val languageLabel: String
     abstract val languageDesc: String
     abstract val use24HourTimeLabel: String
@@ -434,6 +440,9 @@ object Strings {
         override val tipPackets = "Switch between real street arteries, hybrid routes, or curved arcs in Settings. Packet density and pace reflect volume and speed."
         override val tipInteractTitle = "3D Skyline & Charts"
         override val tipInteract = "Tap 3D for the living skyline, rotate freely with two fingers or tap the compass, and tap any area or route to scrub interactive charts."
+        override val contributeTitle = "Contribute to the map"
+        override val contributeWifiTitle = "In Bologna? Use public Wi-Fi"
+        override val contributeWifiDesc = "Connect to Bologna's free public Wi-Fi network (Iperbole) while moving around the city. Municipal access points count devices anonymously and enrich the open datasets powering this map."
         override val aboutTitle = "About & Credits"
         override val aboutStory = "Originally created in 2025 as my BSc thesis in Computer Science & Software Engineering, and modernized into a source-available, self-hosted urban digital twin to help people better understand the pulse, rhythms, and mobility of their own city."
         override val statZonesValue = "81"
@@ -471,6 +480,9 @@ object Strings {
         override val tmPlay = "Play timelapse"
         override val tmPause = "Pause timelapse"
         override val settingsTitle = "Map settings"
+        override val settingsSectionGeneral = "General"
+        override val settingsSectionMapDisplay = "Map display"
+        override val settingsSectionTimePlayback = "Time & playback"
         override val languageLabel = "Language"
         override val languageDesc = "Defaults to your device language"
         override val use24HourTimeLabel = "24-hour time"
@@ -720,6 +732,9 @@ object Strings {
         override val tipPackets = "Scegli tra strade reali, modalità ibrida o archi curvi nelle Impostazioni. Densità e ritmo dei pacchetti riflettono volume e velocità."
         override val tipInteractTitle = "Skyline 3D e Grafici"
         override val tipInteract = "Attiva il 3D per lo skyline animato, ruota liberamente con due dita o tocca la bussola e tocca un'area o un percorso per esplorare i grafici."
+        override val contributeTitle = "Contribuisci alla mappa"
+        override val contributeWifiTitle = "Sei a Bologna? Usa il Wi-Fi pubblico"
+        override val contributeWifiDesc = "Connettiti alla rete Wi-Fi pubblica gratuita di Bologna (Iperbole) mentre ti sposti in città. Gli access point comunali rilevano i dispositivi in forma anonima e arricchiscono gli Open Data di questa mappa."
         override val aboutTitle = "Info e Crediti"
         override val aboutStory = "Nato nel 2025 come mia tesi di laurea triennale in Informatica e Ingegneria del Software, poi modernizzato in un gemello digitale urbano a codice pubblico e self-hosted, pensato per permettere alle persone di conoscere meglio i ritmi, i flussi e la mobilità della propria città."
         override val statZonesValue = "81"
@@ -757,6 +772,9 @@ object Strings {
         override val tmPlay = "Avvia timelapse"
         override val tmPause = "Metti in pausa"
         override val settingsTitle = "Impostazioni mappa"
+        override val settingsSectionGeneral = "Generali"
+        override val settingsSectionMapDisplay = "Mappa"
+        override val settingsSectionTimePlayback = "Tempo e riproduzione"
         override val languageLabel = "Lingua"
         override val languageDesc = "Segue automaticamente la lingua del dispositivo"
         override val use24HourTimeLabel = "Formato 24 ore"

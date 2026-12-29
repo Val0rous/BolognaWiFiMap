@@ -61,6 +61,10 @@ const it: MessageSchema = {
     tipInteractTitle: "Skyline 3D e Grafici",
     tipInteract:
       "Attiva il 3D per lo skyline animato, ruota liberamente con due dita o la bussola e tocca un'area o un percorso per esplorare i grafici.",
+    contributeTitle: "Contribuisci alla mappa",
+    contributeWifiTitle: "Sei a Bologna? Usa il Wi-Fi pubblico",
+    contributeWifiDesc:
+      "Connettiti alla rete Wi-Fi pubblica gratuita di Bologna (Iperbole) mentre ti sposti in città. Gli access point comunali rilevano i dispositivi in forma anonima e arricchiscono gli Open Data di questa mappa.",
     aboutTitle: "Info e Crediti",
     aboutStory:
       "Nato nel 2025 come mia tesi di laurea triennale in Informatica e Ingegneria del Software, poi modernizzato in un gemello digitale urbano a codice pubblico e self-hosted, pensato per permettere alle persone di conoscere meglio i ritmi, i flussi e la mobilità della propria città.",
@@ -117,6 +121,9 @@ const it: MessageSchema = {
   settings: {
     title: "Impostazioni mappa",
     open: "Impostazioni",
+    sectionGeneral: "Generali",
+    sectionMapDisplay: "Mappa",
+    sectionTimePlayback: "Tempo e riproduzione",
     language: "Lingua",
     languageDesc: "Segue automaticamente la lingua del dispositivo",
     use24HourTime: "Formato 24 ore",

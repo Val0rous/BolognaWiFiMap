@@ -56,6 +56,10 @@ const en = {
     tipInteractTitle: "3D Skyline & Charts",
     tipInteract:
       "Tap 3D for the living skyline, rotate freely with two fingers or the compass, and tap any area or route to scrub interactive charts.",
+    contributeTitle: "Contribute to the map",
+    contributeWifiTitle: "In Bologna? Use public Wi-Fi",
+    contributeWifiDesc:
+      "Connect to Bologna's free public Wi-Fi network (Iperbole) while moving around the city. Municipal access points count devices anonymously and enrich the open datasets powering this map.",
     aboutTitle: "About & Credits",
     aboutStory:
       "Originally created in 2025 as my BSc thesis in Computer Science & Software Engineering, and modernized into a source-available, self-hosted urban digital twin to help people better understand the pulse, rhythms, and mobility of their own city.",
@@ -112,6 +116,9 @@ const en = {
   settings: {
     title: "Map settings",
     open: "Settings",
+    sectionGeneral: "General",
+    sectionMapDisplay: "Map display",
+    sectionTimePlayback: "Time & playback",
     language: "Language",
     languageDesc: "Defaults to your device language",
     use24HourTime: "24-hour time",
