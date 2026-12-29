@@ -74,9 +74,56 @@ Tapping a shared `https://bolognawifimap.valorous.dev/...` link opens the instal
 
 ---
 
-## 3. Android Release (Google Play Store)
+## 3. Direct Distribution via GitHub Releases (Zero Store Fees)
 
-- [ ] **Release signing config:** Configure upload keystore properties outside Git (never commit `.jks`/`.keystore` or passwords; keep secrets out of `git status`).
+Before paying for Google Play ($25 one-time) or Apple Developer ($99/year), native packages can be published directly on **GitHub Releases** (`https://github.com/Val0rous/BolognaWiFiMap/releases`) and linked from `src/frontend/components/InstallModal.vue`.
+
+### Android Direct `.apk` (Works Out of the Box)
+- [ ] **Create & back up a release keystore:** Generate a release `.keystore` outside Git (never commit `.jks`/`.keystore` or passwords) and back it up safely in a password manager / encrypted backup. Keeping this key lets you push in-place updates for GitHub users and eases a future Google Play Store transition (you can reuse or import the same signing key later).
+- [ ] **Wire release signing in `mobile/android/build.gradle.kts`:** Read keystore path/alias/passwords from an untracked local `keystore.properties` file or CI environment variables (GitHub Actions Secrets).
+- [ ] **Build & smoke-test a release-signed `.apk`:**
+  ```bash
+  cd mobile && ./gradlew :android:assembleRelease
+  ```
+  Install the resulting signed `.apk` on a physical Android device to verify R8/ProGuard (`isMinifyEnabled = true`, `isShrinkResources = true`), MapLibre, Ktor, `kotlinx.serialization`, `MediaCodec`/`MediaMuxer`, and `FileProvider`.
+- [ ] **Attach `.apk` to GitHub Releases:** Upload the signed `.apk` (e.g. `BolognaWiFiMap-android.apk` for stable `/releases/latest/download/` links, or versioned filenames) to the `Val0rous/BolognaWiFiMap` GitHub Release. Any Android user can download it from the Install dialog, allow browser installs, and run the full native app immediately.
+- [ ] **Enable Android App Links even without Play Store:** Add your release keystore's SHA-256 fingerprint to `public/.well-known/assetlinks.json` (see Section 2 above). Shared `https://bolognawifimap.valorous.dev/...` URLs will then open directly into the GitHub-installed `.apk`.
+
+### iOS Direct `.ipa` (Unsigned — Sideload Only)
+- [ ] **Understand Apple's distribution limits:** Regular iPhones/iPads cannot install a `.ipa` tapped in Safari (Safari only saves it to the Files app). Even EU direct web distribution and AltStore PAL require a paid $99/year Apple Developer Program membership plus Apple notarization.
+- [ ] **Build & attach an unsigned `.ipa` for sideloaders:** Archive with `CODE_SIGNING_ALLOWED=NO` (linking the Release XCFramework from `./gradlew :shared:assembleBolognaSharedReleaseXCFramework`), package `Payload/BolognaWiFiMap.app` into `BolognaWiFiMap-ios-unsigned.ipa`, and upload it to GitHub Releases for users who sideload via **AltStore, SideStore, Sideloadly, or TrollStore**.
+- [ ] **Keep PWA as the primary iOS path:** For regular iOS users without sideloading tools, **Web App (PWA — Add to Home Screen)** remains the smoothest zero-cost install option.
+- [ ] **macOS / Apple Silicon note:** Because `mobile/ios/BolognaWiFiMap.xcodeproj` currently uses `SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = YES` (App Store iPad compatibility), an unsigned iOS `.ipa` will **not** launch directly on macOS either. A sideloading store is *not* needed on macOS if you later ship a native **macOS / Mac Catalyst `.dmg`** (unsigned Mac apps only need a one-time Gatekeeper *System Settings → Privacy & Security → Open Anyway* click, with no 7-day re-signing). Until a standalone Mac `.dmg` or App Store build exists, macOS users should install the **Web App (PWA)** (Safari *File → Add to Dock* or Chrome/Edge).
+
+### Publishing Options & Automation
+- [ ] **Choose link style in `InstallModal.vue`:**
+  - **Direct 1-tap download:** Keep stable asset filenames across releases (`BolognaWiFiMap-android.apk` and `BolognaWiFiMap-ios-unsigned.ipa`) so the buttons can link directly to `https://github.com/Val0rous/BolognaWiFiMap/releases/latest/download/BolognaWiFiMap-android.apk` and `.../BolognaWiFiMap-ios-unsigned.ipa`.
+  - **Release page link:** Link to `https://github.com/Val0rous/BolognaWiFiMap/releases/latest` if you prefer showing changelog notes, SHA-256 checksums, and both files on GitHub.
+- [ ] **Choose packaging workflow (GitHub Actions vs. local Mac build):**
+  - **GitHub Actions (`.github/workflows/release-mobile.yml`):**
+    - **Trigger:** Runs **only** when pushing a version tag (`on: push: tags: ['v*']`, e.g. `git tag v2.0.0 && git push origin v2.0.0`) or manually via `workflow_dispatch` — never on normal commits/pushes to `main`.
+    - **Parallel jobs:**
+      1. `android` (`ubuntu-latest`): decodes the base64-encoded release keystore from GitHub Secrets (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`), runs `./gradlew :android:assembleRelease`, and uploads `BolognaWiFiMap-android.apk` as a workflow artifact.
+      2. `ios` (`macos-latest`): builds the Release XCFramework (`./gradlew :shared:assembleBolognaSharedReleaseXCFramework`), builds the app with `xcodebuild ... CODE_SIGNING_ALLOWED=NO`, zips `Payload/BolognaWiFiMap.app` into `BolognaWiFiMap-ios-unsigned.ipa`, and uploads it as a workflow artifact.
+      3. `release`: creates/updates the GitHub Release for the pushed tag and attaches both assets (with auto-generated release notes). Keep all `actions/*` on current major versions.
+    - **Runner cost note (Public vs. Private repo):** On a **public** repository, both `ubuntu-latest` and `macos-latest` runners are **100% free** with unlimited minutes. On a **private** repository, `macos-latest` counts at a **10× minute multiplier** against GitHub's 2,000 free monthly minutes (e.g. a 12-minute macOS build uses 120 minutes), so if the repo stays private it is cheaper to build the `.ipa` locally on your Mac and upload it manually.
+  - **Local scripts on Mac:** Build both packages locally if you prefer keeping your Android release keystore strictly off GitHub Secrets (or while the repo is private), then attach the `.apk` and `.ipa` to the GitHub Release manually (or via `gh release create`).
+- [ ] **Tag-driven versioning (no unintended auto-bumps):**
+  - Nothing increments automatically on normal pushes.
+  - When cutting a release tag `vX.Y.Z` (e.g. `v2.0.0`, `v2.0.1`, `v2.1.0`), CI strips the leading `v` to derive `X.Y.Z` and computes a strictly increasing integer build code `X * 10000 + Y * 100 + Z` (`v2.0.0` → `20000`, `v2.0.1` → `20001`, `v2.1.0` → `21000`).
+  - Pass those values into Gradle (`-PappVersionName=X.Y.Z -PappVersionCode=20001` read in `mobile/android/build.gradle.kts`, falling back to the hardcoded defaults for local dev builds) and into `xcodebuild` (`MARKETING_VERSION=X.Y.Z CURRENT_PROJECT_VERSION=20001`) so Android always treats each new GitHub `.apk` as a clean in-place upgrade over the previous release without needing a manual bump commit first.
+
+### Web Install Dialog (`InstallModal.vue`) Rollout
+Once the first GitHub Release assets are live:
+- [ ] Keep **Web App (PWA)** first as the primary recommended option (especially on iOS and desktop).
+- [ ] Add an **Android (`.apk`)** direct download `.option-card` in `src/frontend/components/InstallModal.vue` linking to the GitHub Release `.apk` (and ensure non-Chromium Android browsers like Firefox can still open the Install dialog).
+- [ ] Add an **iOS (`.ipa`)** `.option-card` clearly badged for sideloading (**AltStore / SideStore**), **hidden on iOS behind an opt-in checkbox** (e.g. *"I'm using a sideloading store (AltStore / SideStore)"* with EN & IT copy) so regular iOS visitors are not confused by a `.ipa` file Safari cannot install. (This checkbox gating is not needed if a native macOS `.dmg` download is added later.)
+
+---
+
+## 4. Android Release (Google Play Store — Future)
+
+- [ ] **Release signing config:** Configure upload keystore properties outside Git (never commit `.jks`/`.keystore` or passwords; keep secrets out of `git status`). If migrating from GitHub Releases `.apk`, reuse the same release keystore as your Play App Signing key if you want seamless continuity, or document that Play Store installs use a separate signature.
 - [ ] **Version bump:** Update `versionCode` and `versionName` in `mobile/android/build.gradle.kts` (`applicationId = "dev.valorous.bolognawifimap"`).
 - [ ] **R8 / ProGuard verification:** Build and install a real minified release APK/AAB on a physical Android device to verify MapLibre, Ktor, `kotlinx.serialization`, `MediaCodec`/`MediaMuxer`, and `FileProvider` survive `isMinifyEnabled = true` and `isShrinkResources = true`:
   ```bash
@@ -92,7 +139,7 @@ Tapping a shared `https://bolognawifimap.valorous.dev/...` link opens the instal
 
 ---
 
-## 4. iOS, iPadOS & Apple Silicon macOS Release (Apple App Store)
+## 5. iOS, iPadOS & Apple Silicon macOS Release (Apple App Store — Future)
 
 - [ ] **Build release XCFramework:**
   ```bash
@@ -113,7 +160,7 @@ Tapping a shared `https://bolognawifimap.valorous.dev/...` link opens the instal
 
 ---
 
-## 5. Pre-Launch Functional Smoke Tests (Web, Android, iOS)
+## 6. Pre-Launch Functional Smoke Tests (Web, Android, iOS)
 
 - [ ] **Cold start & persistence:** Fresh install starts on `Areas` view at Bologna center; changing settings (theme, 12/24h, movement mode, place labels, camera position) persists cleanly across restart.
 - [ ] **All 5 views & 3D mode:** Verify `Areas`, `Crowding`, `Attendance`, `Movements`, and `Medians` in Light/Dark themes and Streets/Terrain/Satellite styles, plus 2D/3D toggle and 3D prism tap hit-testing.
